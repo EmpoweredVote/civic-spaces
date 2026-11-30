@@ -3,11 +3,11 @@
  * Screenshots the HeroBanner harness four ways: light/dark x desktop/mobile.
  *
  * 🔴 WHY A HARNESS AND NOT THE APP. The hero only renders for a signed-in member
- * with slices, and useAuth hardcodes the login redirect to production, so the banner
- * cannot be reached on localhost by clicking (see CLAUDE.md). /banner-harness.html
+ * with slices, which on localhost means a real signed-in member with real slices (local
+ * sign-in exists since F6-04, but forum data then needs .env.local). /banner-harness.html
  * mounts HeroBanner directly with real bannerFor() output, so the design check runs
  * with no credentials. It does NOT exercise AppShell's photoUrl/credit precedence —
- * that needs the cs_token paste.
+ * that needs a signed-in run (scripts/shoot-app.mjs).
  *
  * Cropping depends only on the box's ASPECT RATIO, never its pixel size, so the
  * harness's narrower column crops identically to the real feed column.

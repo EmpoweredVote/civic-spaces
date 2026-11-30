@@ -23,7 +23,7 @@ name: Guards
 # browser, no network, no server. They finish in seconds, so they are the ones
 # worth making required first.
 #
-# `browser` runs the three that drive the real app through Playwright. They need
+# `browser` runs the four that drive the real app through Playwright. They need
 # a dev server and a Chromium, which is most of this file's length.
 #
 # `welcome` runs the signed-out arrival's audit, which needs the same browser
@@ -132,6 +132,12 @@ jobs:
         run: npm run check:explore-gate
       - name: check:explore-rooms
         run: npm run check:explore-rooms
+      # Security audit F6-04: the access token stays in memory, never in browser
+      # storage; a 401 refreshes and retries; a 5xx never signs anyone out; no
+      # signed-out flash. Every auth endpoint is a Playwright route, so it does
+      # not depend on a live session.
+      - name: check:auth-session
+        run: npm run check:auth-session
 
       # Only on failure, and only then: the Vite log is where a 500 on a route
       # or a missing fixture actually shows up, and it is invisible otherwise.

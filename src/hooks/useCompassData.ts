@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { authFetch, getAccessToken } from '../lib/auth'
 import { EV_API_ORIGIN } from '../lib/evApi'
 import type {
   CompassAnswer,
@@ -13,10 +14,10 @@ const COMPASS_BASE = `${EV_API_ORIGIN}/api/compass`
 /** Below this the chart says nothing useful, so the widget renders nothing. */
 export const MIN_SPOKES = 3
 
-async function getJson<T>(path: string, token?: string): Promise<T> {
-  const res = await fetch(`${COMPASS_BASE}${path}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-  })
+/** `member`: present the in-memory token (src/lib/auth.ts), with one retry on a 401. */
+async function getJson<T>(path: string, member = false): Promise<T> {
+  const url = `${COMPASS_BASE}${path}`
+  const res = member ? await authFetch(url) : await fetch(url)
   if (!res.ok) throw new Error(`compass${path} failed: ${res.status}`)
   return res.json() as Promise<T>
 }
@@ -57,7 +58,8 @@ export interface CompassData {
  * feed panels mount at once, so a hook in there fires six times.
  */
 export function useCompassData(userId: string | null): CompassData {
-  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('cs_token') : null
+  // The in-memory token (src/lib/auth.ts, security audit F6-04), never storage.
+  const hasToken = !!getAccessToken()
   const synthetic = isSyntheticUserId(userId)
 
   // Public, and effectively static — 60 topics that change on a release cadence.
@@ -72,13 +74,13 @@ export function useCompassData(userId: string | null): CompassData {
     queryKey: ['compass', 'answers', userId],
     queryFn: async () => {
       const [answers, selected] = await Promise.all([
-        getJson<CompassAnswer[]>('/answers', token ?? undefined),
-        getJson<string[]>('/selected-topics', token ?? undefined).catch(() => [] as string[]),
+        getJson<CompassAnswer[]>('/answers', true),
+        getJson<string[]>('/selected-topics', true).catch(() => [] as string[]),
       ])
       return { answers, selected }
     },
     staleTime: 5 * 60 * 1000,
-    enabled: !synthetic && !!userId && !!token,
+    enabled: !synthetic && !!userId && hasToken,
   })
 
   const topics = synthetic ? MOCK_COMPASS_TOPICS : topicsQuery.data ?? []
@@ -108,7 +110,7 @@ export function useCompassData(userId: string | null): CompassData {
 
   const isLoading = synthetic
     ? false
-    : topicsQuery.isLoading || (!!userId && !!token && answersQuery.isLoading)
+    : topicsQuery.isLoading || (!!userId && hasToken && answersQuery.isLoading)
 
   // An unanswered topic arrives with value 0; it is not an answer and must not
   // rank as one. Same test the spokes use.

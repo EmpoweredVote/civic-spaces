@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { liveApiProxy } from '@empoweredvote/ev-ui/dev'
 
 // Local dev reads the LIVE public ev-accounts API (officials, elections,
 // meetings, compass topics) through a same-origin `/api` proxy, so a fresh
@@ -10,6 +11,11 @@ import tailwindcss from '@tailwindcss/vite'
 // reaches. Forum content (posts, replies, slices) is members-only and stays on
 // the fixtures in src/lib/devMockData.ts. Running ev-accounts locally? Set
 // VITE_API_PROXY_TARGET=http://localhost:3000. Dev only.
+//
+// The proxy is ev-ui's `liveApiProxy`, which also stores the live sign-in cookie
+// for localhost (security audit F6-04). So the session check (`/api/auth/session`)
+// and the local sign-in page (`/dev-sign-in`, src/main.tsx) work with no setup:
+// `npm run dev`, click Log in.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
   return {
@@ -27,14 +33,7 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       strictPort: true,
       proxy: {
-        '/api': {
-          target: env.VITE_API_PROXY_TARGET || 'https://accounts-api.empowered.vote',
-          changeOrigin: true,
-          secure: true,
-          configure: (proxy) => {
-            proxy.on('proxyReq', (proxyReq) => proxyReq.removeHeader('origin'))
-          },
-        },
+        ...liveApiProxy({ target: env.VITE_API_PROXY_TARGET }),
       },
     },
   }

@@ -3,7 +3,7 @@
  * check-place-entry.mjs — a place arrives, and nothing about it is kept or sent.
  *
  * Run: npm run dev, then npm run check:place-entry [-- --port 5173]
- * No credential: it drives `?signedout=1` (dev-only, clears cs_token for the
+ * No credential: it drives `?signedout=1` (dev-only, ignores any session for the
  * life of the page) and `?dev=1&place=bloomington` (the reserved dev-guest id).
  *
  * 🔴 ITS OWN SCRIPT, and that is not a contradiction of "extend, never fork".
@@ -1414,9 +1414,12 @@ async function runMemberVisit() {
  * `deferred-items.md`, with the captured stack, and it is somebody's own small
  * PR rather than a phase plan's.
  *
- * `localStorage` is excluded for the sibling reason: `useAuth.ts` reads and
- * removes `cs_token` unguarded (item 9 of 16-explore-by-slice's deferred items).
- * Blocking it would turn this red for a bug that predates the phase.
+ * `localStorage` was excluded for the sibling reason: `useAuth.ts` read and
+ * removed `cs_token` unguarded (item 9 of 16-explore-by-slice's deferred items).
+ * Since F6-04 (2026-11-29) the token is held in memory and the only storage
+ * access left is ev-ui's `purgeStoredTokens`, which is guarded — but other
+ * localStorage readers (`cs_active_tab`, the panel-collapse keys) have not been
+ * audited, so the exclusion stays until someone does.
  *
  * So the throw is scoped to **`sessionStorage`, keys beginning `cs_`** — which
  * is EXACTLY the set Phase 17 added: `cs_viewed_place` (17-03),
@@ -1436,7 +1439,7 @@ const BLOCK_OUR_SESSION_KEYS = () => {
   // forgetting that is not hypothetical — the first draft of this check did, and
   // the page died on an uncaught SecurityError with nothing rendered. The cause
   // was `useAuth.ts` reading and removing `cs_token` from LOCAL storage
-  // unguarded: item 9 of 16-explore-by-slice/deferred-items.md, reproduced
+  // unguarded (gone since F6-04): item 9 of 16-explore-by-slice/deferred-items.md, reproduced
   // exactly, by a check that meant to test something else. Hence the receiver
   // test — the prototype is still genuinely overridden, which is what makes this
   // a real block rather than a mock, but only sessionStorage feels it.
@@ -1519,9 +1522,9 @@ async function runStorageBlocked() {
       '\n              `cs_` keys on purpose, because a wholesale block kills the page inside' +
       '\n              @supabase/supabase-js before our code runs (deferred-items.md item 1).' +
       '\n              `probe.localUntouched` false means it leaked onto localStorage through the' +
-      '\n              SHARED Storage.prototype, which reproduces useAuth.ts\'s unguarded cs_token' +
-      '\n              access (16-explore-by-slice deferred item 9) and kills the page for a bug that' +
-      '\n              predates this phase. Read the long comment above this function before widening' +
+      '\n              SHARED Storage.prototype; useAuth.ts\'s unguarded cs_token access (16-explore-by-slice' +
+      '\n              deferred item 9) is gone since F6-04, but other localStorage readers are unaudited.' +
+      '\n              Read the long comment above this function before widening' +
       '\n              any of it.',
   )
 

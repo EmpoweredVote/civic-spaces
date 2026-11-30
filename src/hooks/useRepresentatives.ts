@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import type { PoliticianFlatRecord } from '../types/representatives'
 import { isSyntheticUserId, MOCK_REPRESENTATIVES, MOCK_SLICES } from '../lib/devMockData'
+import { authFetch, getAccessToken } from '../lib/auth'
 import { EV_API_ORIGIN } from '../lib/evApi'
 
 const REPS_URL = `${EV_API_ORIGIN}/api/essentials/representatives/me`
@@ -57,10 +58,7 @@ async function fetchDevRepresentatives(): Promise<PoliticianFlatRecord[]> {
   }
 }
 
-async function fetchRepresentatives(
-  token: string,
-  userId: string | null,
-): Promise<PoliticianFlatRecord[]> {
+async function fetchRepresentatives(userId: string | null): Promise<PoliticianFlatRecord[]> {
   // A reserved dev id has no real session, so this request 401s rather than
   // returning anything. Serve fixtures instead — the id is the boundary, and a
   // real Supabase user id can never collide with it, so this cannot fabricate
@@ -68,9 +66,8 @@ async function fetchRepresentatives(
   const synthetic = isSyntheticUserId(userId)
   if (synthetic) return fetchDevRepresentatives()
   try {
-    const res = await fetch(REPS_URL, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
+    // The in-memory token (src/lib/auth.ts), with one retry on a 401.
+    const res = await authFetch(REPS_URL)
     // 204 No Content — user has no representatives data yet
     if (res.status === 204) return synthetic ? MOCK_REPRESENTATIVES : []
     if (!res.ok) throw new Error(`Failed to fetch representatives: ${res.status}`)
@@ -82,12 +79,13 @@ async function fetchRepresentatives(
 }
 
 export function useRepresentatives(userId: string | null) {
-  const token = localStorage.getItem('cs_token') ?? ''
+  // The in-memory token (src/lib/auth.ts, security audit F6-04), never storage.
+  const hasToken = !!getAccessToken()
 
   return useQuery({
     queryKey: ['representatives', userId],
-    queryFn: () => fetchRepresentatives(token, userId),
-    enabled: !!userId && !!token,
+    queryFn: () => fetchRepresentatives(userId),
+    enabled: !!userId && hasToken,
     staleTime: 10 * 60 * 1000,
   })
 }
