@@ -16,7 +16,8 @@
  *   2. the same, with the token coming from the cookie (no hand-off), and the
  *      cookie's real session wins over the dev-guest fallback.
  *   3. a 401 from an API call gets a fresh token from the cookie and retries once
- *      (Supabase and an ev-accounts member API).
+ *      (Supabase and an ev-accounts member API). The stale token comes from the
+ *      first session reply, never from the address (audit F6-05).
  *   4. a session check that answers 5xx while a token is held does NOT sign the
  *      visitor out.
  *   5. the dev-guest fallback (no session, fresh clone) is held in memory too.
@@ -235,8 +236,12 @@ async function settle(page) {
 {
   const run = '401-retry'
   console.log(`\n── 3. A 401 GETS A FRESH TOKEN FROM THE COOKIE AND RETRIES ${'─'.repeat(10)}`)
-  const { ctx, page, log } = await freshPage({ sessionReply: () => ({ status: 200, body: { access_token: FRESH } }) })
-  await page.goto(`${ORIGIN}/#access_token=${STALE}`, { waitUntil: 'domcontentloaded' })
+  // The first session check hands out a token the APIs then refuse; the next
+  // one hands out a good one.
+  const { ctx, page, log } = await freshPage({
+    sessionReply: (n) => ({ status: 200, body: { access_token: n === 1 ? STALE : FRESH } }),
+  })
+  await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' })
   await settle(page)
   const sbStale = log.supabase.indexOf(STALE)
   const sbFresh = log.supabase.indexOf(FRESH)
@@ -256,13 +261,16 @@ async function settle(page) {
 {
   const run = '5xx'
   console.log(`\n── 4. A FAILED SESSION CHECK (503) KEEPS THE VISITOR SIGNED IN ${'─'.repeat(6)}`)
-  const { ctx, page, log } = await freshPage({ sessionReply: () => ({ status: 503, body: { error: 'down' } }) })
-  await page.goto(`${ORIGIN}/#access_token=${STALE}`, { waitUntil: 'domcontentloaded' })
+  // Signed in by the first session check; every later one fails.
+  const { ctx, page, log } = await freshPage({
+    sessionReply: (n) => (n === 1 ? { status: 200, body: { access_token: STALE } } : { status: 503, body: { error: 'down' } }),
+  })
+  await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' })
   await settle(page)
   await page.waitForTimeout(2500) // the session check retries once after 1s
   const welcome = await page.locator('[data-welcome-screen]').count()
-  check(run, 9, 'the session check was asked (a 401 while holding a token) and answered 503',
-    log.session >= 1, `sessionCalls=${log.session}`)
+  check(run, 9, 'the session check was asked again (a 401 while holding a token) and answered 503',
+    log.session >= 2, `sessionCalls=${log.session}`)
   check(run, 10, 'still signed in, no welcome screen, and the token was kept (still presented)',
     (await signedIn(page).count()) === 1 && welcome === 0 && log.supabase.filter((t) => t === STALE).length >= 2,
     `welcome=${welcome} supabase=${JSON.stringify(log.supabase.map((t) => t.slice(-10)))}`)
