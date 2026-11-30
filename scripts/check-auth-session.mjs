@@ -12,9 +12,12 @@
  *   1. a token planted in storage (`cs_token`, BOTH areas), in the
  *      `#access_token=` hand-off and in the session reply leaves no token in
  *      either storage area after start-up, and `cs_token` is gone. A positive
- *      control proves the scan sees a planted token before start-up.
+ *      control proves the scan sees a planted token before start-up. The
+ *      hand-off token is stripped from the address and never used: a token in
+ *      the address is refused (audit F6-05, login CSRF).
  *   2. the same, with the token coming from the cookie (no hand-off), and the
- *      cookie's real session wins over the dev-guest fallback.
+ *      cookie's real session wins over the dev-guest fallback. Signing in from
+ *      the cookie fires the slice-assignment head start (POST /assign).
  *   3. a 401 from an API call gets a fresh token from the cookie and retries once
  *      (Supabase and an ev-accounts member API). The stale token comes from the
  *      first session reply, never from the address (audit F6-05).
@@ -128,11 +131,11 @@ const browser = await chromium.launch()
  * fail-before run fair). Member APIs and Supabase answer 401 to the STALE token
  * and 200 to anything else.
  */
-async function freshPage({ plant = false, sessionReply, sessionDelayMs = 0 }) {
+async function freshPage({ plant = false, sessionReply, sessionDelayMs = 0, restDelayMs = 0 }) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
   await ctx.addCookies([{ name: 'ev_theme', value: 'dark', domain: 'localhost', path: '/' }])
   const page = await ctx.newPage()
-  const log = { session: 0, member: [], supabase: [] }
+  const log = { session: 0, member: [], supabase: [], assignAt: [], restDoneAt: [] }
   const cors = {
     'access-control-allow-origin': ORIGIN,
     'access-control-allow-credentials': 'true',
@@ -157,11 +160,16 @@ async function freshPage({ plant = false, sessionReply, sessionDelayMs = 0 }) {
   await page.route('**/rest/v1/**', async (route) => {
     const t = bearer(route)
     log.supabase.push(t)
+    if (restDelayMs) await new Promise((r) => setTimeout(r, restDelayMs))
+    log.restDoneAt.push(Date.now())
     await route.fulfill(t === STALE
       ? { status: 401, headers: cors, body: '{"code":"PGRST301","message":"JWT expired"}' }
       : { status: 200, headers: cors, body: '[]' })
   })
-  await page.route('**/assign', (route) => route.fulfill({ status: 200, headers: cors, body: '{}' }))
+  await page.route('**/assign', (route) => {
+    if (route.request().method() === 'POST') log.assignAt.push(Date.now())
+    return route.fulfill({ status: 200, headers: cors, body: '{}' })
+  })
 
   if (plant) {
     await page.addInitScript((t) => {
@@ -198,7 +206,7 @@ async function settle(page) {
 {
   const run = 'hand-off'
   console.log(`\n── 1. TOKEN PLANTED IN STORAGE, HAND-OFF AND SESSION REPLY ${'─'.repeat(10)}`)
-  const { ctx, page } = await freshPage({ plant: true, sessionReply: () => ({ status: 200, body: { access_token: SESSION } }) })
+  const { ctx, page, log } = await freshPage({ plant: true, sessionReply: () => ({ status: 200, body: { access_token: SESSION } }) })
   await page.goto(`${ORIGIN}/#access_token=${HANDOFF}`, { waitUntil: 'domcontentloaded' })
   await settle(page)
   const pre = await page.evaluate(() => window.__f604pre)
@@ -210,8 +218,12 @@ async function settle(page) {
     scan.hits.length === 0, `hits=${JSON.stringify(scan.hits)} (of ${scan.keys} keys)`)
   check(run, 2, 'the old cs_token key is gone from both areas',
     scan.csToken.local === null && scan.csToken.session === null, JSON.stringify(scan.csToken))
-  check(run, 3, 'the hand-off token is taken out of the address bar, and the visitor is signed in',
+  check(run, 3, 'the hand-off token is taken out of the address bar, and the visitor is signed in (by the cookie)',
     !url.includes('access_token') && (await signedIn(page).count()) === 1, `url=${url}`)
+  const presented = [...log.member, ...log.supabase]
+  check(run, '3b', 'the hand-off token is REFUSED: no API ever sees it, the cookie\'s token is used instead (audit F6-05)',
+    !presented.includes(HANDOFF) && presented.includes(SESSION),
+    `presented=${JSON.stringify(presented.map((t) => t.slice(-12)))}`)
   await ctx.close()
 }
 
@@ -219,7 +231,9 @@ async function settle(page) {
 {
   const run = 'cookie'
   console.log(`\n── 2. TOKEN FROM THE COOKIE (NO HAND-OFF) ${'─'.repeat(27)}`)
-  const { ctx, page, log } = await freshPage({ plant: true, sessionReply: () => ({ status: 200, body: { access_token: SESSION } }) })
+  // Supabase answers late, so useEnsureSlices (which assigns once the empty
+  // membership answer arrives) cannot be the one that POSTs /assign first.
+  const { ctx, page, log } = await freshPage({ plant: true, sessionReply: () => ({ status: 200, body: { access_token: SESSION } }), restDelayMs: 4000 })
   await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' })
   await settle(page)
   const scan = await page.evaluate(scanStorage)
@@ -229,6 +243,10 @@ async function settle(page) {
   check(run, 5, 'the real session wins over dev-guest: member APIs are called with the cookie\'s token',
     log.member.includes(SESSION) || log.supabase.includes(SESSION),
     `member=${JSON.stringify(log.member.map((t) => t.slice(-12)))} supabase=${JSON.stringify(log.supabase.map((t) => t.slice(-12)))}`)
+  // The head start fires at sign-in; the self-heal only after Supabase answers.
+  check(run, '5b', 'signing in from the cookie fires the slice-assignment head start (POST /assign before any Supabase answer)',
+    log.assignAt.length >= 1 && (log.restDoneAt.length === 0 || log.assignAt[0] < Math.min(...log.restDoneAt)),
+    `assignPosts=${log.assignAt.length} firstAssign-firstRestAnswer=${log.assignAt.length && log.restDoneAt.length ? log.assignAt[0] - Math.min(...log.restDoneAt) : 'n/a'}ms`)
   await ctx.close()
 }
 
