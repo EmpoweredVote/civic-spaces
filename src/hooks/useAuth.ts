@@ -11,8 +11,8 @@ import {
 } from '../lib/auth'
 
 // NOTE: assignment here is a best-effort head start on sign-in, NOT the guarantee.
-// It runs only for the `#access_token=` hand-off, and a member can set their address
-// long after that. useEnsureSlices owns the guarantee: it re-asks whenever a
+// It runs once per page load, on the first signed-in answer from the cookie, and a
+// member can set their address long after that. useEnsureSlices owns the guarantee: it re-asks whenever a
 // signed-in member turns out to have no spaces.
 setOnSignedIn(() => triggerSliceAssignment())
 
