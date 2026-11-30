@@ -7,25 +7,26 @@
  * shared library and carries no credit), useJurisdictionName, and the banner sitting in
  * the real feed column beside the sidebar.
  *
- * 🔴 NEEDS A SESSION TOKEN, AND IT IS A REAL CREDENTIAL.
- * The app keeps its token in memory only (security audit F6-04), so it is in no
- * storage area to copy. Get one from the session check instead:
- *   1. `npm run dev`, open http://localhost:5173, click Log in, sign in on the local
- *      sign-in page (/dev-sign-in)
- *   2. DevTools > Network > the `/api/auth/session` request > Response > copy
- *      `access_token`
- *   3. Paste it alone into `.auth-token.local` at the repo root (gitignored)
+ * 🔴 NEEDS A SIGNED-IN BROWSER STATE, AND IT HOLDS A REAL CREDENTIAL.
+ * The app signs in from the accounts API's httpOnly session cookie (audit F6-04),
+ * and is to stop taking a token from the address (audit F6-05). So this script keeps
+ * its OWN signed-in browser state, with its own session, in a gitignored file:
+ *   1. `npm run dev`
+ *   2. `node scripts/shoot-app.mjs --login` opens a browser on the local sign-in
+ *      page (/dev-sign-in). Sign in there; the window closes by itself and the
+ *      state (the session cookie, stored for localhost by ev-ui's dev proxy) is
+ *      saved to `.auth-state.local.json`.
+ *   3. `node scripts/shoot-app.mjs` runs headless from that state, and saves it
+ *      again at the end, because the session check rotates the cookie.
  *
- * The token is read from disk and handed to the page the way the sign-in page does,
- * in the `#access_token=` fragment, which the app removes from the address bar at once
- * and holds in memory. It is never printed, never logged, and never written to a
- * screenshot path. Delete the file when you are done. Tokens expire — this refuses to
- * run on an expired one rather than leaving you to debug an empty feed.
+ * Do not copy a cookie out of your own browser instead: the session check rotates
+ * it, and two browsers sharing one refresh token can get the whole session
+ * revoked. The state file is never printed or logged. Delete it when you are done.
  *
  *   npm run dev
- *   node scripts/shoot-app.mjs [--port 5173] [--out app-shots]
+ *   node scripts/shoot-app.mjs [--port 5173] [--out app-shots] [--login]
  */
-import { readFileSync, mkdirSync, existsSync } from 'node:fs'
+import { mkdirSync, existsSync } from 'node:fs'
 
 const arg = (flag, fallback) => {
   const i = process.argv.indexOf(flag)
@@ -34,42 +35,14 @@ const arg = (flag, fallback) => {
 
 const PORT = arg('--port', '5173')
 const OUT = arg('--out', 'app-shots')
-const TOKEN_FILE = arg('--token-file', '.auth-token.local')
+const STATE_FILE = arg('--state-file', '.auth-state.local.json')
+const LOGIN = process.argv.includes('--login')
 const ORIGIN = `http://localhost:${PORT}`
 
-if (!existsSync(TOKEN_FILE)) {
-  console.error(`No ${TOKEN_FILE}. See the header of this file for how to get one.`)
+if (!LOGIN && !existsSync(STATE_FILE)) {
+  console.error(`No ${STATE_FILE}. Run once with --login first; see the header of this file.`)
   process.exit(1)
 }
-const token = readFileSync(TOKEN_FILE, 'utf8').trim()
-if (!token) {
-  console.error(`${TOKEN_FILE} is empty.`)
-  process.exit(1)
-}
-
-// Decode locally so an expired token fails loudly here, not as a blank feed later.
-// Mirrors decodeUserId in src/lib/auth.ts: external_id first, then sub.
-function payload(t) {
-  try {
-    const b64 = t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
-    return JSON.parse(Buffer.from(b64.padEnd(b64.length + ((4 - (b64.length % 4)) % 4), '='), 'base64').toString())
-  } catch {
-    return null
-  }
-}
-const claims = payload(token)
-if (!claims) {
-  console.error('Token is not a readable JWT (expected three dot-separated parts).')
-  process.exit(1)
-}
-const now = Math.floor(Date.now() / 1000)
-if (typeof claims.exp !== 'number' || claims.exp <= now) {
-  console.error(`Token expired ${claims.exp ? `${Math.round((now - claims.exp) / 60)} min ago` : '(no exp claim)'}. Grab a fresh one.`)
-  process.exit(1)
-}
-const uid = claims.external_id || claims.sub || ''
-console.log(`Token valid for ${Math.round((claims.exp - now) / 60)} more min.`)
-console.log(`Resolves to ${claims.external_id ? 'external_id' : 'sub'} ending ${String(uid).slice(-6)} (${claims.external_id ? 'WorkOS-issued' : 'Supabase-issued'}).`)
 
 /**
  * Playwright is not a dependency of this repo. Resolve a local devDependency first,
@@ -108,26 +81,46 @@ const VIEWPORTS = [
   { name: 'mobile', width: 390, height: 844 },
 ]
 
+if (LOGIN) {
+  const browser = await chromium.launch({ headless: false })
+  const ctx = await browser.newContext()
+  const page = await ctx.newPage()
+  await page.goto(`${ORIGIN}/dev-sign-in`)
+  console.log('Sign in in the browser window. Waiting up to 5 minutes...')
+  // Signed in = the session check answers 200 with a token, for this browser.
+  const deadline = Date.now() + 5 * 60 * 1000
+  let ok = false
+  while (!ok && Date.now() < deadline) {
+    await page.waitForTimeout(2000)
+    ok = await page
+      .evaluate(() => fetch('/api/auth/session', { credentials: 'same-origin' }).then((r) => r.ok))
+      .catch(() => false)
+  }
+  if (ok) await ctx.storageState({ path: STATE_FILE })
+  await browser.close()
+  console.log(ok ? `Signed in. State saved to ${STATE_FILE}.` : 'Gave up: never signed in.')
+  process.exit(ok ? 0 : 1)
+}
+
 mkdirSync(OUT, { recursive: true })
 const browser = await chromium.launch()
 
 /**
  * ONE context, ONE page load, then eight shots by manipulating the live page.
  *
- * 🔴 These tokens are SHORT-LIVED — minutes, not hours. Reloading per combination
- * spent the whole budget on eight cold boots and the token expired mid-run. Switching
- * tabs by click (what AppShell actually does) is both faster and more faithful: every
- * feed panel is already mounted, so a tab switch is a CSS reveal, not a fetch.
+ * One load is also faster and more faithful than one per combination: switching tabs
+ * by click is what AppShell actually does, and every feed panel is already mounted,
+ * so a tab switch is a CSS reveal, not a fetch.
  */
-const ctx = await browser.newContext({ viewport: VIEWPORTS[0], deviceScaleFactor: 2 })
+const ctx = await browser.newContext({ viewport: VIEWPORTS[0], deviceScaleFactor: 2, storageState: STATE_FILE })
 const page = await ctx.newPage()
 const errors = []
 page.on('pageerror', (e) => errors.push(String(e)))
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
 
-// The sign-in hand-off. Never `localStorage.setItem('cs_token', …)`: the app no longer
-// reads it, and deletes it on load.
-await page.goto(`${ORIGIN}/#access_token=${token}`, { waitUntil: 'domcontentloaded' })
+// Signed in by the session cookie in the saved state, never by a token in the
+// address (audit F6-05) or in storage (F6-04).
+await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' })
 
 try {
   await page.waitForSelector('[aria-label="Slice tabs"]', { timeout: 20000 })
@@ -136,6 +129,7 @@ try {
   console.error('Never reached the signed-in shell. Page said:')
   console.error(`  ${body}`)
   console.error(errors.length ? `  errors: ${errors.slice(0, 3).join(' | ')}` : '')
+  console.error(`If the session expired, run again with --login.`)
   await browser.close()
   process.exit(1)
 }
@@ -198,6 +192,8 @@ for (const tab of TABS) {
 
 if (errors.length) console.log(`
 console/page errors: ${errors.slice(0, 3).join(' | ')}`)
+// The session check rotated the cookie; keep the new one for the next run.
+await ctx.storageState({ path: STATE_FILE })
 await ctx.close()
 await browser.close()
-console.log(`\n8 screenshots in ${OUT}/. LOOK AT THEM. Then delete ${TOKEN_FILE}.`)
+console.log(`\n8 screenshots in ${OUT}/. LOOK AT THEM. Then delete ${STATE_FILE}.`)

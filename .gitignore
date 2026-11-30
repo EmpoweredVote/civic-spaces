@@ -35,6 +35,7 @@ banner-shots*/
 
 # local signed-in visual check — NEVER commit a session token
 .auth-token.local*
+.auth-state.local*
 
 # signed-in visual check output
 app-shots/
