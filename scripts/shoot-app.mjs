@@ -8,15 +8,19 @@
  * the real feed column beside the sidebar.
  *
  * 🔴 NEEDS A SESSION TOKEN, AND IT IS A REAL CREDENTIAL.
- * You cannot log in on localhost — useAuth hardcodes the redirect to production. So:
- *   1. Sign in at https://civicspaces.empowered.vote
- *   2. DevTools > Application > Local Storage > copy the `cs_token` value
+ * The app keeps its token in memory only (security audit F6-04), so it is in no
+ * storage area to copy. Get one from the session check instead:
+ *   1. `npm run dev`, open http://localhost:5173, click Log in, sign in on the local
+ *      sign-in page (/dev-sign-in)
+ *   2. DevTools > Network > the `/api/auth/session` request > Response > copy
+ *      `access_token`
  *   3. Paste it alone into `.auth-token.local` at the repo root (gitignored)
  *
- * The token is read from disk and put straight into the browser's localStorage. It is
- * never printed, never logged, and never written to a screenshot path. Delete the file
- * when you are done. Tokens expire — this refuses to run on an expired one rather than
- * leaving you to debug an empty feed.
+ * The token is read from disk and handed to the page the way the sign-in page does,
+ * in the `#access_token=` fragment, which the app removes from the address bar at once
+ * and holds in memory. It is never printed, never logged, and never written to a
+ * screenshot path. Delete the file when you are done. Tokens expire — this refuses to
+ * run on an expired one rather than leaving you to debug an empty feed.
  *
  *   npm run dev
  *   node scripts/shoot-app.mjs [--port 5173] [--out app-shots]
@@ -44,7 +48,7 @@ if (!token) {
 }
 
 // Decode locally so an expired token fails loudly here, not as a blank feed later.
-// Mirrors decodeUserId in src/hooks/useAuth.ts: external_id first, then sub.
+// Mirrors decodeUserId in src/lib/auth.ts: external_id first, then sub.
 function payload(t) {
   try {
     const b64 = t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
@@ -121,8 +125,9 @@ const errors = []
 page.on('pageerror', (e) => errors.push(String(e)))
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
 
-await page.addInitScript((t) => localStorage.setItem('cs_token', t), token)
-await page.goto(ORIGIN, { waitUntil: 'domcontentloaded' })
+// The sign-in hand-off. Never `localStorage.setItem('cs_token', …)`: the app no longer
+// reads it, and deletes it on load.
+await page.goto(`${ORIGIN}/#access_token=${token}`, { waitUntil: 'domcontentloaded' })
 
 try {
   await page.waitForSelector('[aria-label="Slice tabs"]', { timeout: 20000 })

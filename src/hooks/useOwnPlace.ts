@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { authFetch, getAccessToken } from '../lib/auth'
 import { isSyntheticUserId } from '../lib/devMockData'
 import { EV_API_ORIGIN } from '../lib/evApi'
 import { ownPlaceFromAccount } from '../lib/ownPlace'
@@ -20,13 +21,13 @@ export function useOwnPlace(
   userId: string | null,
   enabled: boolean,
 ): { place: ResolvedPlace | null; isLoading: boolean } {
-  const token = localStorage.getItem('cs_token') ?? ''
-  const run = enabled && !!userId && !!token && !isSyntheticUserId(userId)
+  // The in-memory token (src/lib/auth.ts, security audit F6-04), never storage.
+  const run = enabled && !!userId && !!getAccessToken() && !isSyntheticUserId(userId)
 
   const query = useQuery({
     queryKey: ['own-place', userId],
     queryFn: async (): Promise<ResolvedPlace | null> => {
-      const res = await fetch(ACCOUNT_ME_URL, { headers: { Authorization: `Bearer ${token}` } })
+      const res = await authFetch(ACCOUNT_ME_URL)
       if (!res.ok) return null
       return ownPlaceFromAccount(await res.json())
     },

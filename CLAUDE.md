@@ -42,14 +42,14 @@ Two things close that, and both matter:
   server reports nonsense that reads exactly like a real failure.
 
 ```bash
-npm run guards:browser   # the 3 browser guards, ONE server, torn down after
+npm run guards:browser   # the 4 browser guards, ONE server, torn down after
 npm run dev:status       # what is listening on 5173-5199, and whose it is
 npm run dev:stop         # stop this checkout's strays — leaves other projects AND other
                          # worktrees of this repo alone; non-zero if one survives
 npm run with-dev -- "npm run shoot:welcome -- --port {port}"   # anything else
 ```
 
-`guards:browser` runs **all three even after one goes red** and exits non-zero if any did —
+`guards:browser` runs **all four even after one goes red** and exits non-zero if any did —
 `&&` once let a known-red `check:place-entry` silently skip the other two. Per-guard
 runtimes are in `.planning/phases/17-the-signed-out-arrival/17-VALIDATION.md`; budget
 several minutes.
@@ -124,34 +124,44 @@ platform" below. ⚠️ It is missing from `.env.example`, which could not be ed
 agent session that added it; add it there when you are next in that file.
 
 The `?dev=1` token is unsigned and local-only. It is behind `import.meta.env.DEV` and is checked
-last, after the hash, localStorage and silent-SSO paths, so a real session always wins.
+last, after the `#access_token=` hand-off and the cookie session check, so a real session always
+wins. Like a real token it is held in memory only (see "The access token" below).
 
 **`?signedout=1` is the mirror of it, and is checked *first*.** Dev-only and session-scoped
 (`sessionStorage`, like `cs_dev_place` — a fresh tab is signed in again), it makes this window
-a signed-out visitor: it clears `cs_token` once per page load and keeps the window a visitor
-even when another tab signs in. The reversed ordering is the whole point and is safe for one
+a signed-out visitor: it ignores any session (hand-off or cookie) for the life of the window. The reversed ordering is the whole point and is safe for one
 reason: `?dev=1` **grants** a session, so it must never outrank a real one, whereas this only
 ever **removes** one — there is no privilege it can confer and nothing it can mask. It is how
 `check:explore-gate` reaches the signed-out screen on a fresh clone, where dropping `?dev=1`
 does not sign you out (with no `VITE_SUPABASE_URL`, `useAuth` enters dev-guest mode
 unconditionally).
 
-🔴 **You still cannot log in by clicking Sign in.** `useAuth.ts` hardcodes the redirect to
-`https://civicspaces.empowered.vote`, so the accounts hub sends you to production, not back to
-localhost. The other way in is still to log in on production,
-copy `cs_token` out of that tab's localStorage, and paste it into localhost's under the same key
-(or pass an `access_token` in the URL hash).
+**Local sign-in works with no setup (since F6-04).** `npm run dev`, click Log in: in dev the link
+opens `/dev-sign-in`, a local copy of the sign-in page (ev-ui `dev-sign-in`, mounted in
+`src/main.tsx` behind `import.meta.env.DEV`, so a build never contains it). It signs in through
+the `/api` proxy, whose ev-ui `liveApiProxy` stores the live session cookie for localhost. In a
+build, Log in goes to the real accounts hub as before. Without `.env.local` the forum content of a
+real member is still not reachable (no Supabase), so most UI work stays on dev-guest.
+
+🔴 **The access token is kept in memory only (security audit F6-04).** `src/lib/auth.ts` holds
+it (ev-ui `createAccessTokenHolder`) and is the single source of the signed-in state; `useAuth()`
+only reads that shared store. On load it deletes any old `cs_token` from both storage areas,
+takes a `#access_token=` hand-off, else asks `/api/auth/session` (the httpOnly cookie). A 401 from
+an API call refreshes from the cookie and retries once (`refreshingFetch`, also supabase-js's
+`global.fetch`); only a 401 from the session check signs anyone out, never a 5xx. **Never write
+the token to localStorage or sessionStorage, and read it only through `getAccessToken()` /
+`authFetch()`.** `npm run check:auth-session` (browser, in CI) guards all of this.
 
 **Member-only APIs still 401 for the dev id** (your own representatives, your compass answers).
 Those panels fall back to fixtures for the dev id only; that is expected, not a bug.
 
 **The frontend has no test framework.** No test script, no test files. What it has instead is
-eleven `check:*` guard scripts, and **eight of them now run in CI** —
-`.github/workflows/guards.yml`, two jobs: five pure Node checks that read the shipped modules,
-and three that drive the real app through Playwright against a `npm run dev` server.
-`check:banners` is the ninth and runs weekly on a schedule instead
+twelve `check:*` guard scripts, and **nine of them now run in CI** —
+`.github/workflows/guards.yml`: five pure Node checks that read the shipped modules,
+and four that drive the real app through Playwright against a `npm run dev` server.
+`check:banners` is the tenth and runs weekly on a schedule instead
 (`.github/workflows/banner-drift.yml`), because drift there arrives with no commit to hang a
-PR check off. `check:grants` and `check:anon-read` (tenth, eleventh) run by hand only: each needs a privileged
+PR check off. `check:grants` and `check:anon-read` (eleventh, twelfth) run by hand only: each needs a privileged
 `SUPABASE_DB_URL` plus `psql`, which CI does not have (`db-surface.yml` is the manual-dispatch job ready for when it does).
 
 🔴 **Running in CI is not the same as being required.** "Required to merge" is a
@@ -319,7 +329,7 @@ error:
 
 | layer | file |
 |---|---|
-| frontend | `decodeUserId` in `src/hooks/useAuth.ts` |
+| frontend | `decodeUserId` in `src/lib/auth.ts` |
 | service | `resolveInternalUserId` in **`ev-accounts`** `backend/src/lib/tokenIdentity.ts` |
 | database | `civic_spaces.current_user_id()` — 21 RLS policies across 9 tables call it |
 
@@ -347,9 +357,9 @@ indistinguishable from a new account and `useEnsureSlices` keeps retrying.
 401s. That is project config, not SQL, and not in this repo. (The engine carries its own
 issuer config.)
 
-🔴 **`cs_token` is this app's key, `ev_token` is Compass's.** Same JWT, same auth hub, different
-localStorage keys. Copying a snippet from CompassV2 that reads `ev_token` will silently find
-nothing here.
+🔴 **Neither `cs_token` (this app's old key) nor `ev_token` (Compass's) exists any more** — both
+apps hold the token in memory (F6-04). A snippet that reads either from localStorage finds
+nothing; use `getAccessToken()` from `src/lib/auth.ts`.
 
 **Scroll positions are restored manually** in `AppShell` via `scrollRefs` / `scrollPositions`.
 If you restructure the feed column, that restoration is the thing most likely to break, and it
@@ -419,8 +429,8 @@ in `public` arrives anon-readable exactly as these did. `npm run check:grants` r
 
 | Need | Source |
 |---|---|
-| Session / user id | `accounts-api.empowered.vote/api/auth/session`, or `cs_token` |
-| Compass answers, representatives | `api.empowered.vote/api/...` (Bearer `cs_token`) |
+| Session / user id | `accounts-api.empowered.vote/api/auth/session` (`/api/auth/session` in dev), held in memory by `src/lib/auth.ts` |
+| Compass answers, representatives | `api.empowered.vote/api/...` (`authFetch`, Bearer from memory) |
 | Setting or changing an address | link out to `app.empowered.vote/settings/location` |
 | Posts, replies, slices, friends, notifications | Supabase, `civic_spaces` schema |
 
@@ -551,14 +561,14 @@ of those four is not done.
 - Reuse `WidgetCard` for anything sidebar-shaped, and `react-loading-skeleton` for loading
   states — match `FeedSkeleton`, do not invent a third loading style.
 - Animation is `motion/react`, already used by `NotificationBell` and `SidebarMobile`.
-- **The hero banner cannot be seen by clicking on localhost** (no local login — see above),
-  so the four-way check runs against a harness: `npm run dev`, then
+- **The hero banner cannot be seen by clicking on localhost** without a real member's forum data
+  (it needs `.env.local` — see above), so the four-way check runs against a harness: `npm run dev`, then
   `npm run shoot:banners -- --port <port>` writes light/dark x desktop/mobile PNGs to
   `banner-shots/` (gitignored). It mounts `HeroBanner` via `/banner-harness.html` with
   real `bannerFor()` output. **Look at the images** — a clean run only proves they
   decoded. Crop depends solely on the box's aspect ratio, never its pixel size, so the
   harness's narrower column crops exactly like the real feed column. It does not cover
-  `AppShell`'s photoUrl/credit precedence; that still needs the `cs_token` paste.
+  `AppShell`'s photoUrl/credit precedence; that still needs `scripts/shoot-app.mjs` and a token.
 - 🔴 **Playwright is a global install, not a dependency — `node_modules` is the wrong place
   to look.** `shoot:banners` resolves it from `npm root -g`, so searching `node_modules` and
   concluding this repo has no headless browser is wrong; it has one, with Chromium cached.

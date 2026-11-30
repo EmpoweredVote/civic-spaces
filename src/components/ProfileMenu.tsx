@@ -2,10 +2,12 @@ import { useState, useRef, useEffect } from 'react'
 
 interface ProfileMenuProps {
   isAuthenticated: boolean
+  /** True until the first session check finishes: offer no "Log in" yet (no signed-out flash). */
+  isLoading?: boolean
   loginUrl: string
 }
 
-export function ProfileMenu({ isAuthenticated, loginUrl }: ProfileMenuProps) {
+export function ProfileMenu({ isAuthenticated, isLoading = false, loginUrl }: ProfileMenuProps) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -35,7 +37,7 @@ export function ProfileMenu({ isAuthenticated, loginUrl }: ProfileMenuProps) {
         </svg>
       </button>
 
-      {open && (
+      {open && !isLoading && (
         <div className="absolute right-0 top-12 z-50 w-56 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg py-1">
           {isAuthenticated ? (
             <a

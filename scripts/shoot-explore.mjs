@@ -20,11 +20,11 @@
  * A1–A3 run on a fresh clone.
  *
  * 🔴 The genuinely SIGNED-OUT shots are not reachable on a fresh clone. With no
- * VITE_SUPABASE_URL, useAuth enters dev-guest mode unconditionally
- * (`import.meta.env.DEV && (?dev=1 || !VITE_SUPABASE_URL)`, useAuth.ts:219-225),
+ * VITE_SUPABASE_URL, the app enters dev-guest mode whenever there is no session
+ * (`import.meta.env.DEV && (?dev=1 || !VITE_SUPABASE_URL)`, src/lib/auth.ts `wantsDevGuest`),
  * so dropping `?dev=1` does not sign you out — it keeps you signed in. Reaching
  * the signed-out branch (AppShell.tsx:866-886) needs VITE_SUPABASE_URL set in
- * .env.local AND no cs_token. That is a configuration, not a credential, but it
+ * .env.local AND no session (no local sign-in cookie). That is a configuration, not a credential, but it
  * is a setup step, and shooting the dev-guest page and labelling it "signed out"
  * would be a lie this script must not tell. So group B is opt-in, and when it is
  * skipped the four missing presentations are NAMED in the summary.
@@ -478,7 +478,7 @@ for (const group of GROUP_A) {
 
 /**
  * Detected, not assumed. The signed-out branch needs VITE_SUPABASE_URL in
- * .env.local AND no cs_token; with neither, useAuth enters dev-guest mode
+ * .env.local AND no session; without the first, the app enters dev-guest mode
  * unconditionally and this would shoot the dev-guest page under a "signed out"
  * filename — a label that is simply false.
  */
@@ -510,28 +510,26 @@ if (!envFile) {
     await ctx.addCookies([{ name: 'ev_theme', value: theme, domain: 'localhost', path: '/' }])
     const page = await ctx.newPage()
     attachErrorSinks(page)
-    // No cs_token, no ?dev=1 — the two conditions together are what reaches
-    // AppShell's signed-out branch.
+    // No session (a fresh context holds no sign-in cookie; the token is never
+    // stored since F6-04), no ?dev=1 — together they reach AppShell's signed-out branch.
     await page.addInitScript(() => {
-      localStorage.removeItem('cs_token')
       localStorage.setItem('cs_active_tab', 'city')
     })
     await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' })
     await page.waitForTimeout(5000)
     await setTheme(page, theme)
     /**
-     * 🔴 Proven, not assumed, and a missing token is NOT enough on its own: with
+     * 🔴 Proven, not assumed, and a missing session is NOT enough on its own: with
      * no VITE_SUPABASE_URL the app enters dev-guest mode with no token either,
      * and these files would carry a "signed out" name over the dev-guest page.
      * The sign-in call to action only exists on AppShell's signed-out branch, so
      * it is the evidence that this really is that branch.
      */
     const proof = await page.evaluate(() => ({
-      noToken: !localStorage.getItem('cs_token'),
       signInCta: /Log in with Empowered Vote/.test(document.body.innerText || ''),
       noForumTabs: document.querySelectorAll('[role="tab"]').length === 0,
     }))
-    if (!proof.noToken || !proof.signInCta || !proof.noForumTabs) {
+    if (!proof.signInCta || !proof.noForumTabs) {
       notes.push(`group B: NOT the signed-out branch — ${JSON.stringify(proof)}`)
     }
     for (const vp of VIEWPORTS) {

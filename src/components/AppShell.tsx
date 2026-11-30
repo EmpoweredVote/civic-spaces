@@ -1482,7 +1482,11 @@ export default function AppShell() {
    * spaces OR for anyone looking at a place they named. There is nothing in
    * between any more: an observer gets a real place or the welcome screen (D-09).
    */
-  const showShell = showFeedForMember || isVisitingPlace
+  // 🔴 Not while the first session check is pending (security audit F6-04): the
+  // token is no longer read from storage at load, so every load waits on the
+  // cookie check, and a place remembered in sessionStorage must not render the
+  // shell's signed-out notices to a member who is about to be signed in.
+  const showShell = !authLoading && (showFeedForMember || isVisitingPlace)
   /**
    * "Showing content for Asheville · Change" — the member's most local space.
    *
@@ -1633,7 +1637,7 @@ export default function AppShell() {
             </>
           )}
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
-          <ProfileMenu isAuthenticated={isAuthenticated} loginUrl={loginUrl} />
+          <ProfileMenu isAuthenticated={isAuthenticated} isLoading={authLoading} loginUrl={loginUrl} />
         </div>
       </header>
 

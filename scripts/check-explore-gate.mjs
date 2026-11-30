@@ -4,7 +4,7 @@
  *
  * Run: npm run dev, then npm run check:explore-gate [-- --port 5173]
  * No credential: it drives `?dev=1` (the reserved dev-guest id) and
- * `?signedout=1` (dev-only, which clears cs_token for the life of the page).
+ * `?signedout=1` (dev-only, which ignores any session for the life of the page).
  *
  * 🔴 TWO AXES: tab, and VIEWER. The tab axis came first and is why the member
  * run covers City as well as Federal. The viewer axis is Phase 17's: the gate
@@ -1426,7 +1426,7 @@ async function runSignedOut(fx) {
   // ── 11  Errors ────────────────────────────────────────────────────────────
   //
   // 🔴 A signed-out boot makes DIFFERENT noise from the dev id's: with no
-  // cs_token the member-only endpoints are never called, so some allowlisted
+  // session the member-only endpoints are never called, so some allowlisted
   // 401s simply do not appear. An entry that never matches is fine; an
   // unexpected error is not.
   if (errors.noise.length) {
