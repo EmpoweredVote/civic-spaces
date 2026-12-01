@@ -89,6 +89,8 @@ jobs:
         run: npm run check:own-place
       - name: check:agenda-topics
         run: npm run check:agenda-topics
+      - name: check:index-csp
+        run: npm run check:index-csp
 
   browser:
     name: Guards (browser)
