@@ -26,6 +26,11 @@
  *   5. the dev-guest fallback (no session, fresh clone) is held in memory too.
  *   6. no signed-out flash: while the first session check is pending, no welcome
  *      screen and no sign-in link render.
+ *   7. "Sign out" in the profile menu ends the session at the accounts API
+ *      (POST /auth/logout, cookie and token sent), shows the visitor signed out
+ *      with no reload, and another open tab follows within seconds.
+ *   8. a sign-in that lands in one tab reaches an open signed-out tab, with no
+ *      reload. Neither 7 nor 8 may put a token in the signal or in storage.
  *
  * 🔴 Why a browser and not a unit test: this repo has no test framework (see
  * CLAUDE.md), and the browser is the only place the claim can be checked
@@ -330,6 +335,152 @@ async function settle(page) {
   const flash = await page.evaluate(() => [...new Set(window.__f604flash)])
   check(run, 12, 'nothing signed-out rendered before the visitor was signed in',
     flash.length === 0 && (await signedIn(page).count()) === 1, `flash=${JSON.stringify(flash)}`)
+  await ctx.close()
+}
+
+// ── 7 + 8. Sign-out, and two open tabs ───────────────────────────────────────
+/**
+ * Two tabs of one browser (one context, so they share BroadcastChannel and
+ * localStorage, as real tabs do). The session cookie is a variable here:
+ * /api/auth/logout turns it off, and the test turns it on to stand for a
+ * sign-in finished on the accounts site. Each tab's session checks are counted
+ * separately, so "the other tab asked again" is measured, not inferred.
+ *
+ * Every message either tab posts on a BroadcastChannel, and every value written
+ * to storage, is recorded from before app code runs: the signal may carry
+ * "signed in / signed out" and nothing else — never a token.
+ */
+async function twoTabs() {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  // Stands in for the httpOnly session cookie, so the logout request can be
+  // checked for carrying it (credentials: 'include').
+  await ctx.addCookies([
+    { name: 'ev_theme', value: 'dark', domain: 'localhost', path: '/' },
+    { name: 'ev_session', value: 'F604-COOKIE', domain: 'localhost', path: '/', httpOnly: true },
+  ])
+  const state = { cookie: true, logout: [], sessionBy: new Map() }
+  const cors = {
+    'access-control-allow-origin': ORIGIN,
+    'access-control-allow-credentials': 'true',
+    'content-type': 'application/json',
+  }
+  const tabOf = (route) => {
+    try {
+      return route.request().frame().page()
+    } catch {
+      return null
+    }
+  }
+  await ctx.route('**/api/auth/session', async (route) => {
+    const tab = tabOf(route)
+    state.sessionBy.set(tab, (state.sessionBy.get(tab) ?? 0) + 1)
+    await route.fulfill(state.cookie
+      ? { status: 200, headers: cors, body: JSON.stringify({ access_token: SESSION }) }
+      : { status: 401, headers: cors, body: '{"error":"no session"}' })
+  })
+  await ctx.route('**/api/auth/logout', async (route) => {
+    const req = route.request()
+    state.logout.push({ method: req.method(), cookie: req.headers()['cookie'] ?? '', auth: req.headers()['authorization'] ?? '' })
+    state.cookie = false
+    await route.fulfill({ status: 200, headers: cors, body: '{"message":"Logged out"}' })
+  })
+  for (const pattern of ['**/api/essentials/**', '**/api/account/**', '**/api/compass/**', '**/rest/v1/**']) {
+    await ctx.route(pattern, (route) =>
+      route.fulfill({ status: 200, headers: cors, body: route.request().url().endsWith('account/me') ? '{}' : '[]' }))
+  }
+  await ctx.route('**/assign', (route) => route.fulfill({ status: 200, headers: cors, body: '{}' }))
+  await ctx.addInitScript(() => {
+    window.__f604sent = []
+    if (typeof BroadcastChannel === 'function') {
+      const post = BroadcastChannel.prototype.postMessage
+      BroadcastChannel.prototype.postMessage = function (msg) {
+        window.__f604sent.push(JSON.stringify(msg) ?? String(msg))
+        return post.call(this, msg)
+      }
+    }
+    const setItem = Storage.prototype.setItem
+    Storage.prototype.setItem = function (k, v) {
+      window.__f604sent.push(`storage:${k}=${v}`)
+      return setItem.call(this, k, v)
+    }
+  })
+  const a = await ctx.newPage()
+  const b = await ctx.newPage()
+  return { ctx, a, b, state }
+}
+
+const signedOut = (page) => page.locator('button[aria-label="Account"]')
+async function waitFor(locator, ms) {
+  try {
+    await locator.first().waitFor({ timeout: ms })
+    return true
+  } catch {
+    return false
+  }
+}
+async function openMenu(page) {
+  await page.locator('button[aria-label="Profile menu"], button[aria-label="Account"]').first().click()
+}
+const leaked = (sent) => sent.filter((m) => m.includes('F604-') || /eyJ[\w-]+\.[\w-]+\./.test(m))
+
+{
+  const run = 'sign-out'
+  console.log(`\n── 7. SIGN OUT, AND THE OTHER OPEN TAB FOLLOWS ${'─'.repeat(22)}`)
+  const { ctx, a, b, state } = await twoTabs()
+  await a.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' })
+  await b.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' })
+  await settle(a)
+  await settle(b)
+  check(run, 'C2', 'control: both tabs start signed in from the cookie',
+    (await signedIn(a).count()) === 1 && (await signedIn(b).count()) === 1)
+
+  await openMenu(a)
+  const button = a.getByRole('button', { name: 'Sign out' })
+  const offered = await waitFor(button, 3000)
+  check(run, 13, 'the profile menu offers "Sign out" to a signed-in visitor', offered)
+  const bBefore = state.sessionBy.get(b) ?? 0
+  if (offered) await button.click()
+  const aOut = await waitFor(signedOut(a), 5000)
+  check(run, 14, 'sign-out asks the accounts API to end the session: POST /auth/logout, carrying the cookie and the token',
+    state.logout.length === 1 && state.logout[0].method === 'POST' &&
+      state.logout[0].cookie.includes('ev_session=F604-COOKIE') && state.logout[0].auth === `Bearer ${SESSION}`,
+    JSON.stringify(state.logout))
+  check(run, 15, 'this tab shows the signed-out visitor at once, with no reload',
+    aOut && (await signedIn(a).count()) === 0)
+  const bOut = await waitFor(signedOut(b), 5000)
+  check(run, 16, 'the OTHER open tab asks the cookie again and shows signed out within seconds (not on its 60s poll)',
+    bOut && (state.sessionBy.get(b) ?? 0) > bBefore,
+    `tabB signedOut=${bOut} tabB sessionCalls ${bBefore} → ${state.sessionBy.get(b) ?? 0}`)
+  await openMenu(a)
+  check(run, 17, 'after sign-out the menu offers "Log in" again',
+    await waitFor(a.getByRole('link', { name: 'Log in' }), 3000))
+  const sent = [...(await a.evaluate(() => window.__f604sent)), ...(await b.evaluate(() => window.__f604sent))]
+  check(run, 18, 'no signal and no stored value carries a token', leaked(sent).length === 0,
+    `leaked=${JSON.stringify(leaked(sent))}`)
+
+  // ── 8. A sign-in in one tab reaches an open signed-out tab ──
+  console.log(`\n── 8. SIGN IN IN ONE TAB, AND THE OPEN SIGNED-OUT TAB FOLLOWS ${'─'.repeat(7)}`)
+  const run8 = 'sign-in'
+  // The visitor signs in on the accounts site and is sent back to Civic Spaces
+  // in tab A — here: the cookie comes back, and tab A loads again.
+  state.cookie = true
+  const bBefore8 = state.sessionBy.get(b) ?? 0
+  const bWasOut = (await signedOut(b).count()) === 1
+  await a.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' })
+  await settle(a)
+  check(run8, 'C3', 'control: tab B was signed out before the sign-in, and tab A is signed in after it',
+    bWasOut && (await signedIn(a).count()) === 1)
+  const bIn = await waitFor(signedIn(b), 5000)
+  check(run8, 19, 'the open signed-out tab B asks the cookie again and shows signed in, with no reload',
+    bIn && (state.sessionBy.get(b) ?? 0) > bBefore8,
+    `tabB signedIn=${bIn} tabB sessionCalls ${bBefore8} → ${state.sessionBy.get(b) ?? 0}`)
+  const sent8 = [...(await a.evaluate(() => window.__f604sent)), ...(await b.evaluate(() => window.__f604sent))]
+  check(run8, 20, 'no signal and no stored value carries a token', leaked(sent8).length === 0,
+    `leaked=${JSON.stringify(leaked(sent8))}`)
+  const scanA = await a.evaluate(scanStorage)
+  const scanB = await b.evaluate(scanStorage)
+  check(run8, 21, 'neither tab holds a token in storage', scanA.hits.length === 0 && scanB.hits.length === 0,
+    `A=${JSON.stringify(scanA.hits)} B=${JSON.stringify(scanB.hits)}`)
   await ctx.close()
 }
 

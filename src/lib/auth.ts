@@ -2,6 +2,8 @@ import {
   accountsApiBase,
   createAccessTokenHolder,
   purgeStoredTokens,
+  sessionFromCookie,
+  signOutSession,
   takeHashToken,
 } from '@empoweredvote/ev-ui/session'
 
@@ -292,6 +294,7 @@ export function initAuth(): Promise<AuthStatus> {
     purgeStoredTokens(LEGACY_TOKEN_KEYS)
     // Strip only: the return value is ignored on purpose (see step 2 above).
     takeHashToken()
+    listenForOtherTabs()
 
     if (isDevSignedOut()) {
       publish(SIGNED_OUT)
@@ -304,6 +307,10 @@ export function initAuth(): Promise<AuthStatus> {
       if (userId) {
         publish({ userId, isAuthenticated: true, isLoading: false })
         onSignedIn?.(result.accessToken)
+        // A tab that loads signed in may be the end of a sign-in (the accounts
+        // site sends the visitor back here). Tell the other open tabs, so a
+        // signed-out one asks the cookie now instead of waiting for a reload.
+        announce('signed-in')
         return 'authenticated'
       }
       session.clear()
@@ -323,6 +330,109 @@ export function initAuth(): Promise<AuthStatus> {
     return result.status === 'unavailable' ? 'unavailable' : 'signed_out'
   })()
   return ready
+}
+
+// ── Sign-out, and the other open tabs ───────────────────────────────────────
+
+/**
+ * What one tab tells the others: that the visitor signed in or out. NEVER the
+ * token, and nothing else — a receiving tab asks the httpOnly cookie
+ * (`/api/auth/session`) for the truth itself. A tab listens on a
+ * BroadcastChannel, or, in a browser without one, on the `storage` event of
+ * `cs_auth_signal`; that key holds only the word and a time, so every write
+ * fires the event even when the word repeats.
+ */
+type TabSignal = 'signed-in' | 'signed-out'
+const CHANNEL_NAME = 'cs-auth'
+const SIGNAL_STORAGE_KEY = 'cs_auth_signal'
+
+let channel: BroadcastChannel | null = null
+let listening = false
+
+function isTabSignal(value: unknown): value is TabSignal {
+  return value === 'signed-in' || value === 'signed-out'
+}
+
+function announce(signal: TabSignal): void {
+  if (channel) {
+    try {
+      channel.postMessage(signal)
+    } catch {
+      /* the channel closed with the page */
+    }
+    return
+  }
+  try {
+    window.localStorage.setItem(SIGNAL_STORAGE_KEY, `${signal}:${Date.now()}`)
+  } catch {
+    /* private window: other tabs catch up on their next session check */
+  }
+}
+
+function listenForOtherTabs(): void {
+  if (listening || typeof window === 'undefined') return
+  listening = true
+  if (typeof BroadcastChannel === 'function') {
+    try {
+      channel = new BroadcastChannel(CHANNEL_NAME)
+      channel.onmessage = (event: MessageEvent) => {
+        if (isTabSignal(event.data)) void recheckAfterSignal()
+      }
+      return
+    } catch {
+      channel = null
+    }
+  }
+  window.addEventListener('storage', (event) => {
+    if (event.key !== SIGNAL_STORAGE_KEY || !event.newValue) return
+    if (isTabSignal(event.newValue.split(':')[0])) void recheckAfterSignal()
+  })
+}
+
+/**
+ * Another tab signed in or out: ask the cookie again. Its answer decides, so a
+ * stray or repeated signal can never sign anyone in or out by itself. A 5xx or
+ * network failure changes nothing, as everywhere else.
+ */
+async function recheckAfterSignal(): Promise<void> {
+  if (snapshot.isLoading) return // the start-up check is about to answer anyway
+  if (isDevSignedOut()) return
+  if (isDevGuestToken(session.get())) {
+    // Dev only: a real session replaces the dev-guest one; a 401 must NOT
+    // clear it (the cookie cannot vouch for it), so the holder's refresh is not used.
+    const result = await sessionFromCookie({ apiBase: SESSION_API_BASE })
+    if (result.status === 'authenticated' && decodeUserId(result.accessToken)) session.set(result.accessToken)
+    return
+  }
+  await session.refresh()
+}
+
+export type SignOutResult = 'signed_out' | 'still_signed_in'
+
+/**
+ * Sign out of Empowered Vote from this page: ask the accounts API to end the
+ * session (`POST /auth/logout` with `credentials: 'include'`, so its reply can
+ * clear the httpOnly cookie — the same call Civic Trivia makes), then drop the
+ * in-memory token and tell the other open tabs.
+ *
+ * The cookie is asked once more before this tab shows the visitor as signed
+ * out. If it still answers with a session, the sign-out did not happen (the
+ * request failed), and pretending otherwise would leave the visitor signed in
+ * on a computer they think they have left; so nothing changes and the caller
+ * says so. If the cookie cannot be reached, the token is dropped anyway: the
+ * visitor asked to leave.
+ */
+export async function signOut(): Promise<SignOutResult> {
+  const held = session.get()
+  if (held && !isDevGuestToken(held)) {
+    await signOutSession({ apiBase: SESSION_API_BASE, accessToken: held })
+    const check = await sessionFromCookie({ apiBase: SESSION_API_BASE })
+    if (check.status === 'authenticated') return 'still_signed_in'
+  }
+  session.clear()
+  publish(SIGNED_OUT)
+  announce('signed-out')
+  return 'signed_out'
 }
 
 function watchForRetry(): void {
