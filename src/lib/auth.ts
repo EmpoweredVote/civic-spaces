@@ -263,10 +263,12 @@ let ready: Promise<AuthStatus> | null = null
 let onSignedIn: ((token: string) => void) | null = null
 
 /**
- * Register what happens when a member arrives from the sign-in page (slice
- * assignment). Only the `#access_token=` hand-off is a sign-in event; the cookie
- * check runs on every page load, and an assignment POST on every load would be
- * load for nothing — useEnsureSlices is the guarantee, this is a head start.
+ * Register what happens when a member is signed in (slice assignment). It runs
+ * once per page load, on the first `authenticated` answer from the cookie, for a
+ * real session only (not dev-guest). That used to be the `#access_token=`
+ * hand-off, which no longer exists (audit F6-05), so it now costs one idempotent
+ * POST per signed-in page load. useEnsureSlices is the guarantee; this is a head
+ * start.
  */
 export function setOnSignedIn(fn: (token: string) => void): void {
   onSignedIn = fn
@@ -278,27 +280,22 @@ export function setOnSignedIn(fn: (token: string) => void): void {
  *  0. delete any token an older build stored (both storage areas);
  *  1. dev `?signedout=1`: this window is a visitor (checked first — it can only
  *     REMOVE a session, so there is nothing it can mask);
- *  2. a `#access_token=` hand-off from the sign-in page (taken out of the
- *     address bar, stored nowhere);
- *  3. otherwise ask the cookie;
+ *  2. ask the cookie. A `#access_token=` in the address is stripped and NEVER
+ *     used (audit F6-05): a fragment carries no proof of who put it there, so a
+ *     link holding someone else's token would sign the visitor into that
+ *     account;
+ *  3. on the first `authenticated` answer, the slice-assignment head start;
  *  4. dev only, and last so a real session always wins: the dev-guest fallback.
  */
 export function initAuth(): Promise<AuthStatus> {
   ready ??= (async (): Promise<AuthStatus> => {
     purgeStoredTokens(LEGACY_TOKEN_KEYS)
-    const handed = takeHashToken()
+    // Strip only: the return value is ignored on purpose (see step 2 above).
+    takeHashToken()
 
     if (isDevSignedOut()) {
       publish(SIGNED_OUT)
       return 'signed_out'
-    }
-
-    const handedId = handed ? decodeUserId(handed) : null
-    if (handed && handedId) {
-      session.set(handed)
-      publish({ userId: handedId, isAuthenticated: true, isLoading: false })
-      onSignedIn?.(handed)
-      return 'authenticated'
     }
 
     const result = await session.refresh()
@@ -306,6 +303,7 @@ export function initAuth(): Promise<AuthStatus> {
       const userId = decodeUserId(result.accessToken)
       if (userId) {
         publish({ userId, isAuthenticated: true, isLoading: false })
+        onSignedIn?.(result.accessToken)
         return 'authenticated'
       }
       session.clear()
