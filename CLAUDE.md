@@ -152,6 +152,15 @@ an API call refreshes from the cookie and retries once (`refreshingFetch`, also 
 the token to localStorage or sessionStorage, and read it only through `getAccessToken()` /
 `authFetch()`.** `npm run check:auth-session` (browser, in CI) guards all of this.
 
+**Sign-out and other open tabs.** "Sign out" in the profile menu calls `signOut()` in
+`src/lib/auth.ts`: `POST /auth/logout` with `credentials: 'include'` (so the reply clears the
+httpOnly cookie), then asks the cookie once more and only shows the visitor signed out if the
+session really ended. A tab that signs out, or loads signed in, posts `signed-in` / `signed-out`
+on the `cs-auth` BroadcastChannel (or writes that word to `localStorage['cs_auth_signal']` where
+there is no BroadcastChannel); every other open tab then asks `/api/auth/session` itself. **The
+signal carries the word only — never a token** — and the cookie's answer decides, so a stray
+signal cannot sign anyone in or out. `check:auth-session` sections 7 and 8 drive two tabs.
+
 **Member-only APIs still 401 for the dev id** (your own representatives, your compass answers).
 Those panels fall back to fixtures for the dev id only; that is expected, not a bug.
 
