@@ -1,5 +1,13 @@
 import { z } from 'zod'
 
+// Zod 4 probes whether eval works, with `Function('')`, the first time it parses an
+// object. Under the site's Content-Security-Policy (no 'unsafe-eval') the probe is a
+// CSP violation in every visitor's console, though Zod catches it and carries on
+// without its compiled fast path. Turning that path off skips the probe
+// (security audit F6-03). This file is the app's only Zod import, so it runs
+// before any schema is used.
+z.config({ jitless: true })
+
 // 🔴 The title cap is DEFINED in postTitle.ts, beside the elide() that meets it,
 // and re-exported here so every existing `from '../lib/validators'` still works.
 // It lives there because agendaTopics.ts and writingGuidance.ts both need it and

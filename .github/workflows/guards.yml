@@ -89,6 +89,10 @@ jobs:
         run: npm run check:own-place
       - name: check:agenda-topics
         run: npm run check:agenda-topics
+      - name: check:index-csp
+        run: npm run check:index-csp
+      - name: check:zod-no-eval
+        run: npm run check:zod-no-eval
 
   browser:
     name: Guards (browser)
