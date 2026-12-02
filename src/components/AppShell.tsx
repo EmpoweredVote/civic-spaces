@@ -27,7 +27,7 @@ import { useCurrentWeather } from '../hooks/useCurrentWeather'
 import { useTheme } from '../hooks/useTheme'
 import SliceTabBar from './SliceTabBar'
 import LocationPrompt from './LocationPrompt'
-import { WelcomeScreen } from './WelcomeScreen'
+import { WelcomeScreenSwitch } from './WelcomeScreenV2'
 import { PlaceStrip, HomeLocationCard } from './PlaceStrip'
 import { VolunteerHub } from './VolunteerHub'
 import { ReadOnlyNotice } from './ReadOnlyNotice'
@@ -1656,7 +1656,7 @@ export default function AppShell() {
             Once a place is named, `showShell` renders the real shell below and
             this branch stands down — hence `!isVisitingPlace`. */}
         {!authLoading && !isAuthenticated && !isVisitingPlace && (
-          <WelcomeScreen loginUrl={loginUrl} onResolved={enterPlace} />
+          <WelcomeScreenSwitch loginUrl={loginUrl} onResolved={enterPlace} />
         )}
 
         {/* The member-state screens all stand down while a place is on screen:

@@ -66,7 +66,7 @@ function rowFor(place: QuickPlace): PlaceSearchRow {
 
 // ── Icons. SVG only — 🔴 never an emoji as a UI icon. ─────────────────────────
 
-function Svg({ className = 'h-5 w-5', children }: { className?: string; children: React.ReactNode }) {
+export function Svg({ className = 'h-5 w-5', children }: { className?: string; children: React.ReactNode }) {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {children}
@@ -74,23 +74,23 @@ function Svg({ className = 'h-5 w-5', children }: { className?: string; children
   )
 }
 
-const SpeechIcon = ({ className }: { className?: string }) => (
+export const SpeechIcon = ({ className }: { className?: string }) => (
   <Svg className={className}>
     <path d="M7.5 19.5 4 20.5l1-3.4A8 8 0 1 1 7.5 19.5z" />
   </Svg>
 )
-const CheckIcon = ({ className = 'h-4 w-4' }: { className?: string }) => (
+export const CheckIcon = ({ className = 'h-4 w-4' }: { className?: string }) => (
   <Svg className={className}>
     <path d="m5 12.5 4.5 4.5L19 7.5" />
   </Svg>
 )
-const PersonIcon = () => (
+export const PersonIcon = () => (
   <Svg className="h-4 w-4">
     <circle cx="12" cy="8" r="3.5" />
     <path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" />
   </Svg>
 )
-const CivicIcon = () => (
+export const CivicIcon = () => (
   <Svg className="h-4 w-4">
     <path d="M3 9.5 12 4l9 5.5M5 10v8m4.67-8v8m4.66-8v8M19 10v8M3.5 20.5h17" />
   </Svg>
@@ -106,22 +106,22 @@ const ChevronIcon = () => (
   </Svg>
 )
 
-const GlobeIcon = () => (
-  <Svg>
+export const GlobeIcon = ({ className }: { className?: string }) => (
+  <Svg className={className}>
     <circle cx="12" cy="12" r="8.5" />
     <path d="M3.5 12h17M12 3.5c2.3 2.4 3.4 5.2 3.4 8.5s-1.1 6.1-3.4 8.5c-2.3-2.4-3.4-5.2-3.4-8.5s1.1-6.1 3.4-8.5z" />
   </Svg>
 )
-const ShieldIcon = () => (
-  <Svg>
+export const ShieldIcon = ({ className }: { className?: string }) => (
+  <Svg className={className}>
     <path d="M12 3l7 2.8v5.4c0 4.3-2.9 8.1-7 9.3-4.1-1.2-7-5-7-9.3V5.8L12 3z" />
     <path d="m9 12 2 2 4-4" />
   </Svg>
 )
 
-type Tone = 'teal' | 'coral'
+export type Tone = 'teal' | 'coral'
 
-function IconTile({ tone, children }: { tone: Tone; children: React.ReactNode }) {
+export function IconTile({ tone, children }: { tone: Tone; children: React.ReactNode }) {
   return (
     <span
       className={`flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl ${
@@ -136,7 +136,7 @@ function IconTile({ tone, children }: { tone: Tone; children: React.ReactNode })
 }
 
 /** What a card's "How … works" popup says. */
-interface InfoContent {
+export interface InfoContent {
   eyebrow: string
   title: string
   lead: string
@@ -150,7 +150,7 @@ interface InfoContent {
  * What's-new details use (ExploreActivities.tsx), so Escape, focus trapping and
  * a click on the backdrop all close it the way they do there.
  */
-function InfoDialog({
+export function InfoDialog({
   dialogRef,
   icon,
   tone,
