@@ -381,7 +381,7 @@ Essentials replaces one by swapping the bytes behind a stable URL. No path chang
 it becomes the wrong person's name — and attribution on a CC BY / CC BY-SA image is a
 licence condition. Treasury Tracker published a wrong photographer for three weeks this
 way. Run `npm run check:banners` (network, not in `npm run build`) when you touch banner
-code and periodically regardless; it diffs the live bytes of all 275 assets against
+code and periodically regardless; it diffs the live bytes of all 376 assets against
 `src/lib/banners.manifest.json` (`--rebuild` re-derives that from source).
 
 🔴 **The other half of that guard is the CATALOG, and it is the half that was missing
@@ -400,10 +400,25 @@ the same Portland ME/OR reason the generator does.
 drift means verify the author on Commons, then `--write`. Catalog drift means the table
 has fallen behind: pull essentials, `npm run gen:banners`, then `--rebuild`. Using
 `--write` on a catalog finding just records that we have given up on an asset. The
-manifest's `unusedAssets.paths` is an acknowledged baseline of **6** credited banners
-(Atlanta, Boise, Jackson, Riverside, Temecula, El Paso County CO) that `coverage.json`
-publishes **no geoid** for — a geoid is the only key we are allowed to use, so those are
-an upstream ask. Shrink that list; never grow it to make the check pass.
+manifest's `unusedAssets.paths` is an acknowledged baseline of **3** credited banners, and
+they are **two different things** — the guard's own summary calls all of them "blocked
+upstream", which is true of only two:
+
+- `cities/riverside.jpg` and `cities/temecula.jpg` are the upstream ask. `coverage.json`
+  publishes **no geoid** for them, a geoid is the only key we are allowed to use, and a
+  member in those places is seeing the generic fallback right now. Shrink this; never grow
+  it to make the check pass. (It was 6 — Atlanta, Boise, Jackson and El Paso County CO have
+  since been published and are in use.)
+- 🔴 `counties/marion-county-in.jpg` is **settled, and will never leave the list.**
+  Indianapolis and Marion County are one consolidated government on one geoid, `18097`, and
+  that geoid is Indianapolis's skyline (`cities/indianapolis.jpg`). The generator's cities
+  loop claims it first and the registry-only fallback is guarded by `!places.has(geoid)` —
+  but **the counties loop in between has no such guard**, so a Marion row in `coverage.json`
+  would silently move `18097` to the courthouse. ev-accounts measured exactly that on
+  2026-12-02 with such a row briefly in place, which is why Essentials deliberately ships no
+  Marion coverage row. Do not report this one upstream and do not "fix" it: the fix takes
+  Indianapolis's banner away. Any future consolidated city-county keyed on its county geoid
+  lands here too.
 
 All credits and paths live in `src/lib/banners.generated.ts` — **generated**, via
 `npm run gen:banners`. It reads Essentials' `/banners.json` (credits, joined on bucket
