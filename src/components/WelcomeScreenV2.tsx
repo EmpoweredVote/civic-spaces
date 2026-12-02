@@ -78,7 +78,7 @@ function ItemBody({
   icon: React.ReactNode
   tone: Tone
   title: string
-  summary: string
+  summary: React.ReactNode
   children?: React.ReactNode
 }) {
   return (
@@ -194,13 +194,13 @@ export function WelcomeScreenV2({
                 icon={<GlobeIcon className="h-6 w-6" />}
                 tone="teal"
                 title="Explore anywhere"
-                summary="Search a city to read its local conversations."
-              >
-                <span className="mt-2 inline-flex items-center gap-1 text-sm font-bold text-brand underline underline-offset-2 group-hover:no-underline dark:text-brand-light">
-                  Start a search
-                  <ArrowIcon />
-                </span>
-              </ItemBody>
+                summary={
+                  <>
+                    Search a city to read its local <br className="hidden md:block" />
+                    conversations.
+                  </>
+                }
+              />
             </button>
 
             <InfoItem
