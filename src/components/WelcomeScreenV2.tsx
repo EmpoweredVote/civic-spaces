@@ -84,7 +84,7 @@ function ItemBody({
   return (
     <>
       <IconTile tone={tone}>{icon}</IconTile>
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 md:w-full">
         <span className="block text-base font-semibold text-gray-900 dark:text-gray-100">{title}</span>
         <span className="mt-1 block text-sm leading-snug text-gray-600 dark:text-gray-400">{summary}</span>
         {children}
@@ -93,7 +93,7 @@ function ItemBody({
   )
 }
 
-const ITEM = `${CARD} flex items-start gap-4 p-4 text-left sm:p-5`
+const ITEM = `${CARD} flex items-start gap-4 p-4 text-left sm:p-5 md:flex-col md:items-center md:gap-3 md:text-center`
 
 /** An item whose details open in the same InfoDialog the original uses. */
 function InfoItem({
@@ -152,10 +152,10 @@ export function WelcomeScreenV2({
         {/* Hero + the three items share the first fold from lg up. */}
         <div className="flex flex-col justify-center gap-10 py-10 md:py-14 lg:min-h-[calc(100dvh-5rem)] lg:gap-12 lg:py-8">
           <div className="flex flex-col items-center text-center">
-            <h2 className="max-w-4xl text-5xl font-bold leading-[1.02] tracking-tight text-gray-900 sm:text-6xl xl:[@media(min-height:860px)]:text-7xl dark:text-gray-100">
-              See what&rsquo;s happening where you live.
+            <h2 className="max-w-4xl text-balance text-5xl font-bold leading-[1.02] tracking-tight text-gray-900 sm:text-6xl xl:[@media(min-height:860px)]:text-7xl dark:text-gray-100">
+              See what&rsquo;s happening <br className="hidden sm:block" />where you live.
             </h2>
-            <p className="mt-4 text-lg text-gray-600 md:text-xl dark:text-gray-300">
+            <p className="mt-4 text-balance text-lg text-gray-600 md:text-xl dark:text-gray-300">
               Explore any Civic Space without an account.
             </p>
 
