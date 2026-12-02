@@ -103,6 +103,8 @@ function ActiveHeroBanner({
   // uses it to hold the gradient rather than flash a fallback photo it will replace.
   const photoUrl = slice.photoUrl ?? (hero === undefined ? undefined : (hero?.url ?? null))
   const credit = slice.photoUrl ? null : (hero?.credit ?? null)
+  // The focus belongs to the shared-library crop, so an override photo never inherits it.
+  const photoFocus = slice.photoUrl ? null : (hero?.focus ?? null)
 
   // Counts come straight from slices.current_member_count (trigger-maintained). Only
   // the shard on screen: a jurisdiction-wide total read as an unexplained second count
@@ -127,6 +129,7 @@ function ActiveHeroBanner({
       forecastUrl={forecastUrlFor(slice.sliceType, slice.geoid, resolvedName)}
       photoUrl={photoUrl}
       credit={credit}
+      photoFocus={photoFocus}
     />
   )
 }
@@ -1479,7 +1482,11 @@ export default function AppShell() {
    * spaces OR for anyone looking at a place they named. There is nothing in
    * between any more: an observer gets a real place or the welcome screen (D-09).
    */
-  const showShell = showFeedForMember || isVisitingPlace
+  // 🔴 Not while the first session check is pending (security audit F6-04): the
+  // token is no longer read from storage at load, so every load waits on the
+  // cookie check, and a place remembered in sessionStorage must not render the
+  // shell's signed-out notices to a member who is about to be signed in.
+  const showShell = !authLoading && (showFeedForMember || isVisitingPlace)
   /**
    * "Showing content for Asheville · Change" — the member's most local space.
    *
@@ -1630,7 +1637,7 @@ export default function AppShell() {
             </>
           )}
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
-          <ProfileMenu isAuthenticated={isAuthenticated} loginUrl={loginUrl} />
+          <ProfileMenu isAuthenticated={isAuthenticated} isLoading={authLoading} loginUrl={loginUrl} />
         </div>
       </header>
 

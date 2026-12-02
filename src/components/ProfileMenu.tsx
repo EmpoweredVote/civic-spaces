@@ -1,12 +1,31 @@
 import { useState, useRef, useEffect } from 'react'
+import { toast } from 'sonner'
+import { signOut } from '../lib/auth'
 
 interface ProfileMenuProps {
   isAuthenticated: boolean
+  /** True until the first session check finishes: offer no "Log in" yet (no signed-out flash). */
+  isLoading?: boolean
   loginUrl: string
 }
 
-export function ProfileMenu({ isAuthenticated, loginUrl }: ProfileMenuProps) {
+export function ProfileMenu({ isAuthenticated, isLoading = false, loginUrl }: ProfileMenuProps) {
   const [open, setOpen] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
+
+  async function handleSignOut() {
+    setSigningOut(true)
+    try {
+      const result = await signOut()
+      if (result === 'still_signed_in') {
+        toast.error('Could not sign you out. Please try again.')
+        return
+      }
+      setOpen(false)
+    } finally {
+      setSigningOut(false)
+    }
+  }
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -35,9 +54,10 @@ export function ProfileMenu({ isAuthenticated, loginUrl }: ProfileMenuProps) {
         </svg>
       </button>
 
-      {open && (
+      {open && !isLoading && (
         <div className="absolute right-0 top-12 z-50 w-56 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg py-1">
           {isAuthenticated ? (
+            <>
             <a
               href="https://accounts.empowered.vote/profile"
               target="_blank"
@@ -50,6 +70,18 @@ export function ProfileMenu({ isAuthenticated, loginUrl }: ProfileMenuProps) {
               </svg>
               <span>Account Settings</span>
             </a>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              disabled={signingOut}
+              className="w-full flex items-center gap-3 px-4 py-3 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-60 disabled:cursor-wait"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" />
+              </svg>
+              <span>{signingOut ? 'Signing out…' : 'Sign out'}</span>
+            </button>
+            </>
           ) : (
             <a
               href={loginUrl}

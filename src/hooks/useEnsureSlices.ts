@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { requestSliceAssignment } from '../lib/sliceAssignment'
+import { getAccessToken } from '../lib/auth'
 
 export type EnsureSlicesStatus = 'idle' | 'assigning' | 'settled' | 'failed'
 
@@ -9,9 +10,10 @@ export type EnsureSlicesStatus = 'idle' | 'assigning' | 'settled' | 'failed'
  *
  * WHY THIS EXISTS. Assignment used to happen in exactly one place, `useAuth`, and
  * only on two of its three paths: a token arriving in the URL hash after login,
- * and the silent SSO check. The third path — a valid `cs_token` already in
- * localStorage, which is what every returning visit uses — set the auth state and
- * returned without assigning.
+ * and the silent SSO check. The third path — a valid token already stored, which
+ * is what every returning visit used — set the auth state and returned without
+ * assigning. (The token is no longer stored at all since F6-04; the cookie check
+ * now runs on every load, and still does not assign — see useAuth.)
  *
  * So the order of two ordinary actions decided whether the app worked at all:
  *
@@ -51,8 +53,8 @@ export function useEnsureSlices({
     if (!userId || isLoading || hasAnySlices || attempted.current) return
 
     attempted.current = true
-    const token = localStorage.getItem('cs_token')
-    if (!token) {
+    // The in-memory token (src/lib/auth.ts, security audit F6-04).
+    if (!getAccessToken()) {
       setStatus('failed')
       return
     }
@@ -60,7 +62,7 @@ export function useEnsureSlices({
     let cancelled = false
     setStatus('assigning')
 
-    void requestSliceAssignment(token).then(async (accepted) => {
+    void requestSliceAssignment().then(async (accepted) => {
       if (cancelled) return
 
       // Re-read memberships even when the service reported failure. Assignment

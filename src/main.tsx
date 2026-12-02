@@ -20,7 +20,19 @@ if (!rootElement) {
   throw new Error('Root element not found')
 }
 
-createRoot(rootElement).render(
+const root = createRoot(rootElement)
+
+// Local development only: the local copy of the sign-in page (security audit
+// F6-04). The real sign-in page never sends anyone back to localhost, so in dev
+// "Log in" opens this page instead (src/lib/auth.ts `loginUrl`); it signs in
+// through the `/api` proxy, which stores the session cookie for localhost.
+// `import.meta.env.DEV` is false in a build, so the build drops this branch and
+// never contains the page.
+if (import.meta.env.DEV && window.location.pathname === '/dev-sign-in') {
+  void import('@empoweredvote/ev-ui/dev-sign-in').then(({ DevSignIn }) => {
+    root.render(<DevSignIn />)
+  })
+} else root.render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <App />

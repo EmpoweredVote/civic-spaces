@@ -377,6 +377,58 @@ export function countyFromCoordinateLookup(body: unknown): string | null {
 }
 
 /**
+ * The county geoid out of `locality` — the field ev-accounts added on
+ * 2026-11-18 in answer to our report, verified live on `api.empowered.vote`
+ * the same day.
+ *
+ * 🔴 THIS LEG CANNOT CURRENTLY FIRE, and the reason is worth knowing before you
+ * either delete it or trust it. Upstream confirmed on 2026-11-19 that `county`
+ * is now `pickCountyFromDistrictRows(...) ?? countyFromProbeRow(row)` where
+ * `row` is **the same G4020 row object `locality` is built from**, in the same
+ * `Promise.all`, from one `ST_Covers` query. Not an equivalent query — the same
+ * row. So below their officials line the two fields are one value read twice,
+ * and above it `pickCountyFromDistrictRows` requires a 5-digit county FIPS, so
+ * the GEOID is identical there too and only the NAME differs (the officials
+ * label, versus the Census `NAMELSAD` — which is why Richmond VA comes back as
+ * "Richmond city"). `county.geoid` null therefore implies this is null.
+ *
+ * It stays anyway, and not out of superstition: it costs one property read, and
+ * it is the only thing standing between us and `county` narrowing back to
+ * officials coverage. That is not hypothetical. Upstream wrote "we are not
+ * changing `county`" and changed it within hours, then said so plainly — "the
+ * reply went out while the decision was still moving". The meaning of this
+ * field moved twice in 48 hours. One property read is a fair price.
+ *
+ * 🔴 It also means the two fields AGREEING proves nothing. They are the same
+ * row. Do not cite that agreement as corroboration anywhere.
+ *
+ * It is also emitted from a different place in their code. `buildLocality` is
+ * called ABOVE the early return that fires when a point has no district rows at
+ * all — which is exactly the no-officials case this whole fallback exists for —
+ * so a value placed in `county` would have missed those points and a value in
+ * `locality` does not. That is their finding, not ours; our proposed patch sat
+ * below that return and would not have run.
+ *
+ * 🔴 Absence is not an error here. It was wired up before the field shipped and
+ * the two committed fixtures predate it, so a body without it must still fall
+ * through to the name join rather than fail — that is the behaviour assertion
+ * 50 pins, and it is what protects us if the field is ever rolled back.
+ *
+ * Shape only, like `countyFromCoordinateLookup` — the state is not checked
+ * here. `withCounty` is the arbiter for that and rejects any geoid whose first
+ * two digits are not the state we asked about, whichever leg produced it.
+ */
+export function countyGeoidFromLocality(body: unknown): string | null {
+  const root = asRecord(body)
+  if (!root) return null
+  const locality = asRecord(root['locality'])
+  if (!locality) return null
+  const geoid = locality['county_geoid']
+  if (typeof geoid !== 'string' || !/^\d{5}$/.test(geoid)) return null
+  return geoid
+}
+
+/**
  * The county NAME out of the same body — the recovery leg's only input.
  *
  * 🔴 This exists because `county.geoid` is null for MOST of the country, and

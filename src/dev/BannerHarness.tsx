@@ -33,6 +33,12 @@ type Case = {
   members?: number
   population?: number
   weather?: CurrentWeather
+  /**
+   * This case exists to exercise the no-image path, so `bannerFor()` MUST return null
+   * for it. The harness says so on screen when it does not, because the only thing that
+   * has ever broken this case is the catalog growing over its geoid — twice now, silently.
+   */
+  expectNoBanner?: boolean
 }
 
 const CASES: Case[] = [
@@ -43,18 +49,29 @@ const CASES: Case[] = [
   { label: 'City — uncovered geoid · NO election on file', sliceType: 'city', geoid: '1836003', name: 'Indianapolis', level: 'City', election: null },
   // The case the 2026-11-17 refresh was for: a place the member does not live in.
   { label: 'City — Reno (added 2026-11-17) · a visited place, not the member’s own', sliceType: 'city', geoid: '3260600', name: 'Reno', level: 'City', election: undefined, viewOnly: true, population: 264165 },
+  // FOCUS cases (2026-11-28). Indio's band sits at the TOP ('50% 0%') so the word "Indio" on
+  // the sign stays in view; Palm Desert's sits LOW ('50% 74%') to keep the street. If either
+  // renders centred, the focus is not reaching the <img>.
+  { label: 'City — Indio · focus 50% 0% (band at the top: the "Indio" lettering must show)', sliceType: 'city', geoid: '0636448', name: 'Indio', level: 'City', election: undefined },
+  { label: 'City — Palm Desert · focus 50% 74% (band low: the street must show)', sliceType: 'city', geoid: '0655184', name: 'Palm Desert', level: 'City', election: undefined },
   { label: 'State — Indiana', sliceType: 'state', geoid: '18', name: 'Indiana', level: 'State', election: NC_GENERAL },
   { label: 'State — California (v2 crop)', sliceType: 'state', geoid: '06', name: 'California', level: 'State', election: undefined },
   { label: 'Federal', sliceType: 'federal', geoid: 'US', name: 'United States of America', level: 'Federal', election: NC_GENERAL },
-  { label: 'County — Palm Beach (only covered county)', sliceType: 'county', geoid: '12099', name: 'Palm Beach County', level: 'County', election: NC_GENERAL },
-  // 🔴 18105 (Monroe County) is the geoid, NOT 18097. This case read 18097 until
-  // 2026-11-17, which is MARION County — Indianapolis — and has never been Monroe.
-  // The mislabel was harmless only while neither was covered. The 2026-11-17 catalog
-  // refresh gave 18097 a banner (Essentials keys consolidated Indianapolis/Unigov on
-  // the COUNTY fips, not the place fips), so this case quietly stopped exercising the
-  // brand-gradient fallback and became a second covered-county shot. Pick a geoid that
-  // is uncovered on purpose, and re-check it when the catalog grows.
-  { label: 'County — uncovered, NO IMAGE (brand gradient)', sliceType: 'county', geoid: '18105', name: 'Monroe County', level: 'County', election: null },
+  { label: 'County — Palm Beach', sliceType: 'county', geoid: '12099', name: 'Palm Beach County', level: 'County', election: NC_GENERAL },
+  // One of the 92 Indiana counties (2026-12-02), here to keep a county `focus` on screen:
+  // at the default centre this crop loses the shopfronts to the roofline and the flat sky.
+  { label: 'County — Allen, IN · focus 50% 83% (band low: the shopfronts and sidewalk must show, not sky)', sliceType: 'county', geoid: '18003', name: 'Allen County', level: 'County', election: undefined },
+  // 🔴 THIS CASE HAS NOW BEEN OVERTAKEN BY THE CATALOG TWICE. It read 18097 until
+  // 2026-11-17 — that is MARION County, Indianapolis, never Monroe — and the mislabel
+  // was harmless only while neither was covered. The 2026-11-17 refresh gave 18097 a
+  // banner (Essentials keys consolidated Indianapolis/Unigov on the COUNTY fips, not the
+  // place fips), so it became a second covered-county shot. It was then moved to 18105,
+  // Monroe County IN, which Essentials covered on 2026-12-02 along with all 92 Indiana
+  // counties. Both times the case kept rendering and simply stopped testing anything.
+  // Hence `expectNoBanner`: the harness now says on screen when this happens, instead of
+  // leaving it to someone to re-check. Vinton County is Ohio's least populous and Ohio
+  // has no county tier published at all.
+  { label: 'County — uncovered, NO IMAGE (brand gradient)', sliceType: 'county', geoid: '39163', name: 'Vinton County', level: 'County', election: null, expectNoBanner: true },
 ]
 
 /**
@@ -111,6 +128,13 @@ function Harness() {
               {c.label}
               {!banner && ' — bannerFor() returned null'}
             </h3>
+            {c.expectNoBanner && banner && (
+              <p className="mb-2 rounded bg-red-600 px-2 py-1 text-sm font-semibold text-white">
+                This case exists to test the NO-IMAGE fallback, and {c.geoid} now has a
+                banner — the catalog grew over it. Move it to an uncovered county geoid,
+                or the brand-gradient path is no longer being checked by anything.
+              </p>
+            )}
             <HeroBanner
               sliceType={c.sliceType}
               geoid={c.geoid}
@@ -124,6 +148,7 @@ function Harness() {
               forecastUrl={forecastUrlFor(c.sliceType, c.geoid, c.name)}
               photoUrl={banner ? banner.url : null}
               credit={banner ? banner.credit : null}
+              photoFocus={banner?.focus ?? null}
             />
           </section>
         )

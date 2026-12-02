@@ -8,6 +8,8 @@
  * always a missing *assignment*.
  */
 
+import { authFetch } from './auth'
+
 const BASE_URL = import.meta.env.VITE_SLICE_ASSIGNMENT_URL ?? ''
 
 export const SLICE_ASSIGNMENT_URL = `${BASE_URL}/assign`
@@ -23,12 +25,10 @@ export const SLICE_ASSIGNMENT_URL = `${BASE_URL}/assign`
  * Resolves true when the service accepted the request. Callers that cannot act on
  * a failure should use `triggerSliceAssignment` instead.
  */
-export async function requestSliceAssignment(token: string): Promise<boolean> {
+export async function requestSliceAssignment(): Promise<boolean> {
   try {
-    const response = await fetch(SLICE_ASSIGNMENT_URL, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-    })
+    // The member's in-memory token (src/lib/auth.ts), with one retry on a 401.
+    const response = await authFetch(SLICE_ASSIGNMENT_URL, { method: 'POST' })
     return response.ok
   } catch {
     return false
@@ -36,6 +36,6 @@ export async function requestSliceAssignment(token: string): Promise<boolean> {
 }
 
 /** Fire-and-forget assignment, for call sites with nothing to do about a failure. */
-export function triggerSliceAssignment(token: string): void {
-  void requestSliceAssignment(token)
+export function triggerSliceAssignment(): void {
+  void requestSliceAssignment()
 }

@@ -16,6 +16,48 @@ npm run dev      # http://localhost:5173
 npm run build    # tsc -b && vite build — the frontend's only real check
 ```
 
+🔴 **Stop the dev server you started, and never step around one that is already
+running.** This checkout accumulated **twelve live dev servers over about two days** in
+November 2026 — one session alone left 5181 through 5187 — and they were found only
+because an unrelated session in another repo went looking. The shape was always the same:
+the session found 5173 busy, Vite **silently** moved to the next port, the guards ran, and
+the session ended without stopping anything. A background process outlives the session
+that started it, so nothing ever cleaned up and the next attempt stepped around the pile
+rather than clearing it.
+
+Two things close that, and both matter:
+
+- **`server.strictPort` is now set in `vite.config.ts`.** A second `npm run dev` fails with
+  `Port 5173 is already in use` instead of quietly taking 5174. That error is not an
+  obstacle to route around — it is the signal that a server is already up, so reuse it.
+- **`scripts/with-dev-server.mjs` owns the lifecycle.** It reuses a server that is already
+  running, starts one only when there is none, and stops what it started in a `finally`,
+  including on Ctrl-C or a failed command. It will **not** run against a server that is not
+  this checkout — ev-landing's Vite also wants 5173, and so does a second **worktree of this
+  repo**, which is the sharper case because the only reason to have one is to hold a
+  different branch. It probes `/@fs/<ABSOLUTE ROOT>/src/lib/writeAccess.ts` and requires
+  `text/javascript`. The absolute path is the point: a bare path proves only that the server
+  is *this app*, while Vite serves `/@fs/` solely inside its own workspace root, so a server
+  rooted elsewhere 403s or falls through to the SPA fallback. A guard pointed at the wrong
+  server reports nonsense that reads exactly like a real failure.
+
+```bash
+npm run guards:browser   # the 4 browser guards, ONE server, torn down after
+npm run dev:status       # what is listening on 5173-5199, and whose it is
+npm run dev:stop         # stop this checkout's strays — leaves other projects AND other
+                         # worktrees of this repo alone; non-zero if one survives
+npm run with-dev -- "npm run shoot:welcome -- --port {port}"   # anything else
+```
+
+`guards:browser` runs **all four even after one goes red** and exits non-zero if any did —
+`&&` once let a known-red `check:place-entry` silently skip the other two. Per-guard
+runtimes are in `.planning/phases/17-the-signed-out-arrival/17-VALIDATION.md`; budget
+several minutes.
+
+`{port}` and `{origin}` are substituted into the command. Prefer these over a bare
+`npm run dev` in a second terminal whenever you are running a check rather than looking at
+the app yourself — and if you do start one by hand, `npm run dev:stop` before you finish.
+
 **A fresh clone needs no `.env`.** With no `VITE_SUPABASE_URL`, `npm run dev` opens straight
 into local dev mode: a reserved `dev-guest` id, forum content (slices, posts, replies, friends)
 from the fixtures in `src/lib/devMockData.ts`, and **real public data** — officials, elections,
@@ -82,39 +124,58 @@ platform" below. ⚠️ It is missing from `.env.example`, which could not be ed
 agent session that added it; add it there when you are next in that file.
 
 The `?dev=1` token is unsigned and local-only. It is behind `import.meta.env.DEV` and is checked
-last, after the hash, localStorage and silent-SSO paths, so a real session always wins.
+last, after the `#access_token=` hand-off and the cookie session check, so a real session always
+wins. Like a real token it is held in memory only (see "The access token" below).
 
 **`?signedout=1` is the mirror of it, and is checked *first*.** Dev-only and session-scoped
 (`sessionStorage`, like `cs_dev_place` — a fresh tab is signed in again), it makes this window
-a signed-out visitor: it clears `cs_token` once per page load and keeps the window a visitor
-even when another tab signs in. The reversed ordering is the whole point and is safe for one
+a signed-out visitor: it ignores any session (hand-off or cookie) for the life of the window. The reversed ordering is the whole point and is safe for one
 reason: `?dev=1` **grants** a session, so it must never outrank a real one, whereas this only
 ever **removes** one — there is no privilege it can confer and nothing it can mask. It is how
 `check:explore-gate` reaches the signed-out screen on a fresh clone, where dropping `?dev=1`
 does not sign you out (with no `VITE_SUPABASE_URL`, `useAuth` enters dev-guest mode
 unconditionally).
 
-🔴 **You still cannot log in by clicking Sign in.** `useAuth.ts` hardcodes the redirect to
-`https://civicspaces.empowered.vote`, so the accounts hub sends you to production, not back to
-localhost. The other way in is still to log in on production,
-copy `cs_token` out of that tab's localStorage, and paste it into localhost's under the same key
-(or pass an `access_token` in the URL hash).
+**Local sign-in works with no setup (since F6-04).** `npm run dev`, click Log in: in dev the link
+opens `/dev-sign-in`, a local copy of the sign-in page (ev-ui `dev-sign-in`, mounted in
+`src/main.tsx` behind `import.meta.env.DEV`, so a build never contains it). It signs in through
+the `/api` proxy, whose ev-ui `liveApiProxy` stores the live session cookie for localhost. In a
+build, Log in goes to the real accounts hub as before. Without `.env.local` the forum content of a
+real member is still not reachable (no Supabase), so most UI work stays on dev-guest.
+
+🔴 **The access token is kept in memory only (security audit F6-04).** `src/lib/auth.ts` holds
+it (ev-ui `createAccessTokenHolder`) and is the single source of the signed-in state; `useAuth()`
+only reads that shared store. On load it deletes any old `cs_token` from both storage areas,
+takes a `#access_token=` hand-off, else asks `/api/auth/session` (the httpOnly cookie). A 401 from
+an API call refreshes from the cookie and retries once (`refreshingFetch`, also supabase-js's
+`global.fetch`); only a 401 from the session check signs anyone out, never a 5xx. **Never write
+the token to localStorage or sessionStorage, and read it only through `getAccessToken()` /
+`authFetch()`.** `npm run check:auth-session` (browser, in CI) guards all of this.
+
+**Sign-out and other open tabs.** "Sign out" in the profile menu calls `signOut()` in
+`src/lib/auth.ts`: `POST /auth/logout` with `credentials: 'include'` (so the reply clears the
+httpOnly cookie), then asks the cookie once more and only shows the visitor signed out if the
+session really ended. A tab that signs out, or loads signed in, posts `signed-in` / `signed-out`
+on the `cs-auth` BroadcastChannel (or writes that word to `localStorage['cs_auth_signal']` where
+there is no BroadcastChannel); every other open tab then asks `/api/auth/session` itself. **The
+signal carries the word only — never a token** — and the cookie's answer decides, so a stray
+signal cannot sign anyone in or out. `check:auth-session` sections 7 and 8 drive two tabs.
 
 **Member-only APIs still 401 for the dev id** (your own representatives, your compass answers).
 Those panels fall back to fixtures for the dev id only; that is expected, not a bug.
 
 **The frontend has no test framework.** No test script, no test files. What it has instead is
-eleven `check:*` guard scripts, and **eight of them now run in CI** —
-`.github/workflows/guards.yml`, two jobs: five pure Node checks that read the shipped modules,
-and three that drive the real app through Playwright against a `npm run dev` server.
-`check:banners` is the ninth and runs weekly on a schedule instead
+twelve `check:*` guard scripts, and **nine of them now run in CI** —
+`.github/workflows/guards.yml`: five pure Node checks that read the shipped modules,
+and four that drive the real app through Playwright against a `npm run dev` server.
+`check:banners` is the tenth and runs weekly on a schedule instead
 (`.github/workflows/banner-drift.yml`), because drift there arrives with no commit to hang a
-PR check off. `check:grants` and `check:anon-read` (tenth, eleventh) run by hand only: each needs a privileged
+PR check off. `check:grants` and `check:anon-read` (eleventh, twelfth) run by hand only: each needs a privileged
 `SUPABASE_DB_URL` plus `psql`, which CI does not have (`db-surface.yml` is the manual-dispatch job ready for when it does).
 
 🔴 **Running in CI is not the same as being required.** "Required to merge" is a
-branch-protection setting on `main`. Since 2026-11-05 it lists **`build`, `Guards (pure)` and
-`Guards (browser)`** — all three. Read it with
+branch-protection setting on `main`. Since 2026-11-25 it lists **`build`, `Guards (pure)`,
+`Guards (browser)` and `Guards (welcome)`** — all four. Read it with
 `gh api repos/EmpoweredVote/civic-spaces/branches/main/protection`. `enforce_admins` is `false`,
 so an admin merges past all of it — which is how #139 landed, self-approval being impossible.
 
@@ -122,8 +183,8 @@ so an admin merges past all of it — which is how #139 landed, self-approval be
 `guards.yml` and `build-check.yml` — triggers on `pull_request` only; neither has a `push`
 or `workflow_dispatch` trigger. So a commit pushed straight to `main` skips review AND all
 seven guards, and deploys to production ~3 minutes later. `enforce_admins: false` means the
-push is accepted: the remote prints `- 3 of 3 required status checks are expected` and takes
-it anyway, which is the only warning you get and reads like noise. This happened on
+push is accepted: the remote prints `- N of N required status checks are expected` (N is 4
+since 2026-11-25) and takes it anyway, which is the only warning you get and reads like noise. This happened on
 2026-11-05 — `gh pr merge --delete-branch` leaves you checked out on `main`, and the next
 commit went there. Check `git branch --show-current` before `git commit`, not before the
 push; by push time the commit exists and undoing it means force-pushing a shared branch.
@@ -145,9 +206,16 @@ gh api --method POST   .../branches/main/protection/required_status_checks/conte
 gh api --method DELETE .../branches/main/protection/required_status_checks/contexts -f 'contexts[]=Guards (browser)'
 ```
 
-If these three ever turn flaky, a required flaky check is worse than an advisory solid one —
+`Guards (welcome)` followed on 2026-11-25, and on a thinner case: **5 runs, 2026-11-22 to
+2026-11-25, 5 success / 0 failures / 0 cancelled** — three days, not the week originally
+planned. What carried it is that the cost is provably zero rather than small: it is a parallel
+job in the same `guards.yml` run as `Guards (browser)` and finishes in **2m00s** against that
+job's 4m49s, so it cannot extend a PR's critical path while browser stays required. The only
+exposure it adds is flakiness, and the sample backing it is 5 runs, not 40.
+
+If these ever turn flaky, a required flaky check is worse than an advisory solid one —
 but the fix is to harden the guard, or to keep only `check:place-entry` required (it is the
-mount-deletion guard and the fastest of the three), not to demote the lot.
+mount-deletion guard and the fastest of the three browser guards), not to demote the lot.
 
 🔴 **Still run them by hand before you claim anything works.** CI runs them on a pull request;
 it does not run them while you are working, and `npm run build` on its own has never been
@@ -172,7 +240,8 @@ files, that is a behind-by-N branch, not lost work; check the counts
 `.github/workflows/docs-auto-approve.yml`; one non-doc file and it is a normal review. The
 allowlist is the security boundary, so `.github/**` is excluded — a PR touching CI never
 auto-approves, including one that edits that workflow. `build` is required either way, and
-the `Guards` jobs run on every PR but are not yet required (see above).
+since 2026-11-25 so are all three `Guards` jobs (see above) — so an auto-approved docs PR
+still waits out `Guards (browser)`'s ~5 minutes.
 
 🔴 **Slice assignment lives in the ev-accounts engine, not in this repo.** It was folded in
 per ev-cto decision 0018 and is **canonical at `ev-accounts/backend/src/civic_spaces/`**,
@@ -269,7 +338,7 @@ error:
 
 | layer | file |
 |---|---|
-| frontend | `decodeUserId` in `src/hooks/useAuth.ts` |
+| frontend | `decodeUserId` in `src/lib/auth.ts` |
 | service | `resolveInternalUserId` in **`ev-accounts`** `backend/src/lib/tokenIdentity.ts` |
 | database | `civic_spaces.current_user_id()` — 21 RLS policies across 9 tables call it |
 
@@ -297,9 +366,9 @@ indistinguishable from a new account and `useEnsureSlices` keeps retrying.
 401s. That is project config, not SQL, and not in this repo. (The engine carries its own
 issuer config.)
 
-🔴 **`cs_token` is this app's key, `ev_token` is Compass's.** Same JWT, same auth hub, different
-localStorage keys. Copying a snippet from CompassV2 that reads `ev_token` will silently find
-nothing here.
+🔴 **Neither `cs_token` (this app's old key) nor `ev_token` (Compass's) exists any more** — both
+apps hold the token in memory (F6-04). A snippet that reads either from localStorage finds
+nothing; use `getAccessToken()` from `src/lib/auth.ts`.
 
 **Scroll positions are restored manually** in `AppShell` via `scrollRefs` / `scrollPositions`.
 If you restructure the feed column, that restoration is the thing most likely to break, and it
@@ -312,7 +381,7 @@ Essentials replaces one by swapping the bytes behind a stable URL. No path chang
 it becomes the wrong person's name — and attribution on a CC BY / CC BY-SA image is a
 licence condition. Treasury Tracker published a wrong photographer for three weeks this
 way. Run `npm run check:banners` (network, not in `npm run build`) when you touch banner
-code and periodically regardless; it diffs the live bytes of all 275 assets against
+code and periodically regardless; it diffs the live bytes of all 376 assets against
 `src/lib/banners.manifest.json` (`--rebuild` re-derives that from source).
 
 🔴 **The other half of that guard is the CATALOG, and it is the half that was missing
@@ -331,10 +400,25 @@ the same Portland ME/OR reason the generator does.
 drift means verify the author on Commons, then `--write`. Catalog drift means the table
 has fallen behind: pull essentials, `npm run gen:banners`, then `--rebuild`. Using
 `--write` on a catalog finding just records that we have given up on an asset. The
-manifest's `unusedAssets.paths` is an acknowledged baseline of **6** credited banners
-(Atlanta, Boise, Jackson, Riverside, Temecula, El Paso County CO) that `coverage.json`
-publishes **no geoid** for — a geoid is the only key we are allowed to use, so those are
-an upstream ask. Shrink that list; never grow it to make the check pass.
+manifest's `unusedAssets.paths` is an acknowledged baseline of **3** credited banners, and
+they are **two different things** — the guard's own summary calls all of them "blocked
+upstream", which is true of only two:
+
+- `cities/riverside.jpg` and `cities/temecula.jpg` are the upstream ask. `coverage.json`
+  publishes **no geoid** for them, a geoid is the only key we are allowed to use, and a
+  member in those places is seeing the generic fallback right now. Shrink this; never grow
+  it to make the check pass. (It was 6 — Atlanta, Boise, Jackson and El Paso County CO have
+  since been published and are in use.)
+- 🔴 `counties/marion-county-in.jpg` is **settled, and will never leave the list.**
+  Indianapolis and Marion County are one consolidated government on one geoid, `18097`, and
+  that geoid is Indianapolis's skyline (`cities/indianapolis.jpg`). The generator's cities
+  loop claims it first and the registry-only fallback is guarded by `!places.has(geoid)` —
+  but **the counties loop in between has no such guard**, so a Marion row in `coverage.json`
+  would silently move `18097` to the courthouse. ev-accounts measured exactly that on
+  2026-12-02 with such a row briefly in place, which is why Essentials deliberately ships no
+  Marion coverage row. Do not report this one upstream and do not "fix" it: the fix takes
+  Indianapolis's banner away. Any future consolidated city-county keyed on its county geoid
+  lands here too.
 
 All credits and paths live in `src/lib/banners.generated.ts` — **generated**, via
 `npm run gen:banners`. It reads Essentials' `/banners.json` (credits, joined on bucket
@@ -369,8 +453,8 @@ in `public` arrives anon-readable exactly as these did. `npm run check:grants` r
 
 | Need | Source |
 |---|---|
-| Session / user id | `accounts-api.empowered.vote/api/auth/session`, or `cs_token` |
-| Compass answers, representatives | `api.empowered.vote/api/...` (Bearer `cs_token`) |
+| Session / user id | `accounts-api.empowered.vote/api/auth/session` (`/api/auth/session` in dev), held in memory by `src/lib/auth.ts` |
+| Compass answers, representatives | `api.empowered.vote/api/...` (`authFetch`, Bearer from memory) |
 | Setting or changing an address | link out to `app.empowered.vote/settings/location` |
 | Posts, replies, slices, friends, notifications | Supabase, `civic_spaces` schema |
 
@@ -432,6 +516,25 @@ shipped in `public/geo/`, already loaded for the centroid, scoped to one state. 
 stays first where it exists, so nothing that resolved before changed; where both answered they
 agreed 31/31. 103 of 103 cities now resolve.
 
+🔴 **ev-accounts closed the gap at the source on 2026-11-18**, a day after we reported it, and
+`resolveChosenPlace` now tries **three** legs: `county.geoid`, then `locality.county_geoid`,
+then the name join. They added `locality.county_geoid` *and* populated `county` in the same
+change; verified live on `api.empowered.vote` across thirteen previously-null cities, both
+fields present and agreeing every time, the three independent cities included (Baltimore
+24510, St. Louis 29510, Richmond 51760). **Keep all three legs.** `county` was documented as
+officials-scoped — *a county we seat officials for* — and `locality.county_geoid` as the
+geometric fact; they agree today but answer different questions, and `jurisdictionGeoIds.county`
+is **still** null where officials are absent (7 of 20 sampled carry it), and upstream confirmed
+on 2026-11-19 that this is deliberate and documented in their own code: `county` means *a county
+exists here*, `jurisdictionGeoIds.county` means *we seat county officials here*, and the latter is
+never given the fallback. 🔴 They also confirmed that `county` falls back to **the same G4020 row
+`locality` is built from** — one `ST_Covers` query, read twice — so leg 2 of our chain cannot
+currently fire, and the two fields agreeing is **structural and proves nothing**. Never cite that
+agreement as corroboration. Leg 2 stays as insurance only. The name join is dormant, not dead: it is the only leg needing nothing from
+ev-accounts but a county NAME. The order is pinned by `check:place-resolve` **53**, a
+source-text assertion on the hook, because the hook is not importable into the guard and the
+order is the entire safety argument. `--live` now treats a null Reno county as a regression.
+
 🔴 **That join is allowed HERE and nowhere else, and never loosened.** It is safe because a
 county name is unique within its state — 3,222 entries across all 53 shards, 0 repeats,
 asserted by `check:place-resolve` 49 — and because both sides come from the same Census
@@ -482,14 +585,14 @@ of those four is not done.
 - Reuse `WidgetCard` for anything sidebar-shaped, and `react-loading-skeleton` for loading
   states — match `FeedSkeleton`, do not invent a third loading style.
 - Animation is `motion/react`, already used by `NotificationBell` and `SidebarMobile`.
-- **The hero banner cannot be seen by clicking on localhost** (no local login — see above),
-  so the four-way check runs against a harness: `npm run dev`, then
+- **The hero banner cannot be seen by clicking on localhost** without a real member's forum data
+  (it needs `.env.local` — see above), so the four-way check runs against a harness: `npm run dev`, then
   `npm run shoot:banners -- --port <port>` writes light/dark x desktop/mobile PNGs to
   `banner-shots/` (gitignored). It mounts `HeroBanner` via `/banner-harness.html` with
   real `bannerFor()` output. **Look at the images** — a clean run only proves they
   decoded. Crop depends solely on the box's aspect ratio, never its pixel size, so the
   harness's narrower column crops exactly like the real feed column. It does not cover
-  `AppShell`'s photoUrl/credit precedence; that still needs the `cs_token` paste.
+  `AppShell`'s photoUrl/credit precedence; that still needs `scripts/shoot-app.mjs` and a token.
 - 🔴 **Playwright is a global install, not a dependency — `node_modules` is the wrong place
   to look.** `shoot:banners` resolves it from `npm root -g`, so searching `node_modules` and
   concluding this repo has no headless browser is wrong; it has one, with Chromium cached.
