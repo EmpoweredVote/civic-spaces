@@ -168,7 +168,7 @@ export function InfoDialog({
       ref={dialogRef}
       aria-labelledby={`${id}-t`}
       onClick={(e) => e.target === e.currentTarget && close()}
-      className="m-auto w-[min(44rem,calc(100vw-2rem))] max-h-[90vh] overflow-y-auto rounded-2xl border border-gray-200/60 bg-gray-50 p-0 shadow-2xl backdrop:bg-black/50 dark:border-white/[0.08] dark:bg-gray-950"
+      className="m-auto w-[min(44rem,calc(100vw-2rem))] max-h-[90vh] text-left overflow-y-auto rounded-2xl border border-gray-200/60 bg-gray-50 p-0 shadow-2xl backdrop:bg-black/50 dark:border-white/[0.08] dark:bg-gray-950"
     >
       <div className="relative px-6 py-7 sm:px-10 sm:py-10">
         <button
