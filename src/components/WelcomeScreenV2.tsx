@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { PlacePicker } from './PlacePicker'
 import { CARD, FOCUS } from './explore/exploreUi'
 import {
@@ -12,13 +12,12 @@ import {
   Svg,
   type InfoContent,
   type Tone,
-  WelcomeScreen,
 } from './WelcomeScreen'
 import type { ResolvedPlace } from '../lib/placeResolve'
 
 /**
- * Version 2 of the signed-out homepage (2026-12-01), built beside the original
- * so the two can be compared — `?welcome=v2` selects it (see AppShell).
+ * The signed-out homepage (version 2, 2026-12-01). It replaced the original
+ * layout, whose shared pieces (icons, InfoDialog) still live in WelcomeScreen.tsx.
  *
  * One action: explore a place without an account. No city preview and no
  * Popular chips; the headline, one line, the picker, and the three messages
@@ -229,59 +228,5 @@ export function WelcomeScreenV2({
         </div>
       </div>
     </div>
-  )
-}
-
-// ── Comparing the two versions ───────────────────────────────────────────────
-
-type WelcomeVersion = 'v1' | 'v2'
-
-function readVersion(): WelcomeVersion {
-  return new URLSearchParams(window.location.search).get('welcome') === 'v2' ? 'v2' : 'v1'
-}
-
-/**
- * Renders the original or version 2 from `?welcome=v2`. Presentation only —
- * both mount the same PlacePicker and hand back the same `onResolved`. In dev a
- * small switch flips between them in place.
- */
-export function WelcomeScreenSwitch(props: { loginUrl: string; onResolved: (place: ResolvedPlace) => void }) {
-  const [version, setVersion] = useState<WelcomeVersion>(readVersion)
-
-  function choose(next: WelcomeVersion) {
-    const url = new URL(window.location.href)
-    if (next === 'v2') url.searchParams.set('welcome', 'v2')
-    else url.searchParams.delete('welcome')
-    window.history.replaceState(window.history.state, '', url)
-    setVersion(next)
-  }
-
-  return (
-    <>
-      {version === 'v2' ? <WelcomeScreenV2 {...props} /> : <WelcomeScreen {...props} />}
-      {import.meta.env.DEV && (
-        <div
-          role="group"
-          aria-label="Landing page version"
-          className="fixed bottom-4 right-4 z-50 flex gap-1 rounded-full border border-gray-200 bg-white p-1 text-xs font-bold shadow-lg dark:border-white/10 dark:bg-gray-900"
-        >
-          {(['v1', 'v2'] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              aria-pressed={version === v}
-              onClick={() => choose(v)}
-              className={`cursor-pointer rounded-full px-3 py-1.5 ${
-                version === v
-                  ? 'bg-brand text-white dark:bg-brand-light dark:text-gray-900'
-                  : 'text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/10'
-              } ${FOCUS}`}
-            >
-              {v === 'v1' ? 'Original' : 'Version 2'}
-            </button>
-          ))}
-        </div>
-      )}
-    </>
   )
 }
