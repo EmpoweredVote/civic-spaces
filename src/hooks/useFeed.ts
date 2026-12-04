@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import type { PostWithAuthor, ConnectedProfile } from '../types/database'
 import type { FeedCursor } from '../lib/cursors'
 import { isMockSliceId, getMockFeedPage } from '../lib/devMockData'
+import { DELETED_MEMBER_NAME } from '../lib/deletedMember'
 
 const PAGE_SIZE = 20
 
@@ -55,7 +56,7 @@ async function fetchFeedPage(
 
   return posts.map((post: { user_id: string; [key: string]: unknown }) => ({
     ...post,
-    author: profileMap.get(post.user_id) ?? { display_name: 'Unknown', avatar_url: null },
+    author: profileMap.get(post.user_id) ?? { display_name: DELETED_MEMBER_NAME, avatar_url: null },
   })) as PostWithAuthor[]
 }
 
