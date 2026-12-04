@@ -22,6 +22,11 @@
 --
 -- After applying: run `npm run check:anon-read` (CLAUDE.md: after any migration touching
 -- civic_spaces).
+--
+-- APPLIED to prod 2026-12-04 (ev-accounts apply-migration-file.mjs, go from Chris Andrews). Post-verify OK.
+-- check:anon-read after: 46 PASS, 0 FAIL, 5 NOT RUN (no viewer test JWTs), with
+-- ANON_READ_PUBLIC_PLACE=federal:US — the default place city:1805860 has no posts, which fails
+-- checks 28-29 regardless of this change.
 
 CREATE OR REPLACE FUNCTION civic_spaces.get_public_feed(p_slice_type text, p_geoid text, p_limit integer DEFAULT 20, p_cursor_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_cursor_id uuid DEFAULT NULL::uuid)
  RETURNS TABLE(id uuid, slice_id uuid, title text, body text, created_at timestamp with time zone, updated_at timestamp with time zone, reply_count integer, author_display_name text, author_user_id text, author_avatar_url text)
