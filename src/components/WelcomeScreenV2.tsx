@@ -67,16 +67,25 @@ function ArrowIcon() {
 }
 
 /**
- * The shell of one of the three items: icon tile, visible label, summary.
+ * The shell of one of the three items: icon tile, heading, summary.
  *
- * 🔴 The title and summary are `<span>`s, and that is forced rather than
- * chosen: the "Explore anywhere" item's root is a `<button>`, whose content
- * model is phrasing content only, so an `<h3>` or a `<p>` in here would be
- * invalid markup in one of the three. That leaves the two lines with no
- * semantic selector at all, which is why they carry `data-welcome-item-title`
- * and `data-welcome-item-summary` — `shoot-welcome.mjs` measures both, and
- * `auditProbe`'s own advice when a selector cannot be narrowed is to "give the
- * element its own data-* hook".
+ * 🔴 The title is a real `<h3>` again, and getting there is the whole reason
+ * the explore item's root changed shape. It was a `<span>` because that item
+ * was a whole-card `<button>`, whose content model is phrasing content only —
+ * so the three titles left the document outline, and the screen had an `<h2>`
+ * with nothing under it.
+ *
+ * `role="heading" aria-level="3"` is the obvious repair and it does NOT work
+ * here. ARIA gives `button` presentational children: every role inside a
+ * button is dropped, so that attribute would have restored the outline on the
+ * two `<section>` items and silently done nothing on the one item it was added
+ * for — a fix that passes review and half-ships. The item's root had to stop
+ * being a button; see the explore item below for how it keeps its whole-card
+ * click without one.
+ *
+ * The `data-*` hooks stay. They are what `shoot-welcome.mjs` measures, they
+ * survive the next tag change, and `auditProbe`'s advice when a selector
+ * cannot be narrowed is to give the element its own hook.
  */
 function ItemBody({
   icon,
@@ -94,15 +103,15 @@ function ItemBody({
   return (
     <>
       <IconTile tone={tone}>{icon}</IconTile>
-      <span className="min-w-0 flex-1 md:w-full">
-        <span data-welcome-item-title className="block text-base font-semibold text-gray-900 dark:text-gray-100">
+      <div className="min-w-0 flex-1 md:w-full">
+        <h3 data-welcome-item-title className="text-base font-semibold text-gray-900 dark:text-gray-100">
           {title}
-        </span>
-        <span data-welcome-item-summary className="mt-1 block text-sm leading-snug text-gray-600 dark:text-gray-400">
+        </h3>
+        <p data-welcome-item-summary className="mt-1 text-sm leading-snug text-gray-600 dark:text-gray-400">
           {summary}
-        </span>
+        </p>
         {children}
-      </span>
+      </div>
     </>
   )
 }
@@ -112,14 +121,12 @@ const ITEM = `${CARD} flex items-start gap-4 p-4 text-left sm:p-5 md:flex-col md
 /**
  * The line at the foot of an item that says the item does something.
  *
- * 🔴 All three items get one, and on the explore item it is a `<span>`, not a
- * `<button>` — the whole card is already the control, so a nested button would
- * be a second control inside the first. It only has to LOOK like the other
- * two, because an item that acts on a click and shows nothing at rest reads as
- * decoration: the explore card shipped that way and was the one thing on the
- * screen a visitor could press without knowing it. Hover and `cursor-pointer`
- * are not an answer — neither exists on a touch device, and neither is visible
- * before the pointer arrives.
+ * 🔴 All three items get one, and all three are real `<button>`s. An item that
+ * acts on a click and shows nothing at rest reads as decoration: the explore
+ * card shipped that way and was the one thing on the screen a visitor could
+ * press without knowing it. Hover and `cursor-pointer` are not an answer —
+ * neither exists on a touch device, and neither is visible before the pointer
+ * arrives.
  *
  * Cost is zero: the two popup items were already a line taller, so the row's
  * height was set by them and is unchanged.
@@ -129,15 +136,16 @@ const AFFORDANCE =
 
 /**
  * 🔴 `data-welcome-item` is how `shoot-welcome.mjs` addresses these three, and
- * a positional selector is not an option here. The row is HETEROGENEOUS — the
- * first item's root is a `<button>` and the other two are `<section>`s — so
- * `section:nth-of-type(N)` cannot reach the first one at all, and counts from
- * the second. That is exactly what happened when this layout landed: the guard
- * kept the old screen's `section:nth-of-type(1..3)`, silently shifted one place
- * along, and audited the privacy popup while calling it the speak card.
+ * it stays that way even though the row is now three `<section>`s and
+ * `section:nth-of-type(N)` would once again resolve.
  *
- * The key is the item's identity, not its position, so re-ordering the row or
- * changing a root's tag cannot re-point an assertion at its neighbour.
+ * It resolving is not the same as it being right. When this layout landed the
+ * row WAS heterogeneous — one `<button>`, two `<section>`s — and the guard,
+ * still carrying the old screen's `section:nth-of-type(1..3)`, slid one place
+ * along and audited the privacy popup while calling it the speak card. The row
+ * has changed shape twice in four days. A key names the item; a position names
+ * whatever is standing there, so re-ordering the row or changing a root's tag
+ * cannot re-point an assertion at its neighbour.
  */
 type ItemKey = 'explore' | 'speak' | 'privacy'
 
@@ -233,12 +241,27 @@ export function WelcomeScreenV2({
           </div>
 
           <div className="grid gap-3 md:grid-cols-3 md:gap-4">
-            {/* The whole item is the control: it focuses the search above. */}
-            <button
-              type="button"
+            {/* 🔴 The whole card is still the control — it focuses the search
+                above — but the control is the "Find a place" button, whose
+                `after:` box is stretched over the card by `after:absolute
+                after:inset-0` against the section's `relative`.
+
+                The root used to BE the button, and that cost the three titles
+                their place in the document outline: a button may hold phrasing
+                content only, so no `<h3>` could go in one, and ARIA's
+                presentational-children rule means `role="heading"` inside a
+                button is dropped too. One real button inside a `<section>`
+                gets the outline back and keeps the big click target. It also
+                makes all three items the same shape, which is what the guard's
+                `[data-welcome-item]` assertions assume.
+
+                Nothing else in this card is interactive, so the stretched box
+                covers no other control. The focus ring lands on the line
+                rather than the whole card now — the same place it lands on the
+                two items beside it. */}
+            <section
               data-welcome-item="explore"
-              onClick={focusSearch}
-              className={`${ITEM} group cursor-pointer motion-safe:transition-colors hover:border-brand/40 dark:hover:border-brand-light/40 ${FOCUS}`}
+              className={`${ITEM} group relative motion-safe:transition-colors hover:border-brand/40 dark:hover:border-brand-light/40`}
             >
               <ItemBody
                 icon={<GlobeIcon className="h-6 w-6" />}
@@ -251,15 +274,17 @@ export function WelcomeScreenV2({
                   </>
                 }
               >
-                <span
+                <button
+                  type="button"
                   data-welcome-item-affordance
-                  className={`${AFFORDANCE} group-hover:no-underline`}
+                  onClick={focusSearch}
+                  className={`${AFFORDANCE} cursor-pointer rounded after:absolute after:inset-0 after:content-[''] group-hover:no-underline ${FOCUS}`}
                 >
                   Find a place
                   <ArrowIcon />
-                </span>
+                </button>
               </ItemBody>
-            </button>
+            </section>
 
             <InfoItem
               itemKey="speak"
