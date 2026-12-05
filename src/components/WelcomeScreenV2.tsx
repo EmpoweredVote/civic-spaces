@@ -110,6 +110,24 @@ function ItemBody({
 const ITEM = `${CARD} flex items-start gap-4 p-4 text-left sm:p-5 md:flex-col md:items-center md:gap-3 md:text-center`
 
 /**
+ * The line at the foot of an item that says the item does something.
+ *
+ * 🔴 All three items get one, and on the explore item it is a `<span>`, not a
+ * `<button>` — the whole card is already the control, so a nested button would
+ * be a second control inside the first. It only has to LOOK like the other
+ * two, because an item that acts on a click and shows nothing at rest reads as
+ * decoration: the explore card shipped that way and was the one thing on the
+ * screen a visitor could press without knowing it. Hover and `cursor-pointer`
+ * are not an answer — neither exists on a touch device, and neither is visible
+ * before the pointer arrives.
+ *
+ * Cost is zero: the two popup items were already a line taller, so the row's
+ * height was set by them and is unchanged.
+ */
+const AFFORDANCE =
+  'mt-2 inline-flex items-center gap-1 text-sm font-bold text-brand underline underline-offset-2 dark:text-brand-light'
+
+/**
  * 🔴 `data-welcome-item` is how `shoot-welcome.mjs` addresses these three, and
  * a positional selector is not an option here. The row is HETEROGENEOUS — the
  * first item's root is a `<button>` and the other two are `<section>`s — so
@@ -148,8 +166,9 @@ function InfoItem({
         <button
           type="button"
           aria-haspopup="dialog"
+          data-welcome-item-affordance
           onClick={() => dialogRef.current?.showModal()}
-          className={`mt-2 inline-flex cursor-pointer items-center gap-1 rounded text-sm font-bold text-brand underline underline-offset-2 hover:no-underline dark:text-brand-light ${FOCUS}`}
+          className={`${AFFORDANCE} cursor-pointer rounded hover:no-underline ${FOCUS}`}
         >
           {linkLabel}
           <ArrowIcon />
@@ -231,7 +250,15 @@ export function WelcomeScreenV2({
                     conversations.
                   </>
                 }
-              />
+              >
+                <span
+                  data-welcome-item-affordance
+                  className={`${AFFORDANCE} group-hover:no-underline`}
+                >
+                  Find a place
+                  <ArrowIcon />
+                </span>
+              </ItemBody>
             </button>
 
             <InfoItem
