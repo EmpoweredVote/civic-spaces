@@ -1076,14 +1076,51 @@ function auditHit({ sels }) {
     const el = shown[0]
     const r = el.getBoundingClientRect()
     if (r.width === 0 || r.height === 0) return { label, found: true, ok: false, why: 'zero-size box', ...counts }
-    if (r.bottom < 0 || r.top > window.innerHeight) {
-      el.scrollIntoView({ block: 'center' })
+
+    /**
+     * 🔴 The question this function asks is "once the reader has this control
+     * in front of them, does a click land on it?" — never "is it in front of
+     * them right now". Two cases proved that the old test could not tell the
+     * difference, and BOTH were found the day `WELCOME_ITEMS` was re-pointed
+     * at version 2, because both controls were ones nothing had reached before:
+     *
+     *   · the speak item's trigger at 390 straddles the fold — `top 837` in an
+     *     844 viewport. `r.top > innerHeight` is FALSE, so the old code did not
+     *     scroll, and the centre at 847 then failed the off-screen guard. The
+     *     privacy trigger, further down and fully past the fold, scrolled and
+     *     passed. A control was reported broken for being one row higher than
+     *     one that was fine.
+     *   · "Got it" in the participation popup at 390 is clipped by the DIALOG's
+     *     own `overflow-y-auto`, not by the viewport: its box is at 780-830 and
+     *     the dialog's visible bottom is 802, so its rect is inside the window
+     *     while its centre is outside the scroll box. elementFromPoint returned
+     *     `dialog.m-auto` — which reads exactly like the PR #92 overlay bug and
+     *     is nothing of the kind.
+     *
+     * So: hit-test where it rests, and only if that misses, scroll and ask once
+     * more. `scrollIntoView` walks EVERY scrollable ancestor, so it handles the
+     * page and the dialog with one call. 🔴 This does not soften the PR #92
+     * check — an element under a transparent overlay is still covered after
+     * scrolling, so that assertion goes red exactly as before. Re-proved the
+     * same way the clause below was: `pointer-events: none` on the picker input
+     * mid-run still goes red.
+     */
+    const hitAt = (box) => {
+      const cy = box.top + box.height / 2
+      if (cy < 0 || cy > window.innerHeight) return null
+      return document.elementFromPoint(box.left + box.width / 2, cy)
     }
-    const r2 = el.getBoundingClientRect()
-    const cx = r2.left + r2.width / 2
+    const lands = (el2, at2) => !!at2 && (at2 === el2 || el2.contains(at2))
+
+    let r2 = r
+    let at = hitAt(r2)
+    if (!lands(el, at)) {
+      el.scrollIntoView({ block: 'center' })
+      r2 = el.getBoundingClientRect()
+      at = hitAt(r2)
+    }
     const cy = r2.top + r2.height / 2
     if (cy < 0 || cy > window.innerHeight) return { label, found: true, ok: false, why: `off-screen (top ${Math.round(r2.top)})`, ...counts }
-    const at = document.elementFromPoint(cx, cy)
     return {
       label,
       found: true,
@@ -1355,10 +1392,41 @@ function auditRoster() {
  * Every selector below was verified live at 1440 AND 390, in dark, to resolve
  * to exactly ONE VISIBLE element holding the text its label names. That check
  * is not optional — see the header above.
+ *
+ * ── 🔴 RE-POINTED AGAIN for WelcomeScreenV2 (2026-12-04) ────────────────────
+ *
+ * The version-2 layout kept the `[data-welcome-screen]` hook and moved
+ * everything under it, and this list did not follow. Measured on one machine,
+ * like for like: **368 PASS / 0 FAIL / 18 SKIP** on the screen this replaced
+ * against **252 PASS / 12 FAIL / 66 SKIP** on the new one. 116 assertions
+ * stopped running on the screen they exist for.
+ *
+ * Twelve of those went red and were easy to see. The thirteenth did not, and
+ * is the one worth reading twice: `div:has(> h2) > p:first-of-type` — "the
+ * eyebrow above the headline" — kept PASSING at 7.23:1. Version 2 has no
+ * eyebrow. With the eyebrow deleted, `p:first-of-type` falls through to the
+ * LEAD, which the very next entry already measures, so the run reported the
+ * same element twice under two names and called one of them by the name of
+ * something that is not on the page. That is this comment block's own warning
+ * from the rewrite above — "re-pointing a deleted element at the nearest
+ * survivor is how a label starts naming something it never measured" — arriving
+ * by itself, with nobody having to re-point anything. A deleted element does
+ * not reliably produce a SKIP; a positional selector will happily find its
+ * neighbour. So the eyebrow entry is REMOVED, not re-pointed, and so are the
+ * two other entries whose elements version 2 does not have.
+ *
+ * The three items are addressed by `data-welcome-item` now, for the reason
+ * written beside it in `WelcomeScreenV2.tsx`: the row is heterogeneous — one
+ * `<button>` and two `<section>`s — so `section:nth-of-type(N)` cannot reach
+ * the first item at all and counts the other two one place early. That is not
+ * a selector that needs narrowing; it is a selector that cannot be written
+ * positionally, which is the case the "give the element its own data-* hook"
+ * advice in `auditProbe` is actually for. The child combinator still does the
+ * work INSIDE each item (`> span:first-child svg` is the icon tile, never the
+ * trigger's chevron and never the closed popup's copy of the same tile).
  */
 const WELCOME_ITEMS = [
   { sel: '[data-welcome-screen] h2', what: 'the headline' },
-  { sel: '[data-welcome-screen] div:has(> h2) > p:first-of-type', what: 'the eyebrow above the headline' },
   { sel: '[data-welcome-screen] h2 + p', what: 'the lead body copy' },
   { sel: '[data-place-picker="hero"] label', what: "the picker's visible label" },
   { sel: '[data-place-picker="hero"] input[role="combobox"]', what: "the picker's input text" },
@@ -1377,25 +1445,46 @@ const WELCOME_ITEMS = [
   // four cells — and `auditPlace` opens the compact picker already. What the
   // line actually needed was an assertion aimed at its real reader, which is
   // `auditDescribedBy`, run against BOTH mounts.
-  { sel: '[data-welcome-screen] div:has(> h2) > p:last-of-type', what: 'the sign-in sentence, which carries both walls' },
-  // 🔴 `>` is insurance, not today's load-bearing fix, and the difference is
-  // worth being exact about. With nothing open the descendant form is 6
-  // matched and 1 visible, so it would measure the right node anyway. The
-  // child combinator makes the selector mean "this card's own tile" whatever
-  // else is on screen — and under `strict` the descendant form goes RED, not
-  // wrong, if anything ever opens a popup before this probe runs.
-  { sel: '[data-welcome-screen] section:nth-of-type(1) > span svg', what: "the explore card's icon", icon: true },
-  { sel: '[data-welcome-screen] section:nth-of-type(2) > span svg', what: "the speak card's icon", icon: true },
-  { sel: '[data-welcome-screen] section:nth-of-type(3) > span svg', what: "the privacy card's icon", icon: true },
-  { sel: '[data-welcome-screen] section:nth-of-type(1) h3', what: 'the explore card heading' },
-  { sel: '[data-welcome-screen] section:nth-of-type(1) > div:last-of-type > p:first-of-type', what: 'the explore card body' },
-  { sel: '[data-welcome-screen] section:nth-of-type(2) h3', what: 'the speak card heading' },
-  { sel: '[data-welcome-screen] section:nth-of-type(2) > div:last-of-type > p:first-of-type', what: 'the speak card body' },
-  { sel: '[data-welcome-screen] section:nth-of-type(2) > div:last-of-type > p:nth-of-type(2)', what: 'the one-person-one-voice kicker' },
-  { sel: '[data-welcome-screen] section:nth-of-type(3) h3', what: 'the privacy card heading' },
-  { sel: '[data-welcome-screen] section:nth-of-type(3) > div:last-of-type > p:first-of-type', what: 'the privacy card body' },
-  { sel: '[data-welcome-screen] > div:first-of-type > div:last-of-type > p:first-of-type', what: 'the EV strapline footer' },
-  { sel: '[data-welcome-screen] > div:first-of-type > div:last-of-type > p:last-of-type', what: 'the never-stores-your-address line' },
+  // 🔴 The label used to end "which carries both walls". It does not and never
+  // did on this screen — the sentence is "Already a member? Sign in", and both
+  // walls are stated in the participation popup. A label that claims more than
+  // the element says is the same defect as a selector pointing at the wrong
+  // node: a reader takes the PASS as evidence for the claim in the label.
+  { sel: '[data-welcome-screen] div:has(> h2) > p:last-of-type', what: 'the sign-in sentence' },
+  // 🔴 `> span:first-child` is load-bearing here, not insurance. Each item's
+  // root holds TWO direct-child spans — the icon tile, then the span wrapping
+  // the title, summary and (on two of the three) the popup trigger with its
+  // chevron. The descendant form `[data-welcome-item="speak"] span svg` is 2
+  // VISIBLE and goes red under `strict`; `> span:first-child svg` is 1/1 in
+  // every cell, popup open or shut. The closed popup's copy of the same tile
+  // sits several levels down inside the `<dialog>` and is excluded either way.
+  { sel: '[data-welcome-item="explore"] > span:first-child svg', what: "the explore item's icon", icon: true },
+  { sel: '[data-welcome-item="speak"] > span:first-child svg', what: "the speak item's icon", icon: true },
+  { sel: '[data-welcome-item="privacy"] > span:first-child svg', what: "the privacy item's icon", icon: true },
+  // 🔴 "heading" would be the wrong word now: these are `<span>`s, because the
+  // explore item's root is a `<button>` and phrasing content is all a button
+  // may hold. The label says "title" so that nobody reads a PASS here as
+  // evidence the three items are in the document outline. They are not.
+  { sel: '[data-welcome-item="explore"] [data-welcome-item-title]', what: "the explore item's title" },
+  { sel: '[data-welcome-item="explore"] [data-welcome-item-summary]', what: "the explore item's summary" },
+  { sel: '[data-welcome-item="speak"] [data-welcome-item-title]', what: "the speak item's title" },
+  { sel: '[data-welcome-item="speak"] [data-welcome-item-summary]', what: "the speak item's summary" },
+  { sel: '[data-welcome-item="privacy"] [data-welcome-item-title]', what: "the privacy item's title" },
+  { sel: '[data-welcome-item="privacy"] [data-welcome-item-summary]', what: "the privacy item's summary" },
+  // 🔴 REMOVED, not re-pointed, because version 2 does not have them:
+  //   · "the one-person-one-voice kicker" — the `note` prop went with the old
+  //     Feature card. The sentence survives inside the participation popup's
+  //     third point, which `DIALOG_ITEMS` measures as part of that list.
+  //   · "the never-stores-your-address line" — the footer's second line is
+  //     gone; the footer is now the strapline alone. 🔴 Worth saying plainly,
+  //     because deleting an assertion is not the same as the claim being
+  //     retired: "Civic Spaces never stores your address" is no longer stated
+  //     anywhere a visitor can read without opening the privacy popup, which
+  //     now says the address "is stored separately, in your Empowered.vote
+  //     account". That is an editorial call and not this file's to make — but
+  //     it is a call, so it is written down here rather than vanishing with
+  //     the selector that used to prove the line was legible.
+  { sel: '[data-welcome-screen] > div > div:last-of-type', what: 'the EV strapline footer' },
 ]
 
 async function auditWelcome(theme, vp, tag) {
@@ -1449,12 +1538,44 @@ async function auditWelcome(theme, vp, tag) {
     sels: [
       { sel: `${HERO_PICKER} input[role="combobox"]`, label: 'the picker input' },
       { sel: '[data-welcome-screen] a[href]', label: "the welcome screen's sign-in link" },
+      { sel: '[data-welcome-item="explore"]', label: 'the explore item, which is itself a control' },
     ],
   })
   for (const h of firstHits) {
     if (!h.found) { aSkip(`hit ${tag} · ${h.label}`, hitSkip(h)); continue }
     aCheck(`hit ${tag} · ${h.label} (${h.size})${hitWhich(h)}`, h.ok, hitDetail(h))
   }
+
+  // ── The explore item DOES something ──
+  // 🔴 It is the only control on this screen that nothing had ever asserted,
+  // and it is the #133 shape exactly: a whole card that is a `<button>`, looks
+  // identical to the two beside it, and whose entire job — move focus to the
+  // picker — is invisible to `tsc -b`, to every PNG, and to a hit-test, which
+  // proves a click LANDS and never that it does anything. Delete the onClick
+  // and the card still renders, still hit-tests, still photographs.
+  //
+  // Asserted on `document.activeElement`, not on a scroll position: the scroll
+  // is `behavior: 'smooth'` and at 1440 the picker is already on screen, so
+  // there may be nothing to scroll. Focus is the part that is true in all four
+  // cells, and it is also the part a keyboard user depends on.
+  await guarded(`the explore item ${tag}`, async () => {
+    await page.locator('[data-welcome-item="explore"]').click()
+    const focused = await until(
+      page,
+      () => {
+        const el = document.activeElement
+        return !!el && el.matches('[data-place-picker="hero"] input[role="combobox"]')
+      },
+      null,
+      3000,
+    )
+    aCheck(
+      `explore ${tag} · the explore item moves focus into the picker`,
+      focused,
+      'clicked the explore item and focus is still elsewhere — the card renders and hit-tests, ' +
+        'but its one job (focusSearch) no longer happens',
+    )
+  })
 
   // ── Contrast, the picker with a list open, plus the option row's hit-test ──
   await guarded(`the open-list group ${tag}`, async () => {
@@ -1550,20 +1671,40 @@ const DIALOG_HITS = [
 ]
 
 /**
- * Which cards carry a popup. Two of the three — "Explore anywhere" has no
- * `more`, so it has no trigger and no `<dialog>`.
+ * 🔴 KEYED, not numbered (2026-12-04), and the bug that forced it is the whole
+ * argument for the change. These were `{ n: 2 }` and `{ n: 3 }` against
+ * `section:nth-of-type(n)`. Version 2 made the first item a `<button>`, so the
+ * two `<section>`s became nth-of-type 1 and 2, and every index slid one place:
  *
- * 🔴 This list is checked against the page rather than trusted, because a list
- * of what to audit is blind to anything added after it was written — the exact
- * shape that left `check:banners` reporting green while 43 banners went
+ *   · `n: 2` — labelled "the speak card" — opened the PRIVACY popup, measured
+ *     it, and then failed it against `action: true`, reporting
+ *     `"How privacy works" offers its destination`. A real failure, pointing
+ *     at the wrong card, for a reason that has nothing to do with either.
+ *   · `n: 3` matched nothing, so "the privacy card" printed a SKIP.
+ *   · and the participation popup — the screen's ONLY route to a Connected
+ *     account, and where both walls are stated (D-11) — was never opened at
+ *     all. Not audited, not hit-tested, not dismissed. Zero assertions.
+ *
+ * The count check below PASSED throughout: two triggers, two dialogs, two
+ * entries here. It is a check that the walk is big enough, never that it is
+ * aimed anywhere, and on its own it is satisfied by auditing the same popup
+ * twice. Keying on identity is what makes "this walk reaches every popup"
+ * mean what it says.
+ *
+ * Which cards carry a popup: two of the three. "Explore anywhere" has none —
+ * it focuses the picker instead, which `auditWelcome` asserts.
+ *
+ * 🔴 This list is still checked against the page rather than trusted, because a
+ * list of what to audit is blind to anything added after it was written — the
+ * exact shape that left `check:banners` reporting green while 43 banners went
  * unreferenced for two months. A third popup appears, the count check goes
  * red, and whoever added it is told to name it here.
  */
 const INFO_CARDS = [
-  { n: 2, what: 'the speak card', action: true },
-  { n: 3, what: 'the privacy card', action: false },
+  { key: 'speak', what: 'the speak item', action: true },
+  { key: 'privacy', what: 'the privacy item', action: false },
 ]
-const infoTrigger = (n) => `[data-welcome-screen] section:nth-of-type(${n}) button[aria-haspopup="dialog"]`
+const infoTrigger = (key) => `[data-welcome-item="${key}"] button[aria-haspopup="dialog"]`
 
 /** Everything open, and nothing left open for the next card. */
 const closeAnyOpen = () => document.querySelectorAll('dialog[open]').forEach((d) => d.close())
@@ -1616,7 +1757,7 @@ async function auditDialogs(theme, vp, tag) {
   // runs. They are also the smallest controls on this screen — 12px underlined
   // text — which is where a stray overlay shows up first.
   const triggerHits = await page.evaluate(auditHit, {
-    sels: INFO_CARDS.map((c) => ({ sel: infoTrigger(c.n), label: `${c.what}'s popup trigger` })),
+    sels: INFO_CARDS.map((c) => ({ sel: infoTrigger(c.key), label: `${c.what}'s popup trigger` })),
   })
   for (const h of triggerHits) {
     if (!h.found) { aSkip(`hit ${tag} · ${h.label}`, hitSkip(h)); continue }
@@ -1625,9 +1766,9 @@ async function auditDialogs(theme, vp, tag) {
 
   for (const card of INFO_CARDS) {
     await guarded(`the ${card.what} popup ${tag}`, async () => {
-      const trigger = page.locator(infoTrigger(card.n))
+      const trigger = page.locator(infoTrigger(card.key))
       if ((await trigger.count()) === 0) {
-        aSkip(`dialogs ${tag} · ${card.what}`, `no trigger matched ${infoTrigger(card.n)}`)
+        aSkip(`dialogs ${tag} · ${card.what}`, `no trigger matched ${infoTrigger(card.key)}`)
         return
       }
       // The trigger's own words, so the label is the page's and not this file's.

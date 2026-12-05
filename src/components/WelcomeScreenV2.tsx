@@ -66,7 +66,18 @@ function ArrowIcon() {
   )
 }
 
-/** The shell of one of the three items: icon tile, visible label, summary. */
+/**
+ * The shell of one of the three items: icon tile, visible label, summary.
+ *
+ * 🔴 The title and summary are `<span>`s, and that is forced rather than
+ * chosen: the "Explore anywhere" item's root is a `<button>`, whose content
+ * model is phrasing content only, so an `<h3>` or a `<p>` in here would be
+ * invalid markup in one of the three. That leaves the two lines with no
+ * semantic selector at all, which is why they carry `data-welcome-item-title`
+ * and `data-welcome-item-summary` — `shoot-welcome.mjs` measures both, and
+ * `auditProbe`'s own advice when a selector cannot be narrowed is to "give the
+ * element its own data-* hook".
+ */
 function ItemBody({
   icon,
   tone,
@@ -84,8 +95,12 @@ function ItemBody({
     <>
       <IconTile tone={tone}>{icon}</IconTile>
       <span className="min-w-0 flex-1 md:w-full">
-        <span className="block text-base font-semibold text-gray-900 dark:text-gray-100">{title}</span>
-        <span className="mt-1 block text-sm leading-snug text-gray-600 dark:text-gray-400">{summary}</span>
+        <span data-welcome-item-title className="block text-base font-semibold text-gray-900 dark:text-gray-100">
+          {title}
+        </span>
+        <span data-welcome-item-summary className="mt-1 block text-sm leading-snug text-gray-600 dark:text-gray-400">
+          {summary}
+        </span>
         {children}
       </span>
     </>
@@ -94,8 +109,23 @@ function ItemBody({
 
 const ITEM = `${CARD} flex items-start gap-4 p-4 text-left sm:p-5 md:flex-col md:items-center md:gap-3 md:text-center`
 
+/**
+ * 🔴 `data-welcome-item` is how `shoot-welcome.mjs` addresses these three, and
+ * a positional selector is not an option here. The row is HETEROGENEOUS — the
+ * first item's root is a `<button>` and the other two are `<section>`s — so
+ * `section:nth-of-type(N)` cannot reach the first one at all, and counts from
+ * the second. That is exactly what happened when this layout landed: the guard
+ * kept the old screen's `section:nth-of-type(1..3)`, silently shifted one place
+ * along, and audited the privacy popup while calling it the speak card.
+ *
+ * The key is the item's identity, not its position, so re-ordering the row or
+ * changing a root's tag cannot re-point an assertion at its neighbour.
+ */
+type ItemKey = 'explore' | 'speak' | 'privacy'
+
 /** An item whose details open in the same InfoDialog the original uses. */
 function InfoItem({
+  itemKey,
   icon,
   tone,
   title,
@@ -103,6 +133,7 @@ function InfoItem({
   linkLabel,
   content,
 }: {
+  itemKey: ItemKey
   icon: React.ReactNode
   tone: Tone
   title: string
@@ -112,7 +143,7 @@ function InfoItem({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   return (
-    <section className={ITEM}>
+    <section data-welcome-item={itemKey} className={ITEM}>
       <ItemBody icon={icon} tone={tone} title={title} summary={summary}>
         <button
           type="button"
@@ -186,6 +217,7 @@ export function WelcomeScreenV2({
             {/* The whole item is the control: it focuses the search above. */}
             <button
               type="button"
+              data-welcome-item="explore"
               onClick={focusSearch}
               className={`${ITEM} group cursor-pointer motion-safe:transition-colors hover:border-brand/40 dark:hover:border-brand-light/40 ${FOCUS}`}
             >
@@ -203,6 +235,7 @@ export function WelcomeScreenV2({
             </button>
 
             <InfoItem
+              itemKey="speak"
               icon={<SpeechIcon className="h-6 w-6" />}
               tone="coral"
               title="Speak where you live"
@@ -212,6 +245,7 @@ export function WelcomeScreenV2({
             />
 
             <InfoItem
+              itemKey="privacy"
               icon={<ShieldIcon className="h-6 w-6" />}
               tone="teal"
               title="How privacy works"
