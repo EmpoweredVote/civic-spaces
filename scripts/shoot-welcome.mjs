@@ -1453,8 +1453,8 @@ const WELCOME_ITEMS = [
   { sel: '[data-welcome-screen] div:has(> h2) > p:last-of-type', what: 'the sign-in sentence' },
   // 🔴 `> span:first-child` is load-bearing here, not insurance. Each item's
   // root holds TWO direct-child spans — the icon tile, then the span wrapping
-  // the title, summary and (on two of the three) the popup trigger with its
-  // chevron. The descendant form `[data-welcome-item="speak"] span svg` is 2
+  // the title, summary and the affordance line with its chevron. The
+  // descendant form `[data-welcome-item="speak"] span svg` is 2
   // VISIBLE and goes red under `strict`; `> span:first-child svg` is 1/1 in
   // every cell, popup open or shut. The closed popup's copy of the same tile
   // sits several levels down inside the `<dialog>` and is excluded either way.
@@ -1471,6 +1471,17 @@ const WELCOME_ITEMS = [
   { sel: '[data-welcome-item="speak"] [data-welcome-item-summary]', what: "the speak item's summary" },
   { sel: '[data-welcome-item="privacy"] [data-welcome-item-title]', what: "the privacy item's title" },
   { sel: '[data-welcome-item="privacy"] [data-welcome-item-summary]', what: "the privacy item's summary" },
+  // 🔴 The affordance line — the thing that says an item is pressable. Measured
+  // on all three because the point of it is that the row looks UNIFORM: the
+  // explore item's is a `<span>` (its whole card is the control, so a nested
+  // button would be a second control inside the first) and the other two are
+  // the `<button>`s that open the popups, and if those three stop matching
+  // each other the affordance has failed whatever each one measures alone.
+  // Brand teal on a card, so the ratio is the same one the sign-in link runs
+  // at; `big` does not apply, 14px semibold needs the full 4.5.
+  { sel: '[data-welcome-item="explore"] [data-welcome-item-affordance]', what: "the explore item's affordance" },
+  { sel: '[data-welcome-item="speak"] [data-welcome-item-affordance]', what: "the speak item's affordance" },
+  { sel: '[data-welcome-item="privacy"] [data-welcome-item-affordance]', what: "the privacy item's affordance" },
   // 🔴 REMOVED, not re-pointed, because version 2 does not have them:
   //   · "the one-person-one-voice kicker" — the `note` prop went with the old
   //     Feature card. The sentence survives inside the participation popup's
@@ -1545,6 +1556,38 @@ async function auditWelcome(theme, vp, tag) {
     if (!h.found) { aSkip(`hit ${tag} · ${h.label}`, hitSkip(h)); continue }
     aCheck(`hit ${tag} · ${h.label} (${h.size})${hitWhich(h)}`, h.ok, hitDetail(h))
   }
+
+  // ── Every item SAYS it does something ──
+  // 🔴 A hard check, not the SKIP the contrast table would give. Delete an
+  // affordance line and `WELCOME_ITEMS` reports "no visible element matched"
+  // — which lands in the SKIP column, where a reader scanning for red sees
+  // nothing. That is the same blindness that let `section:nth-of-type(N)`
+  // survive this screen's rewrite, and the explore item is exactly where it
+  // bites: its card was pressable with nothing at rest saying so for the whole
+  // of #195, and no assertion on this screen could have told anyone.
+  //
+  // Counted, not matched one at a time, because the claim is about the ROW:
+  // three items, three visible affordances. Two would mean the row has gone
+  // back to looking like one card is decoration.
+  const affordances = await page.evaluate(() => {
+    const paints = window.__csVisible
+    const items = [...document.querySelectorAll('[data-welcome-item]')]
+    return {
+      items: items.length,
+      shown: items.filter((el) => {
+        const a = el.querySelector('[data-welcome-item-affordance]')
+        return !!a && paints(a)
+      }).length,
+    }
+  })
+  aCheck(
+    `explore ${tag} · all ${affordances.items} items carry a visible affordance line`,
+    affordances.items === 3 && affordances.shown === 3,
+    `${affordances.shown} of ${affordances.items} items have a visible ` +
+      '[data-welcome-item-affordance]; expected 3 of 3. An item that acts on a click and ' +
+      'shows nothing at rest reads as decoration — hover and cursor:pointer are not an ' +
+      'answer, since neither exists on a touch device.',
+  )
 
   // ── The explore item DOES something ──
   // 🔴 It is the only control on this screen that nothing had ever asserted,
