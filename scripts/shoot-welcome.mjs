@@ -1461,10 +1461,12 @@ const WELCOME_ITEMS = [
   { sel: '[data-welcome-item="explore"] > span:first-child svg', what: "the explore item's icon", icon: true },
   { sel: '[data-welcome-item="speak"] > span:first-child svg', what: "the speak item's icon", icon: true },
   { sel: '[data-welcome-item="privacy"] > span:first-child svg', what: "the privacy item's icon", icon: true },
-  // 🔴 "heading" would be the wrong word now: these are `<span>`s, because the
-  // explore item's root is a `<button>` and phrasing content is all a button
-  // may hold. The label says "title" so that nobody reads a PASS here as
-  // evidence the three items are in the document outline. They are not.
+  // These ARE headings again — real `<h3>`s, as of the change that stopped the
+  // explore item's root being a `<button>`. The label still says "title"
+  // because what this entry measures is the contrast of a line of text, and
+  // the outline is a separate claim with its own assertion further down. The
+  // note that stood here said flatly "They are not" in the outline; that was
+  // true for four days and is the reason the assertion below exists.
   { sel: '[data-welcome-item="explore"] [data-welcome-item-title]', what: "the explore item's title" },
   { sel: '[data-welcome-item="explore"] [data-welcome-item-summary]', what: "the explore item's summary" },
   { sel: '[data-welcome-item="speak"] [data-welcome-item-title]', what: "the speak item's title" },
@@ -1472,11 +1474,12 @@ const WELCOME_ITEMS = [
   { sel: '[data-welcome-item="privacy"] [data-welcome-item-title]', what: "the privacy item's title" },
   { sel: '[data-welcome-item="privacy"] [data-welcome-item-summary]', what: "the privacy item's summary" },
   // 🔴 The affordance line — the thing that says an item is pressable. Measured
-  // on all three because the point of it is that the row looks UNIFORM: the
-  // explore item's is a `<span>` (its whole card is the control, so a nested
-  // button would be a second control inside the first) and the other two are
-  // the `<button>`s that open the popups, and if those three stop matching
-  // each other the affordance has failed whatever each one measures alone.
+  // on all three because the point of it is that the row looks UNIFORM: if
+  // those three stop matching each other the affordance has failed, whatever
+  // each one measures alone. All three are real `<button>`s — the explore
+  // item's carries the whole card's click through a stretched `after:` box,
+  // which is what let its root stop being a button and the titles go back
+  // into the outline.
   // Brand teal on a card, so the ratio is the same one the sign-in link runs
   // at; `big` does not apply, 14px semibold needs the full 4.5.
   { sel: '[data-welcome-item="explore"] [data-welcome-item-affordance]', what: "the explore item's affordance" },
@@ -1588,6 +1591,54 @@ async function auditWelcome(theme, vp, tag) {
       'shows nothing at rest reads as decoration — hover and cursor:pointer are not an ' +
       'answer, since neither exists on a touch device.',
   )
+
+  // ── The three item titles are in the DOCUMENT OUTLINE ──
+  // 🔴 Two claims, and the second is the one with teeth.
+  //
+  //   · the title is a heading ELEMENT. It was a `<span>` for four days,
+  //     because the explore item's root was a `<button>` and phrasing content
+  //     is all a button may hold, so this screen shipped an `<h2>` with
+  //     nothing under it.
+  //   · and it is NOT inside a `<button>`. ARIA gives `button` presentational
+  //     children: every role and every heading inside one is dropped before it
+  //     reaches a screen reader. So the obvious repair —
+  //     `role="heading" aria-level="3"` on the three spans — would have worked
+  //     on the two `<section>` items and done NOTHING on the one item it was
+  //     added for, while every reasonable assertion went green. A check that
+  //     only looks for the heading cannot tell that apart from a real fix;
+  //     this is why the ancestor is checked and not just the tag.
+  const outline = await page.evaluate(() => {
+    const paints = window.__csVisible
+    return [...document.querySelectorAll('[data-welcome-item]')].map((el) => {
+      const t = el.querySelector('[data-welcome-item-title]')
+      return {
+        key: el.getAttribute('data-welcome-item'),
+        tag: t ? t.tagName.toLowerCase() : null,
+        shown: !!t && paints(t),
+        inButton: !!t && !!t.closest('button'),
+      }
+    })
+  })
+  aCheck(
+    `outline ${tag} · the row has 3 items`,
+    outline.length === 3,
+    `found ${outline.length} [data-welcome-item] elements, expected 3`,
+  )
+  for (const o of outline) {
+    aCheck(
+      `outline ${tag} · the ${o.key} item's title is an exposed heading (<${o.tag}>)`,
+      /^h[1-6]$/.test(o.tag || '') && o.shown && !o.inButton,
+      !o.tag
+        ? 'no [data-welcome-item-title] inside this item'
+        : !/^h[1-6]$/.test(o.tag)
+          ? `the title is a <${o.tag}>, not a heading element — the item is out of the document outline`
+          : o.inButton
+            ? `the title is a <${o.tag}> but it sits inside a <button>, whose children ARIA treats as ` +
+              'presentational — the heading is dropped before any screen reader sees it, so this is ' +
+              'out of the outline exactly as a <span> would be'
+            : 'the title is a heading but nothing visible renders for it',
+    )
+  }
 
   // ── The explore item DOES something ──
   // 🔴 It is the only control on this screen that nothing had ever asserted,
