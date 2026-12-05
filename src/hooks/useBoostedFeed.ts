@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import type { BoostedPostWithAuthor } from '../types/database'
 import type { BoostedFeedCursor } from '../lib/cursors'
 import { isMockSliceId, getMockBoostedFeedPage } from '../lib/devMockData'
+import { DELETED_MEMBER_NAME } from '../lib/deletedMember'
 
 const PAGE_SIZE = 20
 
@@ -52,7 +53,7 @@ async function fetchBoostedFeedPage(
     title: p.title ?? null,
     edit_history: p.edit_history ?? [],
     author: profileMap.get(p.author_id) ?? {
-      display_name: 'Unknown',
+      display_name: DELETED_MEMBER_NAME,
       avatar_url: null,
       tier: 'connected',
     },

@@ -83,7 +83,7 @@ export interface Reply {
  *
  * 🔴 `tier` is OPTIONAL as of Phase 18. The public RPCs do not return it (D-34
  * withholds it from readers with no account), and `useFeed` has in fact never
- * supplied it on the fallback path either — it builds `{ display_name: 'Unknown',
+ * supplied it on the fallback path either — it builds `{ display_name: DELETED_MEMBER_NAME,
  * avatar_url: null }` and casts. Optional is what was already true at runtime.
  * Both render sites compare it to `'empowered'`, so undefined simply shows no badge.
  */

@@ -2,6 +2,7 @@ import { useQuery, useInfiniteQuery } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { isMockSliceId, getMockPostById, getMockReplies } from '../lib/devMockData'
 import type { PostWithAuthor, ReplyWithAuthor, ConnectedProfile } from '../types/database'
+import { DELETED_MEMBER_NAME } from '../lib/deletedMember'
 
 interface ReplyCursor {
   created_at: string
@@ -43,7 +44,7 @@ async function fetchPostWithAuthor(postId: string): Promise<PostWithAuthor> {
     // Author profile not found — use fallback
     return {
       ...post,
-      author: { display_name: 'Unknown', avatar_url: null },
+      author: { display_name: DELETED_MEMBER_NAME, avatar_url: null },
     } as PostWithAuthor
   }
 
@@ -103,7 +104,7 @@ async function fetchRepliesPage(
 
   return replies.map((reply) => ({
     ...reply,
-    author: profileMap.get(reply.user_id) ?? { display_name: 'Unknown', avatar_url: null },
+    author: profileMap.get(reply.user_id) ?? { display_name: DELETED_MEMBER_NAME, avatar_url: null },
   })) as ReplyWithAuthor[]
 }
 
