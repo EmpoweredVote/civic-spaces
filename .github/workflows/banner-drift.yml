@@ -61,14 +61,17 @@ name: Banner drift
 #   The UNUSED baseline is not all one thing. An asset still unused AFTER
 #     regenerating is usually an upstream ask — coverage.json publishes no geoid
 #     for it, a geoid is the only key we are allowed to use, and a member there is
-#     seeing the generic fallback right now. 🔴 Usually, not always, and the green
-#     summary's "recorded as blocked upstream" is wrong about one of them:
-#     `counties/marion-county-in.jpg` is SETTLED and will never leave that list.
-#     Indianapolis and Marion County are one consolidated government on one geoid,
-#     18097, and that geoid is Indianapolis's skyline. Do not report it upstream
-#     and do not "fix" it — a Marion coverage row would move 18097 to the
-#     courthouse and take Indianapolis's banner away. Shrink the other two; never
-#     grow the list to make the check pass.
+#     seeing the generic fallback right now. Shrink those; never grow the list to
+#     make the check pass.
+#
+#     🔴 Usually, not always. An asset whose geoid ANOTHER banner already holds is
+#     settled and never leaves the list, and "fixing" it is a downgrade:
+#     `counties/marion-county-in.jpg` is the one we have, because Indianapolis and
+#     Marion County are one consolidated government on one geoid, 18097, and that
+#     geoid is Indianapolis's skyline. A Marion coverage row would move it to the
+#     courthouse, so do not report it upstream. Those entries are listed in
+#     `SETTLED_UNUSED` in the script, which splits them out of the green summary's
+#     count and warns if one ever comes into use — the shape that regression takes.
 
 on:
   schedule:
