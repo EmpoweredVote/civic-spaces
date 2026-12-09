@@ -40,11 +40,35 @@ name: Banner drift
 #     app's table; re-derive from `essentials/src/lib/buildingImages.js`.
 #
 #   RETIRED / UNUSED / UNCREDITED — catalog drift, and `--write` is NOT the fix.
-#     Our table is a cache of Essentials' catalog and has fallen behind it. Pull
-#     essentials, run `npm run gen:banners`, then `--rebuild` the manifest. Only an
-#     asset still unused AFTER regenerating is a real baseline entry — that means
-#     coverage.json publishes no geoid for it, which is an upstream ask, not
-#     something this repo can key on.
+#     Our table is a cache of Essentials' catalog and has fallen behind it. Bring
+#     the essentials checkout that `--registry` reads up to date, run
+#     `npm run gen:banners`, then `--rebuild` the manifest.
+#
+#     🔴 Pulling it is not the whole check: a registry can be CURRENT and still
+#     dirty. On 2026-12-09 that checkout was 0/0 against origin/main and also
+#     carried uncommitted changes to `buildingImages.js` itself — another session
+#     mid-task on two counties — and `gen:banners` read the modified file. So run
+#     `git status` in that checkout, not just a commit-distance check against
+#     origin/main. A dirty registry is someone else's work in progress: do not
+#     stash it and do not check out over it, ask. Generating from a clean copy of
+#     the file (`git show origin/main:src/lib/buildingImages.js > …`, passed as
+#     `--registry`) sidesteps both failures and touches nothing of theirs.
+#
+#     Then prove the output by NAME, not by count: "+55 looks right" says nothing
+#     about WHICH 55 you got. Name the geoids that must appear and the ones that
+#     must not, and read the diff for deletions.
+#
+#   The UNUSED baseline is not all one thing. An asset still unused AFTER
+#     regenerating is usually an upstream ask — coverage.json publishes no geoid
+#     for it, a geoid is the only key we are allowed to use, and a member there is
+#     seeing the generic fallback right now. 🔴 Usually, not always, and the green
+#     summary's "recorded as blocked upstream" is wrong about one of them:
+#     `counties/marion-county-in.jpg` is SETTLED and will never leave that list.
+#     Indianapolis and Marion County are one consolidated government on one geoid,
+#     18097, and that geoid is Indianapolis's skyline. Do not report it upstream
+#     and do not "fix" it — a Marion coverage row would move 18097 to the
+#     courthouse and take Indianapolis's banner away. Shrink the other two; never
+#     grow the list to make the check pass.
 
 on:
   schedule:
