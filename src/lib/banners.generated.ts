@@ -3,7 +3,7 @@
  *   npm run gen:banners
  *
  * Every shared-library banner Civic Spaces displays, with its attribution, generated
- * 2026-12-08 from Essentials' /banners.json (credits, joined on
+ * 2026-12-09 from Essentials' /banners.json (credits, joined on
  * bucket PATH) and /coverage.json (geoids, joined on Essentials' own browse_label).
  *
  * 🔴 Attribution is a licence condition. Assets Essentials publishes with no author are
@@ -64,7 +64,7 @@ export const STATE_BANNERS: Record<string, Banner> = {
   VA: { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/states/VA.jpg", credit: "Don.s.okeefe, CC BY-SA 3.0, via Wikimedia Commons" },
   VT: { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/states/VT.jpg", credit: "chensiyuan, CC BY-SA 4.0, via Wikimedia Commons" },
   WA: { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/states/WA.jpg", credit: "Iamsridhar, CC BY-SA 3.0, via Wikimedia Commons" },
-  WI: { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/states/WI.jpg", credit: "Dori, CC BY-SA 3.0, via Wikimedia Commons" },
+  WI: { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/states/WI.jpg", credit: "Dori, CC BY-SA 3.0 US, via Wikimedia Commons" },
   WV: { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/states/WV.jpg", credit: "Gabor Eszes (UED77), CC BY-SA 3.0, via Wikimedia Commons" },
   WY: { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/states/WY.jpg", credit: "GrandTetonNPS, Public Domain, via Wikimedia Commons" },
 }

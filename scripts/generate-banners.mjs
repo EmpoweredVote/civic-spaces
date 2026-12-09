@@ -11,10 +11,29 @@
  * publishes the same data as JSON, keyed by bucket path, CI-guarded against going stale
  * (docs/shared-banner-assets.md §5). Join on `path`. Never on a name.
  *
- * 🔴 `license_note` IS NOT PART OF THE CREDIT. Fields like "(anchor .85)" or
- * "[brightened]" describe Essentials' crop, not the licensor's terms, and are split out
- * deliberately. Display `author` and `license` verbatim and nothing else. (Our first
- * hand-built table appended "brightened" to four state credits. That was ours to stop.)
+ * 🔴 `license_note` IS OVERLOADED, and exactly one of its shapes belongs in the credit.
+ * This used to read "license_note IS NOT PART OF THE CREDIT", and that blanket rule was
+ * wrong in one place. Measured across all 463 credited assets, 2026-12-08:
+ *
+ *     (…)              192   crop geometry or provenance — "(anchor 1.0)", "(own work, 2014)"
+ *     […]                6   a MODIFICATION we made — "[brightened]"
+ *     bare code          1   part of the LICENCE NAME — states/WI.jpg, "US"
+ *     prose fragment     4   artefacts of Essentials' own comment parser
+ *
+ * Only the third goes in. `CC BY-SA 3.0 US` is a distinct jurisdiction-ported licence,
+ * not a note about `CC BY-SA 3.0`, so dropping it states a licence the licensor never
+ * granted under. Verified at the source: File:Milwaukee pano west day.jpg is
+ * `cc-by-sa-3.0-us`, while other Dori panoramas of the same city are plain 3.0 — the
+ * port is per FILE, so it can never be inferred from the photographer.
+ *
+ * Stripping the other shapes out of the credit STRING remains right, and is why this
+ * split exists: our first hand-built table appended "brightened" to four state credits,
+ * where it reads as part of the licensor's terms. That was ours to stop.
+ *
+ * 🔴 AN UNRECOGNISED SHAPE THROWS rather than being dropped. Dropping by default is what
+ * put a wrong licence in front of members for however long WI has been live: a silent
+ * default cannot tell "not licence text" from "licence text I don't recognise". A new
+ * shape must fail this run and be classified on purpose.
  *
  * The geoid join still needs the registry, but only its STRUCTURED parts — the
  * CURATED_LOCAL / CURATED_COUNTY object literals, which are code, not prose. Essentials'
@@ -65,7 +84,62 @@ const BASE = (banners.bucket_base || '').replace(/\/$/, '')
 const byPath = new Map(banners.assets.map((a) => [a.path, a]))
 const uncredited = new Set((banners.uncredited || []).map((u) => u.path))
 
-const creditOf = (a) => `${a.author}, ${a.license}, via Wikimedia Commons`
+// Order matters: MODIFICATION must be tested before BRACKETED, which also matches '['.
+const LICENCE_PORT = /^[A-Z]{2,3}$/ // 'US' — a jurisdiction port, part of the licence NAME
+const MODIFICATION = /^\[.*\]$/ //     '[brightened]' — an edit WE made
+const BRACKETED = /^[([]/ //           '(anchor 1.0)', and '(own work,' truncated upstream
+const WINDOW_PROSE = /^Full-width\b/ // 'Full-width window of the 2408x932 original…'
+
+/**
+ * The licence we publish, which is `license` plus a jurisdiction port when there is one.
+ * See the `license_note` block in this file's header for the four shapes and the counts.
+ */
+function licenseOf(a) {
+  const note = (a.license_note || '').trim()
+  if (!note) return a.license
+
+  // Part of the licence name. This is the only shape that belongs in the credit.
+  if (LICENCE_PORT.test(note)) return `${a.license} ${note}`
+
+  // A modification we made. Dropped — but kept in its OWN branch rather than folded in
+  // with crop geometry, because it is an open question and not a settled one: CC BY and
+  // CC BY-SA ask that modifications be indicated, and today we indicate nothing. Six
+  // assets are affected. Whoever decides that should change this line, not discover it.
+  if (MODIFICATION.test(note)) return a.license
+
+  // Essentials' crop geometry or provenance, whole or truncated by their comment parser.
+  if (BRACKETED.test(note) || WINDOW_PROSE.test(note)) return a.license
+
+  throw new Error(
+    `license_note shape not recognised for ${a.path}: ${JSON.stringify(note)}\n` +
+      '  Classify it deliberately instead of letting it be dropped. A bare jurisdiction\n' +
+      '  code ("US") is part of the licence NAME and must be appended; crop geometry and\n' +
+      '  provenance must not be. See the license_note block at the top of this script.'
+  )
+}
+
+const creditOf = (a) => `${a.author}, ${licenseOf(a)}, via Wikimedia Commons`
+
+// `licenseOf` only ever runs for assets we actually emit, so a new shape on a published
+// asset we do not yet reference would wait, unseen, until someone wired that place up and
+// got an unexplained throw. Sweep the whole catalog here and say so now. Non-fatal on
+// purpose: an asset we do not display is not a reason to block a regeneration.
+{
+  const unknown = []
+  for (const a of banners.assets) {
+    if (!a.license_note) continue
+    try {
+      licenseOf(a)
+    } catch {
+      unknown.push(`${a.path} -> ${JSON.stringify(a.license_note)}`)
+    }
+  }
+  if (unknown.length) {
+    console.warn(`⚠ ${unknown.length} published asset(s) carry an unclassified license_note:`)
+    for (const u of unknown) console.warn(`    ${u}`)
+    console.warn('  Harmless until one is displayed, then it throws. Classify them in licenseOf().')
+  }
+}
 const urlOf = (p) => `${BASE}/${p}`
 
 /* ---- place -> asset path, from the registry's structured tables ---- */
