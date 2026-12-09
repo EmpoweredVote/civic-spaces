@@ -86,8 +86,18 @@ function licenseDeedUrl(license: string): string | null {
   // "CC0" and "CC0 / Public Domain" both name the CC0 dedication.
   if (/^CC0\b/.test(license)) return 'https://creativecommons.org/publicdomain/zero/1.0/'
   // "CC BY-SA 3.0/GFDL" is dual-licensed; the CC half has a deed.
-  const cc = license.match(/^CC (BY(?:-SA|-ND|-NC|-NC-SA|-NC-ND)?) (\d\.\d)\b/)
-  if (cc) return `https://creativecommons.org/licenses/${cc[1]!.toLowerCase()}/${cc[2]}/`
+  //
+  // 🔴 The trailing jurisdiction code is part of the licence and part of its deed URL.
+  // "CC BY-SA 3.0 US" is a ported licence whose deed is .../by-sa/3.0/us/, NOT
+  // .../by-sa/3.0/. Without the optional group below this matched the unported prefix
+  // and linked the wrong deed while the text beside it read "US" — the displayed licence
+  // and the licence we linked would disagree, which is the same defect as dropping the
+  // port, just moved. Ports exist for 2.0/2.5/3.0 only; 4.0 is international and has none.
+  const cc = license.match(/^CC (BY(?:-SA|-ND|-NC|-NC-SA|-NC-ND)?) (\d\.\d)(?: ([A-Z]{2,3})\b)?/)
+  if (cc) {
+    const port = cc[3] ? `${cc[3].toLowerCase()}/` : ''
+    return `https://creativecommons.org/licenses/${cc[1]!.toLowerCase()}/${cc[2]}/${port}`
+  }
   return null
 }
 
