@@ -358,11 +358,83 @@
       "bytes": 278380,
       "credit": "Michael Barera, CC BY-SA 4.0, via Wikimedia Commons"
     },
+    "place:06001": {
+      "path": "counties/alameda-county-ca.jpg",
+      "sha256": "e188e0056959829ae65adca32f5fc6db664686f106e844a74dbfe534c5e78102",
+      "bytes": 244249,
+      "credit": "Jeffrey Kam, CC0, via Wikimedia Commons"
+    },
+    "place:06003": {
+      "path": "counties/alpine-county-ca.jpg",
+      "sha256": "6ab47ed15d8b04f4e48f85231e3ce91f0383a1b4325200c2067bfbda09c60138",
+      "bytes": 299656,
+      "credit": "Jonathan Fox, CC BY-SA 2.0, via Wikimedia Commons"
+    },
+    "place:06005": {
+      "path": "counties/amador-county-ca.jpg",
+      "sha256": "2a32e106115b98c8c0f1f5250db832c9c98f80eaf9f0e12aef62c3dc2d3a14c8",
+      "bytes": 224291,
+      "credit": "Spencerdrennan, CC BY-SA 4.0, via Wikimedia Commons"
+    },
+    "place:06007": {
+      "path": "counties/butte-county-ca.jpg",
+      "sha256": "76f09f682d98442a5129c83e279e6677f6aa27936586e0c022507b2a509db64c",
+      "bytes": 318209,
+      "credit": "Ray Bouknight from Sacramento, CA, USA, CC BY 2.0, via Wikimedia Commons"
+    },
     "place:0600884": {
       "path": "cities/alhambra.jpg",
       "sha256": "de747f987a71efcb06de3e04eb9df45d3583f51f9e800d5ba0e8a9b6a205e7e3",
       "bytes": 198017,
       "credit": "Sony 1992, CC0 / Public Domain, via Wikimedia Commons"
+    },
+    "place:06009": {
+      "path": "counties/calaveras-county-ca.jpg",
+      "sha256": "2b940422cbd9f00d920db3082fa1c17ace8e486289b01c026676e175b97b2d91",
+      "bytes": 235898,
+      "credit": "Jeffrey Beall, CC BY 3.0, via Wikimedia Commons"
+    },
+    "place:06011": {
+      "path": "counties/colusa-county-ca.jpg",
+      "sha256": "cf1e74fc65ac99cc254ee37e4ff70bfb099783f0d2cec08782c402aad4522bf8",
+      "bytes": 280854,
+      "credit": "Frank Schulenburg, CC BY-SA 4.0, via Wikimedia Commons"
+    },
+    "place:06013": {
+      "path": "counties/contra-costa-county-ca.jpg",
+      "sha256": "a1ba9b8067913a4bae86917ec27ef80aa49d47ba55e62c7c2aec0262ba3b2f4e",
+      "bytes": 190818,
+      "credit": "Alexander Gude, CC BY-SA 3.0, via Wikimedia Commons"
+    },
+    "place:06015": {
+      "path": "counties/del-norte-county-ca.jpg",
+      "sha256": "219415a08a5460cde84d3f3092af470c694a797a26d80ce19c54d3c957f86c2e",
+      "bytes": 267141,
+      "credit": "Ckoerner, CC BY-SA 4.0, via Wikimedia Commons"
+    },
+    "place:06017": {
+      "path": "counties/el-dorado-county-ca.jpg",
+      "sha256": "8a91526bf347fd48e3519ba652ab9de18e741c2091a02a1ef024228ec2b338d3",
+      "bytes": 336561,
+      "credit": "Frank Schulenburg, CC BY-SA 3.0, via Wikimedia Commons"
+    },
+    "place:06019": {
+      "path": "counties/fresno-county-ca.jpg",
+      "sha256": "523b1c4098fb005cb8b2ed83779b256c49560b7bc51c569176eba16f40dae830",
+      "bytes": 313818,
+      "credit": "Jesse Wagstaff, CC BY 2.0, via Wikimedia Commons"
+    },
+    "place:06021": {
+      "path": "counties/glenn-county-ca.jpg",
+      "sha256": "f921374d204cb6d68f124bb982c8a318cf83bb777c7fc64597e0a0ba16e72db4",
+      "bytes": 266652,
+      "credit": "Frank Schulenburg, CC BY-SA 4.0, via Wikimedia Commons"
+    },
+    "place:06023": {
+      "path": "counties/humboldt-county-ca.jpg",
+      "sha256": "b76fecf15eea5182fa26bf6b1cea415cb696b589cf12457974108ead5bbf561e",
+      "bytes": 227118,
+      "credit": "blmcalifornia, Public Domain, via Wikimedia Commons"
     },
     "place:0602462": {
       "path": "cities/arcadia.jpg",
@@ -370,11 +442,47 @@
       "bytes": 321545,
       "credit": "Rporch, CC BY-SA 3.0, via Wikimedia Commons"
     },
+    "place:06025": {
+      "path": "counties/imperial-county-ca.jpg",
+      "sha256": "37f4c2008ce06f0d8b9c787067981444b180b2e7e2e31d188822de446f28c099",
+      "bytes": 242996,
+      "credit": "Scott Thompson, CC BY 3.0, via Wikimedia Commons"
+    },
+    "place:06027": {
+      "path": "counties/inyo-county-ca.jpg",
+      "sha256": "ee4948b50f9f73f58cd58570f67f1636208a34059795022cff5cc0c45defe9ae",
+      "bytes": 234845,
+      "credit": "mjhbower, CC BY-SA 2.0, via Wikimedia Commons"
+    },
+    "place:06029": {
+      "path": "counties/kern-county-ca.jpg",
+      "sha256": "bc4b1d416d492949286b0fe67f247b0e5bef69962ceaf4608a2e1c399b510f34",
+      "bytes": 248866,
+      "credit": "blmcalifornia, Public Domain, via Wikimedia Commons"
+    },
+    "place:06033": {
+      "path": "counties/lake-county-ca.jpg",
+      "sha256": "2145aac82836aa70804c1cf5b0dfeedf5cb03ad1eb2c01206cf61dbc857ece4f",
+      "bytes": 176908,
+      "credit": "blmcalifornia, Public Domain, via Wikimedia Commons"
+    },
+    "place:06035": {
+      "path": "counties/lassen-county-ca.jpg",
+      "sha256": "a3d469be884fb340440af28c68d294abd305157058e2ea1d40797f0b42d4e60e",
+      "bytes": 230910,
+      "credit": "Annette Teng, CC BY 3.0, via Wikimedia Commons"
+    },
     "place:06037": {
       "path": "cities/los-angeles-county.jpg",
       "sha256": "9f762abd3fe84051abf0f825530133ab0b9312c4d505dc61a373ce9247993c46",
       "bytes": 276157,
       "credit": "Jeff Turner, CC BY 2.0, via Wikimedia Commons"
+    },
+    "place:06039": {
+      "path": "counties/madera-county-ca.jpg",
+      "sha256": "b93a60d5ed63d366882ab3db6ec6bdc73b8e4635d1460677308d9e86819b6dd9",
+      "bytes": 252539,
+      "credit": "DavetheMage, CC BY-SA 3.0, via Wikimedia Commons"
     },
     "place:06041": {
       "path": "cities/marin-county.jpg",
@@ -382,17 +490,83 @@
       "bytes": 118630,
       "credit": "Kiddo27, CC BY-SA 4.0, via Wikimedia Commons"
     },
+    "place:06043": {
+      "path": "counties/mariposa-county-ca.jpg",
+      "sha256": "974bee6ae54ec53ce0c6b0de46289517e8dc435f7b3a9efc96a7d266ba4b92c3",
+      "bytes": 410145,
+      "credit": "Don Graham from Redlands, CA, USA - God bless it!, CC BY-SA 2.0, via Wikimedia Commons"
+    },
+    "place:06045": {
+      "path": "counties/mendocino-county-ca.jpg",
+      "sha256": "9f62f4f1775276980628fee40ed7ca2524884c1c73e54fd40918f6a55d88a16d",
+      "bytes": 294542,
+      "credit": "tbo47, CC BY-SA 4.0, via Wikimedia Commons"
+    },
+    "place:06047": {
+      "path": "counties/merced-county-ca.jpg",
+      "sha256": "9ddf0e11db98bfdf2be48e17aea70f64c766e7ec5cdb39b49f525b2990c652c2",
+      "bytes": 273242,
+      "credit": "Qymekkam, CC BY-SA 3.0, via Wikimedia Commons"
+    },
+    "place:06049": {
+      "path": "counties/modoc-county-ca.jpg",
+      "sha256": "7e51228a34335654c7e73fdef09476958c61780418bcbc2b4546a3e96811ab89",
+      "bytes": 129556,
+      "credit": "Miguel Vieira from Redwood City, CA, USA, CC BY 2.0, via Wikimedia Commons"
+    },
     "place:0604982": {
       "path": "cities/bellflower.jpg",
       "sha256": "30d469c95f491af5ff032adb51395ede2d4912cf287fa2b49ea3bcd3c15d9bad",
       "bytes": 339737,
       "credit": "YonderStone, CC BY-SA 4.0, via Wikimedia Commons"
     },
+    "place:06051": {
+      "path": "counties/mono-county-ca.jpg",
+      "sha256": "91f376c29992c6aa1174b958990ed38fef186767f53dcb00ad8bb3935130d9e8",
+      "bytes": 271044,
+      "credit": "mjhbower, CC BY-SA 2.0, via Wikimedia Commons"
+    },
+    "place:06053": {
+      "path": "counties/monterey-county-ca.jpg",
+      "sha256": "c31eb78f338607c5d18145ea8127ea46c159f88a59a2f191c7fcd162fca18c8f",
+      "bytes": 248390,
+      "credit": "Todd Dwyer, CC BY-SA 3.0, via Wikimedia Commons"
+    },
+    "place:06055": {
+      "path": "counties/napa-county-ca.jpg",
+      "sha256": "8863ea9668eda0c0225b435595dcbd74f7e4c5640f6f62fb961adc44aa56073d",
+      "bytes": 201610,
+      "credit": "U.S. Army Corps of Engineers Sacramento District, Public Domain, via Wikimedia Commons"
+    },
+    "place:06057": {
+      "path": "counties/nevada-county-ca.jpg",
+      "sha256": "8f9a4f79ff1b320165490a2e15e4010adfa9ed75532f57eae1ac29534b1fc7ff",
+      "bytes": 324913,
+      "credit": "Dicklyon, CC BY-SA 4.0, via Wikimedia Commons"
+    },
+    "place:06059": {
+      "path": "counties/orange-county-ca.jpg",
+      "sha256": "77433cd2b430c81725aa24370ce60205970e9a6b65e528f7183088e0a80f686e",
+      "bytes": 194793,
+      "credit": "Sergei Gussev, CC BY 2.0, via Wikimedia Commons"
+    },
     "place:0606000": {
       "path": "cities/berkeley.jpg",
       "sha256": "48339770113feac9b832ac88a981d7a672f856bb463fdd450085d51966d91101",
       "bytes": 320797,
       "credit": "4300streetcar, CC BY 4.0, via Wikimedia Commons"
+    },
+    "place:06061": {
+      "path": "counties/placer-county-ca.jpg",
+      "sha256": "b30702401d1b11f5e79d505ae098344b9f2013c1de6a2b68fa4590b1bb418b2e",
+      "bytes": 366550,
+      "credit": "Michael Gordon, CC BY 3.0, via Wikimedia Commons"
+    },
+    "place:06063": {
+      "path": "counties/plumas-county-ca.jpg",
+      "sha256": "71dc74e61e8e6111d20598a8a66a02a009a20322be4939a049ce7877a16de866",
+      "bytes": 191185,
+      "credit": "blmcalifornia, Public Domain, via Wikimedia Commons"
     },
     "place:0606308": {
       "path": "cities/beverly-hills.jpg",
@@ -406,17 +580,155 @@
       "bytes": 369828,
       "credit": "Maliagould, CC BY-SA 4.0, via Wikimedia Commons"
     },
+    "place:06067": {
+      "path": "counties/sacramento-county-ca.jpg",
+      "sha256": "536f7cf14d23d36a3847fdfe88d03bf1106978a50e6c05199c88a2e2b58206a8",
+      "bytes": 340540,
+      "credit": "Gabe Guss, CC BY-SA 3.0, via Wikimedia Commons"
+    },
+    "place:06069": {
+      "path": "counties/san-benito-county-ca.jpg",
+      "sha256": "ed8f359f6565d973f23e5601b41652a3bd3105400a4ec89798115c9168e199ce",
+      "bytes": 225880,
+      "credit": "Brocken Inaglory, CC BY-SA 3.0, via Wikimedia Commons"
+    },
+    "place:06073": {
+      "path": "counties/san-diego-county-ca.jpg",
+      "sha256": "26230c926ef04befa0910123b9e316337401451abaf967ca12866621a0e06b67",
+      "bytes": 202389,
+      "credit": "Sergei Gussev, CC BY 2.0, via Wikimedia Commons"
+    },
+    "place:06075": {
+      "path": "counties/san-francisco-county-ca.jpg",
+      "sha256": "cc3ebb13ae42bebf28cd3f3c18f1e55f4c7e08fb954e385747be5fd8e6a55a1f",
+      "bytes": 469543,
+      "credit": "Rhododendrites, CC BY-SA 4.0, via Wikimedia Commons"
+    },
+    "place:06077": {
+      "path": "counties/san-joaquin-county-ca.jpg",
+      "sha256": "263f212484a1a59c17be191fb086b465f51e07774a3a1896087db5193c4276f0",
+      "bytes": 299074,
+      "credit": "Michael Aivaliotis, CC BY-SA 3.0, via Wikimedia Commons"
+    },
+    "place:06079": {
+      "path": "counties/san-luis-obispo-county-ca.jpg",
+      "sha256": "4e336a33b746ef2c674f05ab3fa1d79224a1007355e6538b2b9c7beec805d9ae",
+      "bytes": 181675,
+      "credit": "Sergei Gussev, CC BY 3.0, via Wikimedia Commons"
+    },
+    "place:06081": {
+      "path": "counties/san-mateo-county-ca.jpg",
+      "sha256": "5efb3e991319f358459b2fbb026784635d1103937260da11c745931488583a2c",
+      "bytes": 191300,
+      "credit": "MARELBU, CC BY 3.0, via Wikimedia Commons"
+    },
+    "place:06083": {
+      "path": "counties/santa-barbara-county-ca.jpg",
+      "sha256": "b3a7850af0863a83fce78ca1929418deb0ef3cee228c172f4f92be428906ed33",
+      "bytes": 267114,
+      "credit": "Glenn Beltz from Goleta, CA, USA, CC BY 2.0, via Wikimedia Commons"
+    },
+    "place:06085": {
+      "path": "counties/santa-clara-county-ca.jpg",
+      "sha256": "0b242628108a902ccdbf360f448aa6c14738a6d1a87efd3ba758ac70614de42b",
+      "bytes": 201141,
+      "credit": "Leijurv, CC BY-SA 4.0, via Wikimedia Commons"
+    },
     "place:06087": {
       "path": "cities/santa-cruz-county.jpg",
       "sha256": "23c5b58c0424b358efbdb484ed2f3166ed681d08ea9d464abd96365d32b14dfa",
       "bytes": 372341,
       "credit": "the_tahoe_guy, CC BY 2.0, via Wikimedia Commons"
     },
+    "place:06089": {
+      "path": "counties/shasta-county-ca.jpg",
+      "sha256": "cb8467ae339703009b5bbba3f5e28ea6baec162affb86a9e19ef0ec902538f3a",
+      "bytes": 332232,
+      "credit": "Stch2022, CC BY-SA 4.0, via Wikimedia Commons"
+    },
     "place:0608954": {
       "path": "cities/burbank.jpg",
       "sha256": "e2a3d21db5230844e9be10e4b00d9e9f363373ef5f66410ac955f0d6d59d8b48",
       "bytes": 153870,
       "credit": "Natecation, CC BY-SA 4.0, via Wikimedia Commons"
+    },
+    "place:06091": {
+      "path": "counties/sierra-county-ca.jpg",
+      "sha256": "ac83cd21ab6b44afc16afb441cb123608c36112132f6ac9cdad9de8dfbc3b19b",
+      "bytes": 230276,
+      "credit": "Dziban303, CC BY-SA 3.0, via Wikimedia Commons"
+    },
+    "place:06093": {
+      "path": "counties/siskiyou-county-ca.jpg",
+      "sha256": "fbab8f32dbf42147be09bdfa9aee410d4dc8b95bebfe501b23378528a4d5dc3c",
+      "bytes": 223876,
+      "credit": "On^ste82, CC BY 3.0, via Wikimedia Commons"
+    },
+    "place:06095": {
+      "path": "counties/solano-county-ca.jpg",
+      "sha256": "e5895d4bf0cd05d889fe634930616cf28359b5ee45725d902749612fbf17faf6",
+      "bytes": 232388,
+      "credit": "MARELBU, CC BY 3.0, via Wikimedia Commons"
+    },
+    "place:06097": {
+      "path": "counties/sonoma-county-ca.jpg",
+      "sha256": "6dd7d69a371e7df68d359108d5ed17347178b3969dbc4b4950dba360de156b36",
+      "bytes": 292560,
+      "credit": "Grandmaster Huon, CC0, via Wikimedia Commons"
+    },
+    "place:06099": {
+      "path": "counties/stanislaus-county-ca.jpg",
+      "sha256": "a3f8a78cfa8efa464b0f5481957291b673bb13f453216fdd080836490f5c4dc9",
+      "bytes": 311535,
+      "credit": "NewmanHouse2004, CC BY-SA 3.0, via Wikimedia Commons"
+    },
+    "place:06101": {
+      "path": "counties/sutter-county-ca.jpg",
+      "sha256": "1ca67fc66605b828b63e2fda2a69415a2f678f3d9be130029bcc4bff9152ae8d",
+      "bytes": 383219,
+      "credit": "Jjgross, CC BY-SA 3.0, via Wikimedia Commons"
+    },
+    "place:06103": {
+      "path": "counties/tehama-county-ca.jpg",
+      "sha256": "cf8e46932930963ac60b43bd8b0f71261ba3af26d12b24062278715c62a71644",
+      "bytes": 306325,
+      "credit": "SlapTheWorld, CC0, via Wikimedia Commons"
+    },
+    "place:06105": {
+      "path": "counties/trinity-county-ca.jpg",
+      "sha256": "5e3772c42d4bd96273ffb09d434d43612650af56ce6a341a040c7d0e90e6d8d9",
+      "bytes": 381131,
+      "credit": "Frank Schulenburg, CC BY-SA 4.0, via Wikimedia Commons"
+    },
+    "place:06107": {
+      "path": "counties/tulare-county-ca.jpg",
+      "sha256": "c1782db1102be84feb2a218359b0eed0415725cc877b8bd4c1d663b539ea08ce",
+      "bytes": 292603,
+      "credit": "Famartin, CC BY-SA 3.0, via Wikimedia Commons"
+    },
+    "place:06109": {
+      "path": "counties/tuolumne-county-ca.jpg",
+      "sha256": "2630ffddc0409a27a9141aa4024374fd83755b01c598439b108e50a3cef86388",
+      "bytes": 202895,
+      "credit": "au_ears, CC BY-SA 2.0, via Wikimedia Commons"
+    },
+    "place:06111": {
+      "path": "counties/ventura-county-ca.jpg",
+      "sha256": "c875ee2ea7829b5eeaa6f61353e19cb617601a7521a8b75d65e75728390ccf09",
+      "bytes": 155864,
+      "credit": "Sergei Gussev, CC BY 2.0, via Wikimedia Commons"
+    },
+    "place:06113": {
+      "path": "counties/yolo-county-ca.jpg",
+      "sha256": "5e2f48b7f2d051df2a3b73f0640855b2f1b12dd073427ab23bc3b39fc07d4d01",
+      "bytes": 184614,
+      "credit": "Ken Lund from Reno, Nevada, USA, CC BY-SA 2.0, via Wikimedia Commons"
+    },
+    "place:06115": {
+      "path": "counties/yuba-county-ca.jpg",
+      "sha256": "22c2904d7a14f0f0d5a9193e892d898e6bb06226205d59fc00a658f11051a344",
+      "bytes": 358720,
+      "credit": "CommanderCold, CC BY-SA 4.0, via Wikimedia Commons"
     },
     "place:0611530": {
       "path": "la_county/building_photos/0611530.jpg",
@@ -735,6 +1047,24 @@
       "sha256": "014fed61fa153a008617afe42e075946cf6c62d6dbb8e08655a4804a3044c858",
       "bytes": 306886,
       "credit": "WolfmanSF, CC BY-SA 4.0, via Wikimedia Commons"
+    },
+    "place:10001": {
+      "path": "counties/kent-county-de.jpg",
+      "sha256": "fb180a3deba7fdda16b3e15a340fae182f103d7007515d3fd556453a9513f766",
+      "bytes": 514129,
+      "credit": "Charles Skip Martin, CC BY 3.0, via Wikimedia Commons"
+    },
+    "place:10003": {
+      "path": "counties/new-castle-county-de.jpg",
+      "sha256": "f59dd48a910a10e310582d37d74a2db8b548976157b520d9c7c226be191c64cf",
+      "bytes": 203610,
+      "credit": "Bjoertvedt, CC BY-SA 4.0, via Wikimedia Commons"
+    },
+    "place:10005": {
+      "path": "counties/sussex-county-de.jpg",
+      "sha256": "3c44f98fe1954f0f7fa68f1466e6d5c534dad9e8513596fb472e0ea5e935faec",
+      "bytes": 329257,
+      "credit": "Rhododendrites, CC BY-SA 4.0, via Wikimedia Commons"
     },
     "place:12011": {
       "path": "cities/broward-county.jpg",
