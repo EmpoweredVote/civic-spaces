@@ -408,8 +408,11 @@ drift means verify the author on Commons, then `--write`. Catalog drift means th
 has fallen behind: pull essentials, `npm run gen:banners`, then `--rebuild`. Using
 `--write` on a catalog finding just records that we have given up on an asset. The
 manifest's `unusedAssets.paths` is an acknowledged baseline of **3** credited banners, and
-they are **two different things** — the guard's own summary calls all of them "blocked
-upstream", which is true of only two:
+they are **two different things**. The guard used to call all of them "blocked upstream",
+which was true of only two; since 2026-12-09 the settled ones are listed in
+`SETTLED_UNUSED` in `check-banner-drift.mjs`, the green summary splits the count (2 blocked
+upstream, 1 settled), and a settled path coming *into* use prints `REGRESSED` rather than
+congratulating you — though that line does not fail the run on its own:
 
 - `cities/riverside.jpg` and `cities/temecula.jpg` are the upstream ask. `coverage.json`
   publishes **no geoid** for them, a geoid is the only key we are allowed to use, and a
