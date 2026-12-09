@@ -120,8 +120,15 @@ To work against the real backend instead, copy `.env.example` to `.env.local` an
 fails silently and you see the "no jurisdiction" state. `VITE_PLACE_RESOLVE_URL` is optional
 too and is **not the same switch** — it turns on the signed-out *address* path, and the
 endpoint it needs does not exist yet. Leave it unset. See "Talking to the rest of the
-platform" below. ⚠️ It is missing from `.env.example`, which could not be edited from the
-agent session that added it; add it there when you are next in that file.
+platform" below. It is in `.env.example`, commented out.
+
+⚠️ **An agent session cannot edit `.env.example`.** Chris's user settings deny
+`Read(.env.*)`, which matches the committed template as well as a real `.env`, and the
+rule blocks `git` on that path too — so a session can see *that* the file changed and
+never what it says. The line above took two round-trips of pasting shell commands that
+the terminal line-wrapped, once leaving an uncommented fragment in a config file. If you
+need to change it, hand the exact text to Chris for his editor rather than a long
+one-liner, or ask him to add `Read(.env.example)` to the `allow` list.
 
 The `?dev=1` token is unsigned and local-only. It is behind `import.meta.env.DEV` and is checked
 last, after the `#access_token=` hand-off and the cookie session check, so a real session always
