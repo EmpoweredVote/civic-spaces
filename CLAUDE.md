@@ -434,7 +434,23 @@ by filename) and `/coverage.json` (geoids). ⚠️ The place→path half comes f
 essentials checkout on disk** (`--registry`, default
 `C:/Transparent Motivations/essentials/src/lib/buildingImages.js`), not from the network
 like the other two — so `git pull` it first or you generate against a stale registry while
-the live catalogs are current. Never hand-edit it, never transcribe credits
+the live catalogs are current.
+
+🔴 **`git pull` is not the whole check: a registry can be CURRENT and still dirty.** On
+2026-12-09 that checkout was `0/0` against `origin/main` and *also* carried two uncommitted
+files, one of them `buildingImages.js` itself — another session was mid-task resolving the
+two counties essentials#304 held back (`06031` Kings, `06071` San Bernardino). The generator
+read the modified file. Nothing wrong reached `banners.generated.ts`, and the reason is worth
+knowing because it is **not** the procedure: the generator joins the registry against the
+**live published** `/banners.json`, and those two assets were not published yet, so the join
+dropped them. Had the uploads landed while the registry commit was still local, both would
+have shipped here from work that does not exist upstream. So run **`git status` in the
+registry checkout, not just `git rev-list` against `origin/main`** — and if it is dirty, it
+is someone else's work in progress: do not stash it, do not check it out, ask. Then prove the
+output by name (`06031` absent, not "+55 looks right"): a count that matches is not evidence
+about *which* entries you got.
+
+Never hand-edit it, never transcribe credits
 from Essentials' comment block, and never copy another app's table: TT published a wrong
 photographer for three weeks that way, and our own parser did it once too. Re-derive credits from `essentials/src/lib/buildingImages.js`
 and verify each author on its Commons File: page — **never copy another app's table.**
