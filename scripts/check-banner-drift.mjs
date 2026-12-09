@@ -213,11 +213,14 @@ const unusedBaseline = new Set(manifest.unusedAssets?.paths ?? [])
  * them to undo that. Any future consolidated city-county keyed on its county geoid
  * belongs in here too.
  *
- * It is wording only — nothing here changes what the check counts or exits.
+ * 🔴 A settled path coming INTO use is a finding, and it FAILS the run. It is the
+ * only catalog finding where regenerating is the wrong move — see the REGRESSED
+ * paragraph at the bottom.
  */
 const SETTLED_UNUSED = new Set(['counties/marion-county-in.jpg'])
 const newlyUnused = catalog.unused.filter((p) => !unusedBaseline.has(p))
 const nowUsed = [...unusedBaseline].filter((p) => !catalog.unused.includes(p))
+const regressed = nowUsed.filter((p) => SETTLED_UNUSED.has(p))
 
 const drifted = []
 const inFlight = []
@@ -289,21 +292,17 @@ for (const p of newlyUnused) {
   console.error('              NOT report it, or the fix takes the other banner away. Add it')
   console.error('              to SETTLED_UNUSED above, then --write.')
 }
-for (const p of nowUsed) {
-  if (SETTLED_UNUSED.has(p)) {
-    // Not good news. This asset is unused because its geoid is spoken for, so it coming
-    // into use means something upstream took that geoid off the banner that held it.
-    console.error(`🔴 REGRESSED ${'catalog'.padEnd(10)} ${p} is now in use, and it should not be.`)
-    console.error('          It is a settled entry (see SETTLED_UNUSED): using it means its')
-    console.error('          geoid has been taken from the banner that held it — most likely a')
-    console.error('          coverage.json row Essentials had deliberately withheld. Check what')
-    console.error('          18097 resolves to before anything else, and do NOT --write.')
-    console.error('          🔴 This line does NOT fail the run on its own. Read it even on a')
-    console.error('          green exit: in the Marion case the displaced banner usually turns')
-    console.error('          up as its own UNUSED finding, but that is a side effect, not a')
-    console.error('          guarantee, and nothing here is counted.')
-    continue
-  }
+// Not good news. A settled asset is unused because its geoid is spoken for, so it coming
+// into use means something upstream took that geoid off the banner that held it.
+for (const p of regressed) {
+  console.error(`REGRESSED ${'catalog'.padEnd(14)} ${p} is now in use, and it should not be.`)
+  console.error('          It is a settled entry (see SETTLED_UNUSED): using it means its')
+  console.error('          geoid has been taken from the banner that held it — most likely a')
+  console.error('          coverage.json row Essentials had deliberately withheld. Find out')
+  console.error('          what took it, and what 18097 resolves to now, before anything else.')
+  console.error('          🔴 Do NOT clear this with gen:banners, --rebuild or --write.')
+}
+for (const p of nowUsed.filter((p) => !SETTLED_UNUSED.has(p))) {
   console.log(`resolved  ${'catalog'.padEnd(14)} ${p} is now in use — re-record with --write`)
 }
 for (const b of broken) {
@@ -323,7 +322,8 @@ for (const f of inFlight) {
 }
 
 const bytesBad = broken.length + drifted.length + inFlight.length
-const catalogBad = catalog.retired.length + catalog.uncredited.length + newlyUnused.length
+const catalogBad =
+  catalog.retired.length + catalog.uncredited.length + newlyUnused.length + regressed.length
 
 if (bytesBad === 0 && catalogBad === 0) {
   console.log(`All ${total} shared-library banners match their recorded bytes.`)
@@ -344,14 +344,29 @@ if (bytesBad) {
       'run with --write to re-record.'
   )
 }
-if (catalogBad) {
+const staleBad = catalogBad - regressed.length
+if (staleBad) {
   // Deliberately a separate paragraph: the fix is a different one. Byte drift is
   // re-verify-then---write. Catalog drift is regenerate, and --write there only records
   // that we have given up on an asset we cannot key.
   console.error(
-    `\n${catalogBad} catalog finding(s). These are NOT byte drift and --write is not the fix:\n` +
+    `\n${staleBad} catalog finding(s). These are NOT byte drift and --write is not the fix:\n` +
       'our generated table is a cache of Essentials\' catalog and has fallen behind it.\n' +
       'Run `npm run gen:banners`, then `node scripts/check-banner-drift.mjs --rebuild`.'
+  )
+}
+if (regressed.length) {
+  // 🔴 The one catalog finding where the standard catalog fix is the wrong move, which is
+  // why it gets its own paragraph rather than being folded into the count above. Our table
+  // has NOT fallen behind Essentials' catalog here — it is tracking it into a regression,
+  // and every instruction in that other paragraph records the regression as the new normal.
+  // --rebuild is the sharpest: it drops the path from the unused baseline, and the run is
+  // green from then on with the displaced banner still gone.
+  console.error(
+    `\n${regressed.length} REGRESSED finding(s), and these are the opposite case: do NOT run\n` +
+      'gen:banners, --rebuild or --write to clear them. The table has not fallen behind the\n' +
+      'catalog — it is following it somewhere it should not go, and every one of those\n' +
+      'commands records that as the new normal. Find out what took the geoid first.'
   )
 }
 process.exit(1)

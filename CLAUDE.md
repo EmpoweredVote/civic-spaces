@@ -411,8 +411,11 @@ manifest's `unusedAssets.paths` is an acknowledged baseline of **3** credited ba
 they are **two different things**. The guard used to call all of them "blocked upstream",
 which was true of only two; since 2026-12-09 the settled ones are listed in
 `SETTLED_UNUSED` in `check-banner-drift.mjs`, the green summary splits the count (2 blocked
-upstream, 1 settled), and a settled path coming *into* use prints `REGRESSED` rather than
-congratulating you — though that line does not fail the run on its own:
+upstream, 1 settled), and a settled path coming *into* use **fails the run** as `REGRESSED`
+rather than congratulating you. 🔴 It is the one catalog finding where `gen:banners`,
+`--rebuild` and `--write` are all wrong: each records the regression as the new normal, and
+`--rebuild` drops the path from the baseline so every later run is green with the displaced
+banner still gone:
 
 - `cities/riverside.jpg` and `cities/temecula.jpg` are the upstream ask. `coverage.json`
   publishes **no geoid** for them, a geoid is the only key we are allowed to use, and a

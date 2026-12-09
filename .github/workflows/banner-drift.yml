@@ -71,7 +71,15 @@ name: Banner drift
 #     geoid is Indianapolis's skyline. A Marion coverage row would move it to the
 #     courthouse, so do not report it upstream. Those entries are listed in
 #     `SETTLED_UNUSED` in the script, which splits them out of the green summary's
-#     count and warns if one ever comes into use — the shape that regression takes.
+#     count.
+#
+#   REGRESSED — a settled entry has come INTO use, which is the shape that
+#     regression takes: the banner holding that geoid has just lost it. It fails
+#     the run, and it is the one catalog finding where `gen:banners` / `--rebuild`
+#     / `--write` are all the WRONG move — each records the regression as the new
+#     normal, `--rebuild` most sharply, by dropping the path from the baseline so
+#     the run is green from then on with the displaced banner still gone. Find out
+#     what took the geoid first.
 
 on:
   schedule:
