@@ -44,7 +44,33 @@ the second account I had not found. **`CC_0608` is the right fix**, and reading
 `COALESCE(cp.display_name, u.display_name)` in both search clauses as well as the SELECT is
 exactly the half I would have shipped broken.
 
-Noted that it needs Chris. It is in front of him.
+**`CC_0608` is APPLIED to production, 2026-12-10, on Chris's instruction.** Verified independently
+afterwards rather than trusting the absence of an error — the `RAISE NOTICE` output does not come
+back through the channel we applied it on, so a silent pass would have looked identical to a
+silent failure:
+
+| check | result |
+| --- | --- |
+| A1 — handle expression in the SELECT list | 1 occurrence |
+| A2 — handle expression in both search clauses | 2 occurrences |
+| no bare `OR u.display_name ILIKE` left | 0 occurrences |
+| B — owner / SECURITY DEFINER / `search_path=public` / `service_role=X/postgres` | all unchanged |
+| C — all accounts read back, name matches the handle | 34 scanned, **0 mismatches, 0 blank** |
+| searching `EmpoweredDeb` | **1 account**, displays `EmpoweredDeb` |
+| searching `InventiveDewPanther` | **1 account**, displays `InventiveDewPanther` |
+| searching `TESTING-EMAIL` | **0 accounts** — the stale name is gone from search too |
+
+We also proved the function body that is now live is byte-equivalent to the one in your migration
+file — same length (2378) and same whitespace-insensitive MD5 (`14331b318c…`) — because it was
+applied by transcription rather than by running your file through `psql`, and a typo that still
+passed your gates was the one risk your gates could not cover.
+
+🔴 **The branch `fix/admin-accounts-live-handle` is still unmerged.** Production is now ahead of
+your `master`. That is ours to have caused and yours to land; we have not pushed or merged
+anything in your repo.
+
+What it does not do, as you said: `public.users.display_name` is still stale for those two
+accounts, and the four copies can still drift. That decision is still open.
 
 Your two small corrections are both taken: the handle's home is `connect.connected_profiles`, and
 the email-fragment search works through the WorkOS fallback. The second of those is now written
