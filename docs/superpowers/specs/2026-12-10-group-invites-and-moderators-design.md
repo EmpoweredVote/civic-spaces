@@ -4,11 +4,13 @@
 builder reviewed this cold on 2026-12-10; their findings are folded in, and the four they could
 not settle are §11, now answered.
 
-🔴 **Read §12 first.** The invite changed shape late on 2026-12-10, from a link that survives
-sign-up to an in-product invitation a moderator sends and the recipient accepts. §12 supersedes
-§5.3, §5.4, §5.4a and §5.5 wherever they disagree; those sections are kept as the record of the
-reasoning, not as the plan. §5.6–§5.10 are unaffected. The doc will be rewritten around §12 once
-§12.4a comes back from ev-accounts.
+🔴 **Read §12 and §13 first, in that order.** The invite changed shape late on 2026-12-10, from a
+link that survives sign-up to an in-product invitation a moderator sends and the recipient
+accepts. §12 supersedes §5.3, §5.4, §5.4a and §5.5 wherever they disagree; those sections are kept
+as the record of the reasoning, not as the plan. **§13 then supersedes §12.4 and the lookup half
+of §8**: the lookup is not blocked, the new ask is withdrawn, and Chris has ruled that searching
+stays open to every Connected account while the grant gates the invite and the removal.
+§5.6–§5.10 are unaffected throughout. The doc will be rewritten around §12 and §13 together.
 **Date:** 2026-12-10
 **Applies to:** `civic-spaces` (this repo) and `ev-accounts` (`backend/src/civic_spaces/`, the roles system)
 
@@ -818,3 +820,137 @@ that does the lookup.** Not on a local column that is a default.
 - The referral-code and account-creation work, as its own design (§12.1).
 - Everything in §5.6 through §5.10 — moderators, scoping, appointment, which slices — is
   **unaffected** by this change and still stands as written.
+
+---
+
+## 13. The lookup is unblocked — ev-accounts' reply 2, 2026-12-10
+
+🔴 **This section supersedes §12.4 and the lookup half of §8.** §12.4 recorded the lookup as
+blocked and called it "the one thing §12 adds to §8". It is not blocked, the new ask is withdrawn,
+and §12.4c's conclusion survives for a reason stronger than the one written there.
+
+Source: `docs/ACCOUNTS-REPLY-2-civic-spaces-directory-and-the-search-you-already-have-2026-12-10.md`
+(theirs) and `docs/ACCOUNTS-NOTE-3-the-rpc-shape-and-what-tier-turned-out-to-be-2026-12-10.md`
+(our answer, with the measurements behind this section).
+
+### 13.1 There is no new endpoint. The search already exists; it reads the wrong table.
+
+ev-accounts' substantive answer to §12.4 is that we asked them to build something we ship.
+`MemberDirectory.tsx:156` renders a cross-slice checkbox; `useMemberSearch` with `crossSlice: true`
+is already a platform-wide people-search by pseudonym, two-character minimum, capped at 50,
+returning `user_id, display_name, avatar_url, tier` — no email, no legal name. That is the field
+list §12 would have asked for.
+
+**So the lookup is not a new privacy surface.** The surface exists, it is ours, and its shape is
+right. The only thing wrong with it is its source — our 11-row cache, which finds 7 of the 14 real
+Connected accounts and 4 people who do not exist.
+
+**The agreed fix, theirs to write:**
+
+```sql
+connect.search_connected_members(p_term text, p_limit int DEFAULT 50)
+  RETURNS TABLE (user_id uuid, display_name text)
+  SECURITY DEFINER
+```
+
+reading `connect.connected_profiles`, filtering `account_standing = 'active'`, requiring
+`length(p_term) >= 2`, `EXECUTE` to `authenticated`. **No new grant to `civic_spaces_app`** — the
+wall stays exactly where it is.
+
+**Our half is one branch.** `useMemberSearch`'s `crossSlice` branch changes `.from(...)` to
+`.rpc(...)` and nothing else moves. The slice-scoped branch stays on our cache, because inside a
+slice the cache is correct by construction: the row is written by the same call that creates the
+membership.
+
+🔴 **Be clear what this changes: more people become visible, not fewer.** The search returns 7
+real accounts today and 14 afterwards. That is the feature working, and Chris has ruled on the
+audience (13.3).
+
+**Two conditions we put on that function (our note 3 §2), both measured:**
+
+- `anon` holds `USAGE` on `connect`, and `connect` is in `pgrst.db_schemas`. A `SECURITY DEFINER`
+  function there is **anon-callable the moment it is created** — the same landmine as our own
+  `CLAUDE.md` rule. The revoke belongs beside the `CREATE FUNCTION`. Two functions in `connect`
+  already sit anon-executable from that default, so it is live in that schema.
+- It would be the **first function in `connect` that `authenticated` can execute**. All 44 others
+  are shut to it. A new surface, not a widened one.
+
+**Why a function and not a view, confirmed rather than assumed:** RLS on
+`connect.connected_profiles` is a single policy — `owner select`, `auth.uid() = user_id` — and
+`connect.connected_profiles_public` is `security_invoker = on`, so it inherits it. A member can
+read their own row and nothing else, by either name. The DEFINER function is the only route, which
+means **the function is the entire access control for this search.**
+
+### 13.2 §12.4b — ANSWERED. The personas are findable today, in exactly one surface.
+
+Measured on production: `civic_spaces.connected_profiles` holds 11 rows, all `tier = 'connected'`,
+all `account_standing = 'active'`; four are `fake-author-0000-…-00000000000{2,3,4,5}`. Tick the
+cross-slice box, type `civic`, and *CivicParticipant* comes back beside real members.
+
+**But the four hold no `slice_members` row at all** (`0 rows`, verified). Both slice-scoped paths
+start from `slice_members` and filter profiles by that id list, so neither
+`useMemberDirectory` nor the non-`crossSlice` branch can return a persona. ev-accounts expected a
+second surface; there is none. **Adopting the RPC closes this defect completely for member search,
+the same day**, because the RPC reads `connect` and they are not there.
+
+Three things still follow, in this order, none urgent once the RPC lands:
+
+1. **The RPC** (theirs) — closes the live defect.
+2. **A UUID-shape filter on the directory** (ours, proposed, not approved). The rule that catches
+   a persona is shape, not a list of four ids — the same allowlist-on-shape as `check:anon-read`
+   3d. It catches the fifth persona nobody has created yet.
+3. **The row cleanup** (theirs, offered: "say the word"). Chris's call. Flag: those ids are
+   referenced by content in our schema, so the row-count control wants to be on our side too.
+
+### 13.3 Chris's rulings, 2026-12-10 — who may search
+
+🔴 **The lookup stays open to every Connected account. The grant gates the invite and the removal,
+not the lookup.** §8 and §12.4a proposed gating a lookup behind a moderator grant; that is
+**withdrawn**.
+
+The reasoning, which we accept: the RLS policy on `civic_spaces.connected_profiles` is
+`FOR SELECT TO authenticated USING (true)` — every signed-in account can already read every row.
+A moderator-gated endpoint would have stood beside an ungated one doing the same job. That is
+theatre, not a control. The pseudonym is public by design, the directory exists so members can
+find each other, and granting `volunteer` is the act with consequences.
+
+**Suspension filtering is theirs**, and not as a courtesy: we cannot do it correctly from our
+table. Of our three standing-ish columns, `account_standing` is refreshed on every assign,
+`is_suspended` has never been written by anything, and `tier` likewise. **Stop reading
+`is_suspended`.** "Already a member" stays ours — they do not know our slices.
+
+### 13.4 🔴 `tier` is not a stale copy. It has no upstream.
+
+§12.4c concluded the Connect check must not read `tier`, because it is a default rather than a
+fact. That conclusion holds, and the reason is stronger than written.
+
+`tier` exists in exactly two places in the whole database and **both are ours** —
+`civic_spaces.connected_profiles.tier` and `public.connected_profiles.tier`, the view over it.
+`connect.connected_profiles` **has no `tier` column** (`42703`). On the platform side `tier` is
+*derived*, at `profileService.ts:190`, from the presence of an active `empower.empowered_profiles`
+row.
+
+So our column is a stored copy of a value that is never stored. `upsertConnectedProfile` names
+`user_id`, `display_name` and `account_standing` and nothing else, in the INSERT and in the
+`ON CONFLICT DO UPDATE` alike — so `tier` is a value **nothing has ever written on purpose**.
+
+Consequence for this design: **the eligibility check at invite time cannot be local, in any
+form.** It is not that our copy is stale — there is nothing to refresh it from. It belongs on the
+platform side, at invite time, in the same call that does the lookup.
+
+Consequence beyond this design, recorded here because it was found here:
+`MemberDirectory.tsx:40` renders an `EmpoweredBadge` on `tier === 'empowered'`, which cannot fire
+for anyone under the current writer. It is not wrong today only because
+`empower.empowered_profiles` holds 0 active rows. And it settles the open question in
+`AccountsExplainer.tsx`'s header, which recorded two disagreeing tier models and told us to raise
+it with ev-accounts rather than pick one here: `profileService.ts:190` *is* the primer's
+"presence of a child record IS the tier". **Ours is the other model, and it exists nowhere else.**
+That decision belongs with the display-name question, not beside an invite flow.
+
+### 13.5 What this leaves open
+
+- The RPC's shape is agreed and ev-accounts write it on our word. Given.
+- **The persona row cleanup is Chris's call** (13.2) — their offer, their migration.
+- `tier`: keep it and write it on assign, or drop it. Nobody's decision yet; it goes with the
+  names work, not here.
+- §12.5's other items stand unchanged. §5.6–§5.10 remain unaffected.
