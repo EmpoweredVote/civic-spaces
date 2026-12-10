@@ -507,10 +507,14 @@ notices, not only by whoever sent it.
 Summarised here; the hand-over note is
 `docs/ACCOUNTS-TEAM-NOTE-civic-spaces-invites-and-moderators-2026-12-10.md`.
 
+🔴 **Items 1 and 2 are a PR, not a request** (answer §11.2). We write both verbs in their repo and
+open the pull request; what we are asking for is review and a merge. Everything below item 2 is
+still an ask.
+
 1. `POST /api/civic-spaces/invites/redeem` (§5.5) — the one piece that cannot live here, because
-   granting a platform role is theirs.
+   granting a platform role is theirs. **We write it.**
 2. **A removal verb beside it** (§5.7, answer §11.4) — revoking the `volunteer` grant for a member
-   a group moderator removes. Without it the remove button un-removes people.
+   a group moderator removes. Without it the remove button un-removes people. **We write it.**
 3. Agreement that `assignVolunteerIfEligible`'s contract is stable, since this design depends on
    it rather than working around it.
 4. Possibly a sign-up return-path change (§6.9), pending measurement.
@@ -531,8 +535,13 @@ should be revisited if ev-accounts ever adds a foreign key and a database-side r
 **9.2 Removal depends on ev-accounts in a way adding does not** (§5.7, §11.4). Both now go through
 their endpoint, so this is no longer an asymmetry in the product — but it is one in the
 *dependency*: a group moderator's remove button cannot work at all until the second verb exists,
-whereas much of the rest of this degrades gracefully. If §11.2 lands badly, removal is the first
-thing to fall over.
+whereas much of the rest of this degrades gracefully. If the ev-accounts PR stalls in review,
+removal is the first thing to fall over.
+
+**9.3 Writing the endpoint ourselves trades one risk for a smaller one, not for none** (§11.2).
+Build time stops being the risk; review time replaces it, and so does the chance that ev-accounts
+wants the route shaped differently from §5.5. That is a reason to open the PR early and keep the
+contract — not the implementation — as the thing we defend.
 
 **9.3 Appointment is irreversible from below** (§5.8). A group moderator who appoints badly cannot
 undo it without a platform moderator.
@@ -580,10 +589,27 @@ So `volunteer.required_tier` **stays `connected`**, we do not ask ev-accounts to
 invite flow absorbs the Connect step. See §5.4a — this is the largest consequence of any answer
 here, because it turns one bounce into two.
 
-**11.2 Who writes the redeem endpoint, and may anything ship before it exists? — OPEN.** Still the
-one thing that can strand this work. The precedent is in CLAUDE.md: `VITE_PLACE_RESOLVE_URL` has
-gated a fully-written address path since Phase 17, waiting on an ev-accounts endpoint that still
-does not exist.
+**11.2 Who writes the redeem endpoint? — WE DO.** Chris, 2026-12-10: *"write it and send them the
+PR."* Both verbs (§8.1 and §8.2) are written here, against ev-accounts' own conventions, and sent
+to that team as a pull request for review and merge. We are asking them for review time, not for
+build time.
+
+This is the answer that de-risks the project. The precedent being avoided is in CLAUDE.md:
+`VITE_PLACE_RESOLVE_URL` has gated a fully-written address path since Phase 17, waiting on an
+ev-accounts endpoint that was specified and never built. Specifying is the slow path; a PR is not.
+
+Two things follow for the builder:
+
+- **The ev-accounts work is a dependency of this phase, not a parallel track.** It is planned,
+  written and opened as a PR *first* — before the frontend work that calls it — so that review
+  time there overlaps with build time here rather than following it.
+- **Nothing in Civic Spaces ships to production until that PR is merged and deployed.** A written
+  endpoint is not a live one. The invite UI is behind a flag, or behind the endpoint's presence,
+  until it answers.
+
+🔴 **It is their repo and their call.** We write the PR; they own whether it merges, and they may
+want it shaped differently. The design must not assume the route lands exactly as drafted — §5.5's
+contract is the thing to defend in review, not its spelling.
 
 **11.3 May a group moderator mint Volunteer invites? — YES.** Accepted as written in §5.8. The
 mitigating fact is recorded here so it can be re-checked if it ever stops being true: the platform
