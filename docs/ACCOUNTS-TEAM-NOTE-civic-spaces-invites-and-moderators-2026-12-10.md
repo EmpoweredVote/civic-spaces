@@ -50,22 +50,34 @@ applies to an invited member like anyone else and must not come back as a generi
 
 We are happy to write it and open the PR against your repo if you would rather review than build.
 
-### 2.1 A blocker we have not solved, and it is on your side of the line
+### 2.1 A second verb beside it: removal
 
-`public.roles.volunteer.required_tier` is **`connected`**, and `grant_role` enforces that as
-`connect.connected_profiles.verification_status = 'verified'`. That column **defaults to
-`'pending'`**, and 20 of your 34 live accounts have no connected profile at all.
+A group moderator who can add a member has to be able to remove one. For Volunteer that means
+**revoking the `volunteer` grant**, not deleting our membership row — `assignVolunteerIfEligible`
+would see a live grant and no membership and put them straight back on the next page load.
 
-So the headline case of this whole design — a link sent to someone with no EV account, who signs
-up and is a volunteer by the time they land — **ends in `TIER_INELIGIBLE`**. It does not show up in
-testing because all 14 existing connected profiles happen to read `verified`, including one
-created 2026-12-08.
+So the same endpoint (or its sibling) needs a revoke path, authorised by the caller being a
+moderator of that group rather than by `requireAdmin`.
 
-We have not decided how to handle it and are not asking you to do anything yet. The three options
-we can see are: lower `volunteer.required_tier` to NULL (which would be the third role hand-lowered
-past this gate — see CA_0388), route new sign-ups through becoming Connected before the grant, or
-accept a "not yet eligible" state. **The first two are yours.** If you have a view on which is
-right, or on what normally flips `verification_status` to `verified`, that would settle it quickly.
+### 2.2 The tier gate: we are NOT asking you to lower it
+
+Flagging this because it would be a reasonable thing to offer, and we do not want it.
+
+`volunteer.required_tier` is `connected`, so `grant_role` refuses anyone without a
+`connected_profiles` row reading `verification_status = 'verified'` — which is 20 of your 34 live
+accounts. That breaks the headline case of our design: a link sent to someone with no EV account.
+
+Chris's ruling is that the gate is **correct** — Inform accounts are one-way, Connected accounts
+can vote and interact, and someone posting in the Volunteer forum is at least Connected. So we are
+absorbing the Connect flow into the invite instead: the invite is held unconsumed, the person is
+walked through `POST /api/connect/step` → `/complete`, and the grant happens after. Please do not
+lower `required_tier` for `volunteer` on our account.
+
+One thing we would like confirmed, because our copy depends on it: `complete_connect_flow` inserts
+`verification_status = 'verified'` as a **literal**, and nothing else creates a profile. So
+"verified" today means *completed the Connect flow*, with no review step behind it, and the
+`'pending'` default is vestigial. If a review step is coming, tell us — we will have written UI
+that promises the wrong thing.
 
 ### 2.2 A question that may become a second ask
 
@@ -129,17 +141,23 @@ Our schema hit the same class of bug and resolves it with `civic_spaces.current_
 
 We have designed around it: nothing in our work reads `public.user_roles` from the client.
 
-### 4.2 One account is invisible to the admin account search
+### 4.2 One account is invisible to the admin account search — and we think we found why
 
 `public.users.display_name` is **NULL** for `a81d57ed-1cbc-486b-8641-14be96b0ab69` (created
-2026-11-30). `admin_list_accounts` filters on
+2026-11-30), the only such account of 34. `admin_list_accounts` filters on
 `u.display_name ILIKE '%q%' OR au.email ILIKE '%q%'`, so searching the name that account is known
-by elsewhere in the platform returns nothing — the name exists only in
-`civic_spaces.connected_profiles` and was never written to `public.users`.
+by everywhere else returns nothing.
 
-It is **1 of 34** live accounts and the most recently created, which suggests a sign-up path that
-does not populate `display_name` rather than a general gap. Worth checking what else came in that
-way since 2026-11-30.
+**The likely root cause:** that user has a `connect.connected_profiles` row — display name set,
+`verification_status = 'verified'` — but **no `connect.verification_sessions` row at all**.
+`complete_connect_flow` requires a session (it raises `NO_SESSION` without one) and it is the thing
+that syncs `display_name` into `public.users`. So that profile was created by some path **other
+than `complete_connect_flow`**, which is why the sync never ran.
+
+That makes this less "a sign-up path forgot a field" and more "something creates connected profiles
+out of band". Worth knowing which tool did it, because anything else it skipped was skipped
+silently too — and because it also means that profile reads `verified` without having been through
+the flow that word is supposed to describe.
 
 Workaround in the meantime: searching a fragment of the email address finds the account.
 

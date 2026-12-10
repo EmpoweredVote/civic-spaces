@@ -258,6 +258,39 @@ The link is `/join/<code>`. Three cases:
 nothing on its own — redemption is still an authenticated call. Treat it exactly as
 `cs_pending_post` is treated.
 
+### 5.4a The Connect step, and why there are two bounces
+
+Chris's answer to §11.1 is that a volunteer must be a **verified Connected account** — Connected is
+the tier that can vote and interact, and someone posting in the Volunteer forum is at least that.
+So the invite does not route around the tier gate; it walks the person through it.
+
+What that actually involves, read from the live database rather than assumed:
+
+- `connect.connected_profiles.verification_status` defaults to `'pending'`, but **the default is
+  vestigial**. The only thing that creates a profile is `complete_connect_flow`, which inserts
+  `verification_status = 'verified'` as a literal. There is no review step and no pending queue.
+  🔴 So "verified" here means **"completed the Connect flow"**, not "a human checked them". Do not
+  write copy that implies review.
+- The flow is `POST /api/connect/step` (display name, legal name, region, home address) then
+  `POST /api/connect/complete`. Legal name and raw address are sealed into `id_vault`. It is a real
+  identity step, not a checkbox — which is the point, and also the drop-off risk.
+
+So case 3 of §5.4 — the person with no account, the case this design exists for — is **two
+bounces, not one**: sign up, then complete Connect, then the grant succeeds.
+
+🔴 **The invite is not consumed until the grant succeeds.** It must survive both bounces, so
+`claimed_at` is written at the end, never at the click. A code burned on arrival and then stranded
+in the Connect flow is an invitation that cannot be retried and a volunteer who cannot get in. The
+invite's `expires_at` should be generous enough that finishing the Connect flow the next morning
+still works.
+
+The state the person sees must say which step they are on and why, in their terms — "one more step
+before you can post in the Volunteer forum" — never `TIER_INELIGIBLE`.
+
+One piece of good news for the first case we will test: the account that prompted all of this
+(`a81d57ed…`) already reads `verification_status = 'verified'`, so the grant will work the moment
+it is visible in the admin UI.
+
 ### 5.5 Redemption
 
 `POST /api/civic-spaces/invites/redeem` in **ev-accounts**, authenticated as the redeemer.
@@ -272,21 +305,19 @@ role, and `grant_role` is theirs. It:
 3. For any other group, writes the membership row directly through the same definer function.
 4. Marks the invite claimed, in the same transaction as the membership it caused.
 
-🔴 **Step 2 does not work today for the person this design exists for. This blocks approval — see
-§11.1.** `public.roles` has `volunteer.required_tier = 'connected'`, and `grant_role` refuses a
-`connected` role unless the grantee has a `connect.connected_profiles` row with
-`verification_status = 'verified'`. That column **defaults to `'pending'`**, and 20 of the 34 live
-accounts have no connected profile at all. So a brand-new sign-up arriving through an invite link
-hits `TIER_INELIGIBLE` at the final step — the exact case that made us choose approach C over
-approach B. (All 14 existing connected profiles happen to read `verified`, including one created
-2026-12-08, which is why this does not show up when you test with people who already work here.)
+🔴 **Step 2 refuses anyone who is not yet Connected, and that is deliberate** (§11.1).
+`volunteer.required_tier` is `connected`, and `grant_role` enforces it as a
+`connect.connected_profiles` row with `verification_status = 'verified'`. 20 of the 34 live
+accounts have no connected profile at all, so this is the common case for a new person, not an
+edge. The endpoint must therefore answer **"not yet Connected"** as its own distinct outcome,
+returning the invite unconsumed — see §5.4a.
 
 Failure cases that must each have their own message, because they are each a different thing the
 person can do something about: already claimed, expired, revoked, you are already a member,
 **the group is full** — the 6000 cap and `trg_enforce_slice_cap` apply to an invited member like
-anyone else, and `slice_full` must not surface as a generic error — and, depending on how §11.1 is
-answered, **not yet eligible**, which is the only one of the six that is not the inviter's or the
-invitee's fault and needs copy that says so.
+anyone else, and `slice_full` must not surface as a generic error — and **not yet Connected**,
+which is the only one of the six that is nobody's fault, is expected rather than exceptional, and
+is a step forward rather than a refusal. Its copy should read that way.
 
 ### 5.6 Group moderators
 
@@ -334,11 +365,16 @@ Chris's call: group moderators get hide and remove inside their own group.
 - **`get_mod_queue`** returns flagged content only from slices the caller moderates. A platform
   moderator sees everything, as now.
 - `remove`, `dismiss` and `warn` are available to a group moderator within their group.
-- Removing a **member** from a group is a group act and is available to its moderators, with one
-  exception: a moderator cannot remove another moderator of the same group, and nobody can remove
-  a platform moderator. For Volunteer, removing a member means revoking the platform grant (§5.2),
-  which is ev-accounts' call — so for that group this surfaces as a request, not a button, until
-  the redeem endpoint grows a mirror. That asymmetry is a known weakness (§9.2).
+- Removing a **member** from a group is a group act, available to its moderators, and **in scope
+  for this phase** (§11.4). A moderator cannot remove another moderator of the same group, and
+  nobody can remove a platform moderator.
+
+  🔴 For Volunteer, removing a member means **revoking the platform grant**. Deleting the
+  `slice_members` row alone is actively undone: `assignVolunteerIfEligible` sees a live grant and
+  no membership, and **puts them straight back** on their next page load. It is the exact mirror of
+  the failure in §1 that started this whole piece of work. So removal needs the redeem endpoint to
+  grow a second verb (§8). Building the button without it produces a control that appears to work,
+  silently does not, and un-removes the person within minutes.
 
 ### 5.8 Who appoints whom
 
@@ -473,9 +509,15 @@ Summarised here; the hand-over note is
 
 1. `POST /api/civic-spaces/invites/redeem` (§5.5) — the one piece that cannot live here, because
    granting a platform role is theirs.
-2. Agreement that `assignVolunteerIfEligible`'s contract is stable, since this design depends on
+2. **A removal verb beside it** (§5.7, answer §11.4) — revoking the `volunteer` grant for a member
+   a group moderator removes. Without it the remove button un-removes people.
+3. Agreement that `assignVolunteerIfEligible`'s contract is stable, since this design depends on
    it rather than working around it.
-3. Two defects we found and are not fixing (§3).
+4. Possibly a sign-up return-path change (§6.9), pending measurement.
+5. Two defects we found and are not fixing (§3), one of which we have since traced to a root cause.
+
+We are **not** asking them to lower `volunteer.required_tier`. Chris's answer to §11.1 settles
+that the tier gate is correct and the invite flow absorbs it.
 
 ---
 
@@ -486,10 +528,11 @@ There is a real cost to that: EV now has two ways to scope an authority, and som
 eventually ask why. The answer is in §4 — the mechanism fits, the surroundings do not — and it
 should be revisited if ev-accounts ever adds a foreign key and a database-side role read.
 
-**9.2 Removing a member is asymmetric** (§5.7). For Volunteer, adding is self-serve and removing
-is a request to ev-accounts. That is tolerable while the group is small and everyone knows each
-other; it is not tolerable for a PTA group with a problem member, and it must be solved before
-member-created communities ship.
+**9.2 Removal depends on ev-accounts in a way adding does not** (§5.7, §11.4). Both now go through
+their endpoint, so this is no longer an asymmetry in the product — but it is one in the
+*dependency*: a group moderator's remove button cannot work at all until the second verb exists,
+whereas much of the rest of this degrades gracefully. If §11.2 lands badly, removal is the first
+thing to fall over.
 
 **9.3 Appointment is irreversible from below** (§5.8). A group moderator who appoints badly cannot
 undo it without a platform moderator.
@@ -520,40 +563,34 @@ revoked.
 
 ---
 
-## 11. Open — these block approval
+## 11. Answered by Chris, 2026-12-10
 
 A builder read this document cold before it was handed over. Most of what came back is settled
-above. Four things are Chris's to answer, because a wrong guess changes what gets built.
+above; four things were Chris's. Three are answered and folded into the design. One is open.
 
-**11.1 Must a volunteer be a verified Connected account?** (§5.5) `volunteer.required_tier` is
-`connected`, and `grant_role` enforces `verification_status = 'verified'`, which defaults to
-`pending`. So redemption fails for exactly the brand-new person this design exists to reach. Three
-ways out, and they are different products:
+**11.1 Must a volunteer be a verified Connected account? — YES.** Chris's rule for the tiers, which
+is the reasoning and not just the ruling:
 
-- **Lower `volunteer.required_tier` to NULL** — one ev-accounts change, and the invite works as
-  described. It also means being a volunteer no longer implies a verified account. It would be the
-  third role hand-lowered past this gate (see CA_0388).
-- **Walk them through becoming Connected first**, then grant. Honest, and turns a one-click invite
-  into a funnel with a drop-off.
-- **Accept it and show "not yet eligible"** — the invite half-works and somebody finishes the job
-  by hand, which is the status quo wearing a nicer coat.
+> *Inform accounts don't need authentication because the information flows one way. Connected
+> accounts can vote and interact with others — if they're posting in our Volunteer forum, they're
+> at least a Connected account. Empowered accounts are for civic leaders; there we replace privacy
+> with transparency.*
 
-**11.2 Who writes the redeem endpoint, and may anything ship before it exists?** (§8) We offered
-to write the PR; that is not the same as it being scheduled. The precedent is in CLAUDE.md:
-`VITE_PLACE_RESOLVE_URL` has gated a fully-written address path since Phase 17, waiting on an
-ev-accounts endpoint that still does not exist. Repeating that here means a feature that cannot be
-demonstrated.
+So `volunteer.required_tier` **stays `connected`**, we do not ask ev-accounts to lower it, and the
+invite flow absorbs the Connect step. See §5.4a — this is the largest consequence of any answer
+here, because it turns one bounce into two.
 
-**11.3 May a group moderator mint Volunteer invites at all?** (§5.2 + §5.8) Composed, those two
-sections let a group moderator cause a **platform-scope role grant** — uncomfortably close to this
-document's own anti-goal. Mitigating fact: that role currently confers nothing but Volunteer group
-membership — the only `checkRole(…, 'volunteer', …)` in the whole backend is the slice assigner,
-and no route or frontend gates on it. If that stays true, §5.8 is fine as written. If anything else
-is ever keyed off `volunteer`, Volunteer invites should be platform-moderator-only until
-communities bring the local-membership model.
+**11.2 Who writes the redeem endpoint, and may anything ship before it exists? — OPEN.** Still the
+one thing that can strand this work. The precedent is in CLAUDE.md: `VITE_PLACE_RESOLVE_URL` has
+gated a fully-written address path since Phase 17, waiting on an ev-accounts endpoint that still
+does not exist.
 
-**11.4 Is member removal in this phase, or deferred?** (§5.7, §9.2) For Volunteer — the only group
-that will exist at ship — removal means revoking a platform grant, which is ev-accounts'. If it is
-deferred, the group members list, the removal RPC and the "cannot remove a fellow moderator" rule
-have no exercisable path and should not be built yet; the UI should say where removal happens
-instead of hiding it.
+**11.3 May a group moderator mint Volunteer invites? — YES.** Accepted as written in §5.8. The
+mitigating fact is recorded here so it can be re-checked if it ever stops being true: the platform
+`volunteer` role confers nothing but Volunteer group membership. The only
+`checkRole(…, 'volunteer', …)` in the entire ev-accounts backend is the slice assigner, and no
+route or frontend gates on it. 🔴 If anything else is ever keyed off `volunteer`, this answer must
+be revisited — a group moderator would then be minting a wider authority than the group.
+
+**11.4 Is member removal in this phase? — YES, this phase.** §5.7 and §9.2 are updated. This adds a
+second ask of ev-accounts (revoking the grant), which §8 now carries.
