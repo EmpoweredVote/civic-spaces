@@ -1,8 +1,14 @@
 # Group invites and group moderators: letting a group run itself
 
-**Status:** **draft — awaiting Chris's approval, blocked on §11.** Nothing here is built; the next
-step is a plan. A builder reviewed this cold on 2026-12-10; their findings are folded in, and the
-four they could not settle are §11.
+**Status:** **draft — awaiting Chris's approval. Not ready for a plan.** Nothing here is built. A
+builder reviewed this cold on 2026-12-10; their findings are folded in, and the four they could
+not settle are §11, now answered.
+
+🔴 **Read §12 first.** The invite changed shape late on 2026-12-10, from a link that survives
+sign-up to an in-product invitation a moderator sends and the recipient accepts. §12 supersedes
+§5.3, §5.4, §5.4a and §5.5 wherever they disagree; those sections are kept as the record of the
+reasoning, not as the plan. §5.6–§5.10 are unaffected. The doc will be rewritten around §12 once
+§12.4a comes back from ev-accounts.
 **Date:** 2026-12-10
 **Applies to:** `civic-spaces` (this repo) and `ev-accounts` (`backend/src/civic_spaces/`, the roles system)
 
@@ -620,3 +626,155 @@ be revisited — a group moderator would then be minting a wider authority than 
 
 **11.4 Is member removal in this phase? — YES, this phase.** §5.7 and §9.2 are updated. This adds a
 second ask of ev-accounts (revoking the grant), which §8 now carries.
+
+---
+
+## 12. Direction change, 2026-12-10 — invites are in-product, not links
+
+🔴 **This section supersedes §5.3, §5.4, §5.4a and §5.5 wherever they disagree with it.** Those
+sections are left in place because the reasoning in them is still the record of how we got here,
+but the invite is no longer a link that survives sign-up. The doc has not yet been rewritten
+around this; read §12 first and treat the earlier sections as history.
+
+### 12.1 What changed, and why
+
+Mid-review, Chris asked the question this design had not asked: *does a new person need a referral
+code to create an account at all?* They do, in practice — see §12.2. That led straight into
+account creation, the Connect tier, and the invite network, which is a larger and more
+consequential piece of work than this one.
+
+> *"We need to spend some time with referral codes and letting people in — the way to solve this
+> shouldn't be to rush it. There are real repercussions to connecting your account that I want to
+> make sure aren't glossed over."* — Chris, 2026-12-10
+
+So the scope narrows, deliberately:
+
+- **Getting an account, and becoming Connected, is not this project.** It stays where it is: you
+  need a code, and the Connect process goes through login. That work gets its own design.
+- **This project starts from a person who is already Connected.** A group moderator invites
+  someone who has an account; the invite does not create one, does not imply one, and cannot be
+  used by someone who does not have one.
+
+This reverses the approach chosen at the start of the conversation (approach 3, invite links that
+survive sign-up) in favour of what §4 recorded as approach B. The reason B was rejected then was
+that it *"leaves you on email-them-and-wait-then-add-them for most new volunteers."* That
+objection was answered by narrowing the problem rather than by solving it: adding a person who
+already has an account is now a two-click job for a moderator instead of a developer and a SQL
+statement, which was the original complaint in §1. Onboarding someone who has no account at all is
+a different problem, and it is being deferred on purpose rather than absorbed.
+
+### 12.2 What we found about account creation (recorded, not acted on)
+
+Kept here so the referral-code work does not start from scratch. **None of this is in scope.**
+
+- The sign-up **form** requires an invite code — `app/src/pages/SignupPage.tsx:192`, beside the
+  copy *"During Alpha, your identity is verified through our invite network — one person, one
+  voice."*
+- The **API** does not: `backend/src/routes/auth.ts:101` has `invite_code` as `.optional()`, and
+  without it creates an Inform account. The gate is the form, not the endpoint. These two
+  disagreeing is worth someone's attention in its own right.
+- An invite code **plus a legal name** creates the Connected profile atomically at sign-up
+  (`auth.ts:338`). So the referral code is already the route to Connected.
+- Referral codes unlock at **XP level 2** (`backend/src/routes/xp.ts:85`), with a cap of 5
+  unclaimed held at once and 10 sends per day.
+- Live on 2026-12-10: **30 codes minted, 19 claimed, 5 unclaimed and unexpired.**
+- There is a redesigned sign-up flow behind a flag (`backend/src/routes/signupRedesign.ts`), which
+  any future work here has to reckon with.
+
+🔴 **The collision this avoids.** §11.3 allows group moderators to mint Volunteer invites, and
+recorded that as safe *because the `volunteer` role confers nothing but group membership*. Had the
+invite carried a referral code, that would have stopped being true: a group moderator would have
+been handing out alpha access to the platform, which is a far wider authority than their group.
+Narrowing the scope removes that escalation rather than mitigating it.
+
+### 12.3 The invite, as it now works
+
+An invite is a **record and a notification**, not a URL and not a code.
+
+1. A group moderator finds the person — by **member search**, or from their **friends list**
+   (§12.4).
+2. The moderator invites them to the group. This writes a pending invite row.
+3. The person receives a **notification**. Nothing has happened to their account yet.
+4. They **accept** (or decline). Acceptance is what causes membership.
+
+**The precedent is already in the schema and should be followed rather than re-invented.**
+`civic_spaces.notifications.event_type` is constrained to
+`('reply', 'friend_request', 'friend_accepted', 'warn')`, and `friendships` carries a `status`
+column: a pending request that becomes real only when the other person accepts is a shape this
+app already implements, with UI for it. A group invite is the same shape with a different subject.
+Expect to add `group_invite` — and probably `group_invite_accepted` — to that check constraint,
+and to model the invite row on `friendships` rather than on an invite-code table.
+
+**What this deletes from the earlier design:** the invite code and its charset, the
+`cs_pending_invite` cross-login stash, the whole of §5.4's three sign-up cases, the
+"not yet Connected" redemption outcome, and the public link that anyone holding it could use.
+🔴 It also deletes an entire class of risk — a forwarded link, a link in a screenshot, a link that
+outlives the person's reason for having it. An invite that names its recipient cannot be
+forwarded.
+
+**What survives unchanged:** the ev-accounts endpoint work (§5.5, §8, §11.2). Accepting an invite
+to a Volunteer-type slice still has to grant the platform `volunteer` role, and that is still
+theirs to do and ours to write. What changes is the caller and the trigger, not the contract — the
+route is better named for *accepting* than for *redeeming*. The removal verb is untouched.
+
+**The Connect check moves from the end to the beginning.** It stops being a failure mode at
+redemption and becomes a precondition on who can be invited at all: a moderator can only invite
+someone who is already Connected, so the question is answered while choosing the person, not
+after they have been asked. This is strictly kinder — nobody is invited into something they
+cannot accept.
+
+### 12.4 Looking the person up — and why this half is blocked today
+
+Both lookups Chris named already exist in this repo:
+
+- `useMemberSearch(term, crossSlice, sliceId)` — with `crossSlice: true` it searches **all**
+  connected profiles by display name, which is the platform-wide lookup an inviting moderator
+  needs. `useMemberDirectory(sliceId)` is slice-scoped and is **not** the right one: a Volunteer
+  moderator browsing the Volunteer directory sees only people already in the group.
+- `useFriends` / `FriendsList.tsx` for the friends-list route.
+
+🔴 **But the directory they read is wrong in both directions, and this must be fixed before a
+moderator is pointed at it.** `civic_spaces.connected_profiles` is a **separate physical table**
+from `connect.connected_profiles` — not a view, not a foreign table — and the two have diverged:
+
+| | count |
+|---|---|
+| `connect.connected_profiles` (the platform's truth) | 14 |
+| `civic_spaces.connected_profiles` (what the directory searches) | 11 |
+| Real Connected accounts **missing** from the directory | **7** |
+| Rows in the directory that are **not** Connected accounts | **4** |
+
+The four extras are `fake-author-0000-…-00000000000{2,3,4,5}` — *MonroeNeighbor*,
+*CivicParticipant*, *LocalActivist*, *District7Resident* — all carrying `tier: 'connected'`. These
+are the same demo personas as the 2026-11-04 incident recorded in CLAUDE.md, where 9 of 11
+anon-visible posts in `federal:US` were seeded content. They were hidden from the public feed;
+they are still in the directory.
+
+So today a moderator told to "look them up and invite them" would be able to **invite four people
+who do not exist**, and would be **unable to find seven who do**. Whatever the sync mechanism is
+meant to be, it is not running, and no guard watches it. 🔴 This is a prerequisite of §12.3, not a
+polish item: the invite flow's first step is a lookup, and the lookup is currently unreliable in
+the one way that matters.
+
+Three things to settle before building, and the first is the one that decides the others:
+
+- **12.4a What is `civic_spaces.connected_profiles` supposed to be?** A cache ev-accounts pushes
+  to, a view we never got around to making, or a table this app owns? The answer decides whether
+  the fix is a sync job, a migration to a view, or a backfill. **This is a question for
+  ev-accounts, and it belongs in the hand-over note.**
+- **12.4b Must the demo personas come out of it?** They are `tier: 'connected'` rows for accounts
+  that do not exist. Removing them is not obviously this project's call, but inviting one is a
+  visible failure.
+- **12.4c Should the search filter on tier at all?** If the directory is fixed to mirror
+  `connect.connected_profiles`, every row in it is Connected by construction and no filter is
+  needed. If it stays a separate table, the invite path needs its own check — and a stale copy is
+  then deciding who may be invited, which is the wrong place for that decision.
+
+### 12.5 What is still open
+
+- The doc needs rewriting around §12 rather than appending to it. Deferred deliberately: the
+  shape is agreed, the prose is not urgent, and §12 is enough to plan from.
+- §12.4a, and with it the directory fix, which is now on the critical path.
+- The referral-code and account-creation work, as its own design (§12.1).
+- Everything in §5.6 through §5.10 — moderators, scoping, appointment, which slices — is
+  **unaffected** by this change and still stands as written.
