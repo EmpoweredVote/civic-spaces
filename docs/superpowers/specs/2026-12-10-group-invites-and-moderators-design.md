@@ -1,6 +1,8 @@
 # Group invites and group moderators: letting a group run itself
 
-**Status:** **draft — awaiting Chris's approval.** Nothing here is built; the next step is a plan.
+**Status:** **draft — awaiting Chris's approval, blocked on §11.** Nothing here is built; the next
+step is a plan. A builder reviewed this cold on 2026-12-10; their findings are folded in, and the
+four they could not settle are §11.
 **Date:** 2026-12-10
 **Applies to:** `civic-spaces` (this repo) and `ev-accounts` (`backend/src/civic_spaces/`, the roles system)
 
@@ -116,8 +118,27 @@ and `mod_action`, plus a mod-queue hook in the UI. `civic_spaces.moderators` is
 `(user_id, granted_at, granted_by)` — **global, with no slice** — and holds **zero rows**. Four RLS
 policies and two functions depend on `is_moderator()`.
 
-🔴 `mod_action` has **no slice scoping whatsoever**. `remove` deletes any post by id; `suspend`
-sets `account_standing = 'suspended'` on the account, platform-wide.
+⚠️ **Phase 5 is not the current shape — `20260330000000_fix_flags_content_type.sql` superseded it,
+and this section describes the live database.** The signatures that matter:
+
+```
+mod_action(p_action text, p_content_id text, p_content_type text, p_user_id text, p_notes text)
+get_mod_queue(p_status text, p_category text)
+  -> TABLE(content_id text, content_type text, body, title, author_id, …)
+is_moderator()                                        -- no arguments
+```
+
+**Both moderate replies as well as posts.** `flags` is keyed on `(content_id, content_type)`, not
+`post_id`, and `get_mod_queue` returns a `posts UNION replies` set. A design that scopes only
+posts would give a group moderator the power to remove a post but not the reply under it, which is
+not a usable product.
+
+🔴 `mod_action` has **no slice scoping whatsoever**. `remove` flips `is_deleted` on any post or
+reply by id; `suspend` sets `account_standing = 'suspended'` on the account, platform-wide.
+
+🔴 `action_log` constrains `action` to `remove/dismiss/warn/suspend` and `target_type` to
+`post/reply/user`. Neither an appointment nor an invite can be recorded there without widening
+both CHECKs — see §5.10.
 
 **The tab already hides.** `showVolunteerTab = !!onScreenSlices['volunteer']` — the Volunteer tab
 and its sidebar do not exist for a non-member. Chris's requirement there is already met and this
@@ -216,8 +237,8 @@ Rules:
   address must be recoverable.
 - **Minted only by a moderator of that slice**, through
   `civic_spaces.create_slice_invite(p_slice_id uuid, p_note text)`, SECURITY DEFINER, which checks
-  `is_moderator(p_slice_id)` and **refuses any slice whose type is one of the five assigned
-  types.** That refusal is in the function, not only in the UI.
+  `is_moderator(p_slice_id)` and accepts a slice **only if its type is on the invitable
+  allowlist** (§5.9). That check is in the function, not only in the UI.
 - Invites are **listed** to the moderators of their slice and to nobody else.
 
 ### 5.4 Surviving sign-up
@@ -251,10 +272,21 @@ role, and `grant_role` is theirs. It:
 3. For any other group, writes the membership row directly through the same definer function.
 4. Marks the invite claimed, in the same transaction as the membership it caused.
 
+🔴 **Step 2 does not work today for the person this design exists for. This blocks approval — see
+§11.1.** `public.roles` has `volunteer.required_tier = 'connected'`, and `grant_role` refuses a
+`connected` role unless the grantee has a `connect.connected_profiles` row with
+`verification_status = 'verified'`. That column **defaults to `'pending'`**, and 20 of the 34 live
+accounts have no connected profile at all. So a brand-new sign-up arriving through an invite link
+hits `TIER_INELIGIBLE` at the final step — the exact case that made us choose approach C over
+approach B. (All 14 existing connected profiles happen to read `verified`, including one created
+2026-12-08, which is why this does not show up when you test with people who already work here.)
+
 Failure cases that must each have their own message, because they are each a different thing the
-person can do something about: already claimed, expired, revoked, you are already a member, and
+person can do something about: already claimed, expired, revoked, you are already a member,
 **the group is full** — the 6000 cap and `trg_enforce_slice_cap` apply to an invited member like
-anyone else, and `slice_full` must not surface as a generic error.
+anyone else, and `slice_full` must not surface as a generic error — and, depending on how §11.1 is
+answered, **not yet eligible**, which is the only one of the six that is not the inviter's or the
+invitee's fault and needs copy that says so.
 
 ### 5.6 Group moderators
 
@@ -290,8 +322,12 @@ Both resolve identity through `civic_spaces.current_user_id()` (`external_id` fi
 
 Chris's call: group moderators get hide and remove inside their own group.
 
-- **`mod_action`** derives the slice from the post it is acting on, then requires
-  `is_moderator(that_slice)`. A moderator of group A acting on a post in group B is `forbidden`.
+- **`mod_action`** derives the slice from the content it is acting on, then requires
+  `is_moderator(that_slice)`. A moderator of group A acting on content in group B is `forbidden`.
+  🔴 It takes `(p_content_id, p_content_type)` and handles replies as well as posts (§3), so this
+  is **two lookups, not one**: a post carries `slice_id` directly, a reply reaches it only through
+  its parent post. Scoping posts and forgetting replies ships a moderator who can delete the
+  comment but not the answer to it.
 - **`suspend` stays platform-only.** It sets `account_standing` across the whole platform; it is
   not a group act and a group moderator must not reach it. It keeps requiring the no-argument
   `is_moderator()`.
@@ -316,12 +352,59 @@ Chris's call: group moderators get hide and remove inside their own group.
   `public.admin_users.super_admin = true` rather than a hardcoded UUID, so the migration states
   the rule instead of a person.
 
+**Appointment is in scope for this build, and it is not optional.** If appointing the first
+Volunteer group moderator still takes a developer and a SQL statement, goal 1 is not met and this
+document's opening sentence is still true when we finish. So:
+
+- `civic_spaces.appoint_moderator(p_user_id text, p_slice_id uuid)` — SECURITY DEFINER, enforcing
+  §5.8's three rules: platform moderators may appoint anywhere, a group moderator may appoint only
+  within their own group, and `p_slice_id IS NULL` (platform) requires the caller to be a platform
+  moderator.
+- `civic_spaces.remove_moderator(p_user_id text, p_slice_id uuid)` — the same rules, plus nobody
+  may remove a platform moderator except another platform moderator.
+- A surface in the group's own UI, not an admin panel. It uses this repo's existing
+  `MemberDirectory` / `useMemberSearch` rather than the accounts admin search, which sidesteps the
+  NULL-`display_name` defect in §3 entirely.
+- The irreversibility warning §5.8 implies is shown **at the moment of appointment**, in the
+  confirm step, not in a tooltip.
+
 ### 5.9 Which slices this applies to
 
-Group moderators and invites exist for **Volunteer and future member-created types only**. The
-five assigned civic types are excluded, and the exclusion lives in the SQL functions
-(`create_slice_invite`, the appointment function), not just in the UI — the same reasoning as
-`PUBLIC_SLICE_TYPES` being an allowlist rather than a denylist.
+🔴 **An allowlist, never a denylist.** `INVITABLE_SLICE_TYPES` is `['volunteer']` today, and a
+type added later is outside it until somebody deliberately adds it. A denylist ("everything except
+the five assigned types") publishes invites on a future private type on the day it is created —
+which is exactly the D-28 reasoning behind `PUBLIC_SLICE_TYPES` in `writeAccess.ts`. An earlier
+draft of §5.3 said "refuses the five assigned types"; that was the wrong default and is corrected
+above.
+
+Follow the existing pattern completely: a TS constant in `writeAccess.ts` and a literal array in
+the SQL, **pinned against each other by a guard** the way `check:write-access` pins
+`PUBLIC_SLICE_TYPES`. Two copies that can silently disagree are worse than one.
+
+The five assigned civic types never qualify. You are placed in those by where you live; there is
+nobody whose group it is to run.
+
+⚠️ **The discriminator is `slice_type` today, and that is a known temporary.** §6.6 says
+member-created communities will not be a seventh slice type, so when they arrive, "is this a
+group?" will need to be a property of the slice rather than its type. Nothing in this design is
+built on `slice_type` except this one allowlist check and the redemption branch in §5.5, both of
+which are a few lines. The communities project introduces the discriminator; this one does not
+pre-build it, and does not pretend `slice_type` is the permanent answer.
+
+### 5.10 What gets written down
+
+Invites audit themselves: `created_by`, `created_at`, `claimed_by`, `claimed_at`, `revoked_at` on
+the row. Nothing more is needed there.
+
+**Appointments do not, and they are the act most worth a trail** — §9.3 says appointment is
+irreversible from below, which makes "who made this person a moderator, and when" the question
+somebody will eventually ask. `civic_spaces.action_log` is the natural home and cannot take it as
+it stands: `action` is CHECKed to `remove/dismiss/warn/suspend` and `target_type` to
+`post/reply/user` (§3). Widen both — `appoint` / `unappoint`, target type `moderator` — in the
+same migration, and write the row from inside `appoint_moderator`.
+
+Do **not** reuse `granted_by` on the `moderators` row as the audit trail. It records the current
+state, so it is overwritten on re-appointment and lost entirely on removal.
 
 ---
 
@@ -346,7 +429,15 @@ five assigned civic types are excluded, and the exclusion lives in the SQL funct
 7. **Do not call a shared hook inside `SliceFeedPanel`.** Six panels mount simultaneously. Hoist to
    `AppShell` or render for the active tab only.
 8. **The invite stash holds a code, never a token.** §5.4.
-9. **Light and dark, desktop and mobile**, for every new surface.
+9. 🔴 **Verify the sign-*up* return path against production before building §5.4 case 3.**
+   `LIVE_LOGIN_URL` in `src/lib/auth.ts` is
+   `accounts.empowered.vote/login?redirect=https://civicspaces.empowered.vote` — path-less, which
+   is why the stash exists. §5.4 case 3 assumes a brand-new sign-up finishes back on the
+   civicspaces origin, where the stash lives. **That is an assumption, not a measurement.** If a
+   fresh sign-up lands on `app.empowered.vote` instead, the stash is never replayed and the single
+   case this design was chosen for is the one case that silently fails. Measure it first; if it
+   needs fixing, it is a *second* ask of ev-accounts and §8 is incomplete.
+10. **Light and dark, desktop and mobile**, for every new surface.
 
 ---
 
@@ -423,3 +514,46 @@ revoked.
   both breakpoints.
 - Whether revoking shows in the list as struck through or disappears.
 - Notification, if any, to the moderator when their invite is claimed.
+- **How the invitation is delivered.** There is deliberately no recipient or email column on
+  `slice_invites`: the moderator copies a link and sends it however they already talk to that
+  person. This repo has no mail infrastructure and this design does not add any.
+
+---
+
+## 11. Open — these block approval
+
+A builder read this document cold before it was handed over. Most of what came back is settled
+above. Four things are Chris's to answer, because a wrong guess changes what gets built.
+
+**11.1 Must a volunteer be a verified Connected account?** (§5.5) `volunteer.required_tier` is
+`connected`, and `grant_role` enforces `verification_status = 'verified'`, which defaults to
+`pending`. So redemption fails for exactly the brand-new person this design exists to reach. Three
+ways out, and they are different products:
+
+- **Lower `volunteer.required_tier` to NULL** — one ev-accounts change, and the invite works as
+  described. It also means being a volunteer no longer implies a verified account. It would be the
+  third role hand-lowered past this gate (see CA_0388).
+- **Walk them through becoming Connected first**, then grant. Honest, and turns a one-click invite
+  into a funnel with a drop-off.
+- **Accept it and show "not yet eligible"** — the invite half-works and somebody finishes the job
+  by hand, which is the status quo wearing a nicer coat.
+
+**11.2 Who writes the redeem endpoint, and may anything ship before it exists?** (§8) We offered
+to write the PR; that is not the same as it being scheduled. The precedent is in CLAUDE.md:
+`VITE_PLACE_RESOLVE_URL` has gated a fully-written address path since Phase 17, waiting on an
+ev-accounts endpoint that still does not exist. Repeating that here means a feature that cannot be
+demonstrated.
+
+**11.3 May a group moderator mint Volunteer invites at all?** (§5.2 + §5.8) Composed, those two
+sections let a group moderator cause a **platform-scope role grant** — uncomfortably close to this
+document's own anti-goal. Mitigating fact: that role currently confers nothing but Volunteer group
+membership — the only `checkRole(…, 'volunteer', …)` in the whole backend is the slice assigner,
+and no route or frontend gates on it. If that stays true, §5.8 is fine as written. If anything else
+is ever keyed off `volunteer`, Volunteer invites should be platform-moderator-only until
+communities bring the local-membership model.
+
+**11.4 Is member removal in this phase, or deferred?** (§5.7, §9.2) For Volunteer — the only group
+that will exist at ship — removal means revoking a platform grant, which is ev-accounts'. If it is
+deferred, the group members list, the removal RPC and the "cannot remove a fellow moderator" rule
+have no exercisable path and should not be built yet; the UI should say where removal happens
+instead of hiding it.

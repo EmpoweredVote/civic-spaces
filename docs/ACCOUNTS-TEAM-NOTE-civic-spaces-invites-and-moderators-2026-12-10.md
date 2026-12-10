@@ -50,6 +50,32 @@ applies to an invited member like anyone else and must not come back as a generi
 
 We are happy to write it and open the PR against your repo if you would rather review than build.
 
+### 2.1 A blocker we have not solved, and it is on your side of the line
+
+`public.roles.volunteer.required_tier` is **`connected`**, and `grant_role` enforces that as
+`connect.connected_profiles.verification_status = 'verified'`. That column **defaults to
+`'pending'`**, and 20 of your 34 live accounts have no connected profile at all.
+
+So the headline case of this whole design — a link sent to someone with no EV account, who signs
+up and is a volunteer by the time they land — **ends in `TIER_INELIGIBLE`**. It does not show up in
+testing because all 14 existing connected profiles happen to read `verified`, including one
+created 2026-12-08.
+
+We have not decided how to handle it and are not asking you to do anything yet. The three options
+we can see are: lower `volunteer.required_tier` to NULL (which would be the third role hand-lowered
+past this gate — see CA_0388), route new sign-ups through becoming Connected before the grant, or
+accept a "not yet eligible" state. **The first two are yours.** If you have a view on which is
+right, or on what normally flips `verification_status` to `verified`, that would settle it quickly.
+
+### 2.2 A question that may become a second ask
+
+`LIVE_LOGIN_URL` on our side is `accounts.empowered.vote/login?redirect=https://civicspaces.empowered.vote`
+— path-less, which is why we stash and replay. Our design assumes a brand-new **sign-up** (not
+sign-in) also returns to the civicspaces origin. If it finishes somewhere else, such as
+`app.empowered.vote`, our stash is never replayed and the one case this feature exists for fails
+silently. We will measure it before building; if it needs changing, that is a second ask and we
+would rather raise it now than late.
+
 ---
 
 ## 3. What we depend on and ask you not to change silently
