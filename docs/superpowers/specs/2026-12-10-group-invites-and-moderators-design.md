@@ -272,11 +272,24 @@ So the invite does not route around the tier gate; it walks the person through i
 
 What that actually involves, read from the live database rather than assumed:
 
-- `connect.connected_profiles.verification_status` defaults to `'pending'`, but **the default is
-  vestigial**. The only thing that creates a profile is `complete_connect_flow`, which inserts
-  `verification_status = 'verified'` as a literal. There is no review step and no pending queue.
-  🔴 So "verified" here means **"completed the Connect flow"**, not "a human checked them". Do not
-  write copy that implies review.
+- 🔴 **CORRECTED 2026-12-10 by ev-accounts — what follows in this bullet was wrong when written.**
+  I claimed `complete_connect_flow` was the only thing that creates a profile, so "verified" meant
+  "completed the Connect flow". **Three** paths write `verified` as a literal:
+  `complete_connect_flow`, `connect.signup_with_invite` (both overloads, stamping
+  `verification_method = 'invite'`) and `public.promote_to_connected` (`'admin_promotion'`). And
+  of the 14 live profiles, **not one came from the Connect flow**: 11 are `invite`, 1
+  `admin_manual`, 1 `admin_promotion`, 1 null. All 14 read `verified`.
+
+  So "verified" means **"has a Connected profile, by one of three paths, none of which has a
+  review step"**. Copy written to "went through Connect" would be wrong for **every account we
+  currently have**. Write it to the thing that is true — *the person reached Connected tier* —
+  and still never imply review. The original warning survives its own bad reasoning: do not write
+  copy that implies a human checked them.
+
+  On `'pending'`: vestigial in the data (0 of 14), **not** vestigial in the schema. The column
+  default stands, and ev-accounts flag `upsertConnectedProfile` as able to reach it. See §12.4c —
+  that call actually writes *our* table, which has no such column, so their hazard and ours are
+  different hazards behind the same guard.
 - The flow is `POST /api/connect/step` (display name, legal name, region, home address) then
   `POST /api/connect/complete`. Legal name and raw address are sealed into `id_vault`. It is a real
   identity step, not a checkbox — which is the point, and also the drop-off risk.
@@ -756,19 +769,46 @@ meant to be, it is not running, and no guard watches it. 🔴 This is a prerequi
 polish item: the invite flow's first step is a lookup, and the lookup is currently unreliable in
 the one way that matters.
 
-Three things to settle before building, and the first is the one that decides the others:
+**12.4a What `civic_spaces.connected_profiles` is — ANSWERED 2026-12-10, by reading the code
+rather than by asking.** It is a **lazily-populated cache, written only by us, only on
+assignment.** `upsertConnectedProfile` (`ev-accounts`
+`backend/src/civic_spaces/services/sliceAssigner.ts:183`) does an
+`INSERT … ON CONFLICT (user_id) DO UPDATE` against an **unqualified** `connected_profiles`, and
+that connection pins `search_path TO civic_spaces, public`
+(`backend/src/civic_spaces/config/database.ts:58`). So the write lands in **our** table, and it
+fires from `POST /api/civic-spaces/assign` — which this app calls on every page load.
 
-- **12.4a What is `civic_spaces.connected_profiles` supposed to be?** A cache ev-accounts pushes
-  to, a view we never got around to making, or a table this app owns? The answer decides whether
-  the fix is a sync job, a migration to a view, or a backfill. **This is a question for
-  ev-accounts, and it belongs in the hand-over note.**
-- **12.4b Must the demo personas come out of it?** They are `tier: 'connected'` rows for accounts
-  that do not exist. Removing them is not obviously this project's call, but inviting one is a
-  visible failure.
-- **12.4c Should the search filter on tier at all?** If the directory is fixed to mirror
-  `connect.connected_profiles`, every row in it is Connected by construction and no filter is
-  needed. If it stays a separate table, the invite path needs its own check — and a stale copy is
-  then deciding who may be invited, which is the wrong place for that decision.
+🔴 **Therefore the directory is "everyone who has ever opened Civic Spaces", not "everyone who is
+Connected"** — and for an invite flow that is exactly backwards. The people a moderator most wants
+to invite are the ones who have never been here, and they are precisely the rows that do not
+exist. The seven missing accounts are not a broken sync; they are the mechanism working as built.
+Nothing is going to backfill them, because nothing can: the row is created by the person's own
+visit.
+
+This is now a design input, not a defect to hand off. The invite flow cannot source its "who can I
+invite?" list from this table. It needs a lookup against the platform's own Connected accounts,
+which means an ev-accounts endpoint or an RPC — **a new ask, and the one thing §12 adds to §8.**
+
+**12.4b The demo personas stay a problem, and now we know why they read as Connected.** See 12.4c
+— it is the same cause. Inviting one is a visible failure, and they are reachable by
+`useMemberSearch` today.
+
+🔴 **12.4c The directory's `tier` column cannot be used as the Connect check. It is a default, not
+a fact.** `civic_spaces.connected_profiles` has **no `verification_status` column at all**, and
+`tier` is `DEFAULT 'connected'`. `upsertConnectedProfile` inserts without naming `tier`. So every
+row in this table reads `connected` whatever the person's real platform tier is, and the four
+`fake-author-…` rows read `connected` for the same reason — not because anyone decided they were.
+
+The guard that keeps this honest today is a **403 to an Inform caller in
+`POST /api/civic-spaces/assign`, above that line**. It is load-bearing in a way its comment does
+not say, and ev-accounts flagged the same guard in their reply for a related reason — though they
+aimed the warning at `connect.connected_profiles`, which is a different table with a different
+hazard (see the reply note). If that guard is ever removed, the first Inform caller appears in
+this directory marked Connected, and an invite flow that trusted `tier` would then invite someone
+who cannot hold the `volunteer` role.
+
+**So the Connect check belongs on the platform's side, at invite time, through the same endpoint
+that does the lookup.** Not on a local column that is a default.
 
 ### 12.5 What is still open
 
