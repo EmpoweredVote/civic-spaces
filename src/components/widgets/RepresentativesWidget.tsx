@@ -2,7 +2,7 @@ import { useState } from 'react'
 import Skeleton, { SkeletonTheme } from 'react-loading-skeleton'
 import 'react-loading-skeleton/dist/skeleton.css'
 import type { PoliticianFlatRecord } from '../../types/representatives'
-import { BRANCH_ORDER, getRepPhoto } from '../../types/representatives'
+import { findPrimaryRep, getRepPhoto, sortRepsForSidebar } from '../../types/representatives'
 import { WidgetCard } from './WidgetCard'
 import { useIsDarkMode } from '../../hooks/useIsDarkMode'
 
@@ -77,65 +77,15 @@ export function RepresentativesWidget({ reps, isLoading }: RepresentativesWidget
     )
   }
 
-  const sortedReps = [...reps]
-    .filter((rep) => {
-      if (rep.is_vacant) return false
-      // Only keep President/VP from NATIONAL_EXEC — secretaries are appointed
-      if (rep.district_type === 'NATIONAL_EXEC') {
-        return rep.office_title.toLowerCase().includes('president')
-      }
-      // Only keep statewide elected constitutional officers from STATE_EXEC.
-      // Appointed officials (PUC commissioners, agency secretaries, etc.) are
-      // excluded by not matching any of the known elected titles.
-      if (rep.district_type === 'STATE_EXEC') {
-        const t = rep.office_title.toLowerCase()
-        return (
-          t.includes('governor') ||
-          t.includes('attorney general') ||
-          t.includes('secretary of state') ||
-          t.includes('treasurer') ||
-          t.includes('controller') ||
-          t.includes('comptroller') ||
-          t.includes('commissioner of insurance') ||
-          t.includes('insurance commissioner') ||
-          t.includes('superintendent') ||
-          t.includes('equalization')
-        )
-      }
-      return true
-    })
-    .sort((a, b) => {
-      const orderA = BRANCH_ORDER[a.district_type] ?? 99
-      const orderB = BRANCH_ORDER[b.district_type] ?? 99
-      if (orderA !== orderB) return orderA - orderB
-      // Within STATE_EXEC, Governor first then Lieutenant Governor
-      if (a.district_type === 'STATE_EXEC') {
-        const titlePriority = (title: string) => {
-          const t = title.toLowerCase()
-          if (t === 'governor') return 0
-          if (t.includes('lieutenant governor')) return 1
-          return 2
-        }
-        return titlePriority(a.office_title) - titlePriority(b.office_title)
-      }
-      // Within LOCAL, the Mayor leads the city council. Real Essentials data
-      // doesn't tag the mayor with a distinct district_type — LOCAL covers
-      // both — so this has to go by office_title instead.
-      if (a.district_type === 'LOCAL') {
-        const isMayor = (title: string) => title.toLowerCase().includes('mayor')
-        return Number(isMayor(b.office_title)) - Number(isMayor(a.office_title))
-      }
-      return 0
-    })
+  // 🔴 Both rules live in types/representatives.ts, NOT here. They used to be
+  // inline, which is why nothing could test them against a real API payload and
+  // why LA's four-person LOCAL_EXEC went unnoticed. Keep them there.
+  const sortedReps = sortRepsForSidebar(reps)
 
-  // The local executive (mayor/village president/etc.) is the official most
-  // directly tied to this civic slice — highlighted the same way Essentials
-  // marks a "primary" contact, minus party affiliation (deliberately not in
-  // this data model — see the anti-partisan note in types/representatives.ts).
-  const primaryRep =
-    sortedReps.find((r) => r.district_type === 'LOCAL_EXEC') ??
-    sortedReps.find((r) => r.district_type === 'LOCAL' && r.office_title.toLowerCase().includes('mayor')) ??
-    null
+  // The chief executive of the place — highlighted the same way Essentials marks
+  // a "primary" contact, minus party affiliation (deliberately not in this data
+  // model — see the anti-partisan note in types/representatives.ts).
+  const primaryRep = findPrimaryRep(sortedReps)
 
   // Every US address has 2 Senators + 1 House Representative — if the list
   // has federal executive officials but neither of those, this is known-

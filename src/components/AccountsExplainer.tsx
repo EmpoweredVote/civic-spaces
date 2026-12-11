@@ -16,20 +16,38 @@ import { FOCUS } from './explore/exploreUi'
  * a thread is a dead end for everyone who arrives that way. Hence the way back into
  * the square at the bottom, which is a link and not browser history.
  *
- * 🔴 THE TIER MODEL HAS TWO DISAGREEING DEFINITIONS AND THIS PAGE DEPENDS ON
- * NEITHER. `empowered-vote-primer.md` § Account Architecture says *"Presence of a
- * child record IS the tier. No record = Inform."* — tiers are additive child tables.
- * `civic_spaces.connected_profiles` instead carries a `tier text CHECK (tier IN
- * ('connected','inform'))` column, which is a status flag on a wide record: the
- * exact shape the primer says never to use. These are two different models of the
- * same fact and one of them is wrong.
+ * 🔴 THE TIER QUESTION IS SETTLED — 2026-12-10 — AND THIS PAGE STILL DEPENDS ON
+ * NEITHER ANSWER. This header used to say the model had two disagreeing
+ * definitions and that the discrepancy belonged to ev-accounts. It was raised
+ * there, and they answered:
  *
- * Do not reconcile them here, and do not make this page read either one. Phase 18's
- * rules are membership-based and need no tier signal at all (D-48) — the copy below
- * is descriptive prose, not a rendering of anybody's data. The discrepancy belongs
- * to ev-accounts, which owns identity; raise it there. Quietly picking one in this
- * repo would make Civic Spaces the place the platform's tier model was decided by
- * accident.
+ *   **The tier is DERIVED.** `empowered-vote-primer.md` § Account Architecture —
+ *   *"Presence of a child record IS the tier. No record = Inform."* — is the model
+ *   the platform actually runs on. `backend/src/lib/profileService.ts:190`
+ *   computes it from an active `empower.empowered_profiles` row, falling back to a
+ *   `connect.connected_profiles` row. **No `tier` column exists anywhere in the
+ *   platform's own schemas**; the only ones in the database are
+ *   `civic_spaces.connected_profiles.tier` and the `public` view over it.
+ *
+ * So ours is a CACHE of that derivation, with exactly one writer —
+ * `upsertConnectedProfile`, which has named the column since 2026-12-10 and
+ * refreshes it on every assign. Before that date nothing had ever written it on
+ * purpose and every row read `connected` from the column default, which is why
+ * `MemberDirectory`'s Empowered badge had never rendered for anyone.
+ *
+ * 🔴 Two rules that came with the answer, and they outlive this file:
+ *   1. **Never use that column as an eligibility check.** It is trustworthy only
+ *      for a row its writer has just refreshed. Ask the API instead.
+ *   2. **The primer's rule still stands for new design.** A status flag on a wide
+ *      record is the shape it says not to use. This column is kept because the
+ *      directory renders it, not because the shape was endorsed.
+ *
+ * The live constraint is `CHECK (tier IN ('connected','inform','empowered'))` —
+ * three values. This header said two until 2026-12-10.
+ *
+ * Do not make this page read any of it. Phase 18's rules are membership-based and
+ * need no tier signal at all (D-48) — the copy below is descriptive prose, not a
+ * rendering of anybody's data.
  */
 export default function AccountsExplainer() {
   const [, navigate] = useLocation()
