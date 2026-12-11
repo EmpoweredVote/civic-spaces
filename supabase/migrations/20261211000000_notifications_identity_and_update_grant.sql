@@ -55,10 +55,25 @@
 -- `anon` is untouched: it holds no privilege on this table and these policies are
 -- `TO authenticated`.
 --
--- After applying: `NOTIFY pgrst` below, then `npm run check:anon-read` (CLAUDE.md: after any
--- migration touching civic_spaces).
+-- ---------------------------------------------------------------------------
+-- APPLIED to production 2026-12-11. Verified, in this order:
+-- ---------------------------------------------------------------------------
+--   * before: both policies read `sub`; `authenticated` held SELECT and ZERO update column grants.
+--   * the DO $$ post-verify block below passed inside the same transaction.
+--   * after, re-read from the catalog independently of that block: both policies read
+--     current_user_id(); exactly one UPDATE column grant, on is_read; 0 of 30 policies in the
+--     schema still read `sub`; `anon` holds nothing on this table.
+--   * end to end in a transaction that ended ROLLBACK, as `authenticated` with a realistic WorkOS
+--     claim set (sub = user_01…, internal UUID in external_id):
+--         rows visible 2 (the same token saw 0 before the change); UPDATE 2, both then read;
+--         control UPDATE event_type -> permission denied; a different external_id -> 0 rows;
+--         anon -> permission denied. Production re-read after: 6 rows, 0 read. Unaltered.
+--   * `NOTIFY pgrst` below, then `npm run check:anon-read`: 46 PASS, 0 FAIL, 5 NOT RUN (section 4
+--     needs the four viewer JWTs from SUPABASE_JWT_SECRET, which this session cannot read; none of
+--     them concerns this table). Pointed at ANON_READ_PUBLIC_PLACE=federal:US — the guard's default
+--     city:1805860 holds zero posts, which fails two RPC assertions on fixture shape, not exposure.
 --
--- NOT YET APPLIED.
+-- Reported to the accounts team in docs/ACCOUNTS-NOTE-6-…-2026-12-11.md.
 
 BEGIN;
 
