@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
+import { toast } from 'sonner'
 import { supabase } from '../lib/supabase'
 import { useAuth } from './useAuth'
 import { isSyntheticUserId } from '../lib/devMockData'
@@ -87,6 +88,12 @@ export function useMarkNotificationRead() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications', userId] })
     },
+    // This mutation failed silently in production for months: `authenticated` held SELECT and
+    // no UPDATE on the table, so PostgREST refused every call, the mutation rejected, and with
+    // no onError nothing reached the member — the badge simply never cleared. Say so out loud.
+    onError: () => {
+      toast.error('Could not mark that as read')
+    },
   })
 }
 
@@ -111,6 +118,9 @@ export function useMarkAllNotificationsRead() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications', userId] })
+    },
+    onError: () => {
+      toast.error('Could not mark all as read')
     },
   })
 }
