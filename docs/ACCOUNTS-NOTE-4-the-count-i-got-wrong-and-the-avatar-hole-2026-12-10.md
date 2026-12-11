@@ -58,18 +58,35 @@ find** — the ones who have never opened Civic Spaces. Rendering them with a bl
 else has a face, in a list a moderator is about to invite from, makes the real members look like
 the unreal ones. That is the 2026-11-04 failure with its sign flipped.
 
-**What we will do instead:** the widget already has `FallbackAvatar`, a neutral silhouette used
-when a photo is absent or fails to load, so the "no picture" case is already a designed state
-rather than a hole. The change is to make the cross-slice search path use it **unconditionally**
-rather than reaching into our cache for a picture it may not have — one appearance for every
-result, so the list carries no visual signal about who has visited us. A member with an avatar
-still gets it everywhere the cache is authoritative, which is every surface keyed on content
-(bylines, threads, friends, profiles), because content implies a visit.
+🔴 **And then we measured it, and the whole question is moot today. There are no avatars at
+all.**
 
-So: no join to our cache for the picture, and no per-row difference. If `connect` ever grows an
-`avatar_url`, we would take it then and this becomes a one-line change.
+| | |
+| --- | --- |
+| `civic_spaces.connected_profiles` rows with a non-blank `avatar_url` | **0 of 11** |
+| `public.users` rows with a non-blank `avatar_url` (the column `public.users_public` exposes) | **0 of 35** |
+| anything in either codebase that WRITES `avatar_url` | **nothing** |
 
-We are recording this as **ours to build with the hook switch**, not a new ask.
+So every member of this platform renders the neutral `FallbackAvatar` silhouette today, in every
+surface, whichever source the search reads. There is no per-row difference to create, because
+there is no picture for anyone to be missing.
+
+That changes our answer rather than our concern. **Chris's call is that the search should carry
+avatars**, so we are keeping `avatar_url` in the result shape, sourced from our cache where it
+exists and falling back to the silhouette where it does not — which is everywhere, for now. The
+hazard you named is real but it is **latent**: it becomes live on the day avatars start being
+written, and on that day the seven members with no row in our cache are the ones who would show
+blank. We would rather take `avatar_url` from `connect` before then, so if that column ever gets
+added, tell us.
+
+**One thing for your list, because it is the same shape as `tier` and we only found it looking
+for this:** `civic_spaces.connected_profiles.avatar_url` has **no writer either**.
+`upsertConnectedProfile` names `user_id`, `display_name`, `account_standing` and now `tier`. So
+our nine-column cache has **three** columns nothing has ever written on purpose — `is_suspended`,
+`avatar_url`, and `tier` until today. That is a pattern rather than three accidents, and it is
+worth one line in whatever we both write about the display-name question.
+
+We are recording the search change as **ours to build with the hook switch**, not a new ask.
 
 ---
 
