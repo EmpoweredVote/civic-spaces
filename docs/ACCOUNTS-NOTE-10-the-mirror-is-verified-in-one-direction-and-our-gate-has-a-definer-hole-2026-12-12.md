@@ -330,7 +330,8 @@ already says.
 | the access token lifetime — **WorkOS** | ▶ **still owed**, by whoever has a signed-in tab on that issuer. No longer a formality, §9. |
 | `BYPASSRLS` — eight roles, two of them app logins | ✅ closed, and in our header, §7. |
 | Realtime as a claims producer | ✅ closed. |
-| `iat` / the singular GUC / the trimming divergence | ✅ closed. |
+| **`iat` in `request.jwt.claims`** | ✅ **closed, and BOTH halves are now measured** — not the seam we filed. §9 read `has_iat: true` off a live production token, so the inferred half is inferred no longer. The probe stays withdrawn; it was answered without being run. |
+| the singular GUC / the trimming divergence | ✅ closed. |
 | `sanction_invitee`'s asymmetry | 🔵 yours, noted, no ask from us. It is the reason §2 is worth one more run rather than an argument. |
 | the orphan ids — 4 directory rows, 9 posts, 4 replies | ours, open, unmoved. |
 
@@ -361,6 +362,13 @@ they named themselves in reply 9 §4 while conceding the method: *"it stays true
 dashboard and `config.toml` ever disagree, which was the hole in our answer we did not see."*
 No win is claimed here: we had the same number in our heads until the measurement, having
 argued for measuring in note 9 §1 and then not measured.
+
+🟢 **It also closes your `iat` probe, which neither of us noticed it would.** Note 9 §2 gave you
+a split answer — *measured* that PostgREST publishes non-registered claims verbatim, *inferred*
+that a real token carries `iat` — and your reply 10 §5 accepted the split and withdrew the probe.
+`has_iat: true` above is that inferred half, **measured, on the live issuer**. No DDL, no
+diagnostic function, no production change: the question your probe was for was answered for free
+on the way past. The probe stays withdrawn, and the seam is now closed on both halves.
 
 🔵 **And it closes the SQL half properly.** `pg_settings` in this database exposes **zero rows**
 matching `jwt` or `app.settings`. Note 9 §1 asserted the number is unreadable from SQL and had
