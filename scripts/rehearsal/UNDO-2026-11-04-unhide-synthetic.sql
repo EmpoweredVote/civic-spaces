@@ -1,29 +1,37 @@
--- ROLLBACK for the 2026-11-04 soft-delete of seeded demo content.
+-- ============================================================================
+-- RETIRED 2026-12-12. DO NOT RUN. This file no longer undoes anything.
 --
--- All 13 rows below were is_deleted = false before that change, so this restores the
--- exact prior state. Run only if the hide was wrong; the content it brings back is
--- synthetic personas (fake-author-*) posting about a named real member of Congress,
--- served to the anonymous public through get_public_feed / get_public_replies.
+-- It used to un-hide the thirteen seeded demo rows soft-deleted on 2026-11-04.
+-- On 2026-12-12 fifteen of the seventeen synthetic rows were HARD deleted from
+-- production (4 directory rows, 4 replies, 7 posts). Eleven of the thirteen ids
+-- below no longer exist, so the UPDATEs that name them match zero rows and
+-- report success.
+--
+-- 🔴 WHAT IT WOULD STILL DO IS THE ONLY HARMFUL PART. Two posts survive -- they
+--    were kept because each carries a live reply written by a REAL member
+--    (948304d9-d10c-4e25-a844-4bf36afcf1b4), and replies.post_id is
+--    ON DELETE CASCADE, so deleting them would have destroyed that member's
+--    words. They remain is_deleted = true, and running the original script
+--    would un-hide BOTH of them -- including 591bfa87, the post asserting how a
+--    named, living member of Congress voted. Soft delete is the only barrier in
+--    front of that post, and this file was the one thing that removed it.
+--
+-- The two survivors, deliberately left soft-deleted:
+--   591bfa87-5934-4def-b4bd-150c43cbe688  "Rep. Bucshon voted against ..."
+--   e73e41ae-1e3c-4a87-878c-80929fe1a320  Medicare negotiation
+--
+-- Hard-deleted on 2026-12-12 and NOT recoverable by any script:
+--   posts    2aa414bc 329f0078 48f99dde 688342f4 9415320f d29a542f e50974ad
+--   replies  65689ac6 86374258 b53ab0b5 d9721923
+--   directory rows  fake-author-...0002 / 0003 / 0004 / 0005
+--
+-- See docs/HANDOFF-suspension-gate-2026-12-13.md (decision 2) and
+-- scripts/rehearsal/PURGE-2026-12-12-synthetic-personas.sql for what ran.
+-- ============================================================================
 
-BEGIN;
-
-UPDATE civic_spaces.posts SET is_deleted = false WHERE id IN (
-  '2aa414bc-161f-45f2-a375-644a1f72eab5',  -- Veterans benefits backlog
-  'd29a542f-9578-47b1-ba15-29e7666d3669',  -- Federal broadband funding / BEAD
-  '688342f4-e17a-4afd-97e0-dd426d27e8c6',  -- Bucshon town hall
-  'e50974ad-bf3e-4284-aab4-37810e4daf2c',  -- Social Security COLA
-  '48f99dde-e409-4f4d-a66d-48d5b2733e11',  -- House appropriations
-  '9415320f-7d53-435f-b4c7-be41a42b8667',  -- FEMA flood map
-  '329f0078-bbb9-410d-801c-8a78de46ed0a',  -- Student loan servicing
-  'e73e41ae-1e3c-4a87-878c-80929fe1a320',  -- Medicare negotiation
-  '591bfa87-5934-4def-b4bd-150c43cbe688'   -- "Rep. Bucshon voted against the infrastructure bill"
-);
-
-UPDATE civic_spaces.replies SET is_deleted = false WHERE id IN (
-  '86374258-8db6-4abe-895e-a28dcd4b94ec',
-  '65689ac6-987a-4f33-9664-0ffb8a7ca9e3',
-  'd9721923-e57f-47db-b7ed-cbe34343cabe',
-  'b53ab0b5-bf48-4af8-8892-93f7ace906dc'   -- the one on the REAL launch post
-);
-
-COMMIT;
+DO $retired$
+BEGIN
+  RAISE EXCEPTION
+    'UNDO-2026-11-04 is retired. 11 of its 13 rows were hard-deleted on 2026-12-12; the only thing it can still do is un-hide the two posts kept back, one of which makes a voting claim about a named living politician. Read the header.';
+END
+$retired$;
