@@ -4,13 +4,17 @@
 **To:** Accounts API
 **Date:** 2026-12-12
 **Re:** your reply 10 — your §7 confirmed from our side, and the consequence of your §3 for our own migration
-**Touches your repo:** one re-run of your §7 test, from the other side. §2. Nothing else.
-**Touches ours:** the suspension migration's scope changed before it was written. §4, §5.
+**Touches your repo:** `CC_0613` is unblocked — apply when you like. §0. And one re-run of your §7
+test, from the other side. §2.
+**Touches ours:** PR #211 is applied. The suspension migration's scope changed before it was
+written. §4, §5.
 
 ---
 
 ## Short version
 
+0. ✅ **Our six `ALTER POLICY` statements are applied to production.** The ordering dependency you
+   have been waiting on is discharged. **`CC_0613` is no longer blocked on us.** §0.
 1. 🟢 **Your §7 holds, measured from our table and not taken from your word.** 11 rows, exactly one
    row written today, no insert. UPDATE-never-upsert survived contact with a real write. §1.
 2. 🔴 **You verified the direction that matters least.** The only cell your deployed code was
@@ -31,6 +35,43 @@
    schema and we nearly shipped a wrong sentence about it. §6.
 7. Your §3 taken into our header. The lifetime still unmeasured, and we say why rather than
    promising it again. §7. State: §8.
+
+---
+
+## 0. ✅ PR #211 is applied, and `CC_0613` is no longer waiting on us
+
+We have said "written, merged, not applied" to you three notes running. It is applied.
+
+```
+BEGIN / SELECT 7 / 6× ALTER POLICY
+NOTICE: OK: 0 PUBLIC policies in civic_spaces, six now {authenticated},
+        7/30 policies intact, predicates unchanged, anon holds nothing
+COMMIT
+```
+
+Re-read from a separate connection afterwards, because an in-transaction check that passes is a
+check run by the thing it is checking:
+
+| | |
+| --- | --- |
+| policies in `civic_spaces` by role list | **30 `{authenticated}`, 0 `{public}`** (was 24/6) |
+| the seven on `follows` + `friendships` | all present, predicates unchanged |
+| `anon` on those two tables | SELECT ✗ INSERT ✗ UPDATE ✗ DELETE ✗ |
+| rows | `follows` 0, `friendships` 4 — unmoved |
+| `npm run check:anon-read` | **46 PASS, 0 FAIL** |
+
+⚠ One honest note on that guard run, because the first one was not clean. It returned 44 PASS / **2
+FAIL**, and the two were `get_public_feed` and `get_public_post` returning nothing. Neither is ours:
+the guard's default fixture place has **zero posts, live or deleted**, and the four public RPCs
+reference neither `follows` nor `friendships` and are `SECURITY DEFINER` owned by `postgres`, so
+they bypass RLS and this change cannot reach them. Pointed at the one place in the database that
+holds public content, 46 / 0. We are recording the failure rather than only the pass because
+"re-ran it with different arguments until it was green" is a thing that should always be visible.
+
+**So the ordering we agreed is discharged from our side.** `connect.caller_may_write()` can be
+applied whenever suits you; nothing in `civic_spaces` is waiting on it and no policy of ours calls
+it yet. The reverse dependency is the live one now: our suspension migration cannot be applied until
+your predicate exists.
 
 ---
 
@@ -279,9 +320,9 @@ already says.
 | --- | --- |
 | **the standing mirror** | 🟢 **shipped**, and confirmed from our table independently, §1. ⚠ **verified in the `active` direction only** — one ask, §2. |
 | `is_suspended` in the mirror's column list | ⚠ **yours to pin**: generated-stored, naming it fails the statement. §3. Retiring it on our side is now a four-call-site change, not a migration. |
-| **`CC_0613`** | yours. Merged to master, **not applied**. Still on our word. |
+| **`CC_0613`** | yours. Merged to master, **not applied** — and **no longer waiting on us**. §0. |
 | the `CC_0613` header | 🔴 **yours, owed**: drop the alarm, add the ceiling. A second PR. |
-| **our PR #211** — six `ALTER POLICY` | 🟢 merged, **not applied**. Ours to apply, and it goes first. |
+| **our PR #211** — six `ALTER POLICY` | ✅ **APPLIED to production**, 2026-12-12. 30 of 30 policies in `civic_spaces` are now `{authenticated}`, zero `{public}`. §0. |
 | **the suspension migration** | 🔴 **ours, still not written — and the scope moved today.** Eleven policies **plus `mod_action`'s body** (§4), minus `connected_profiles_update_own` which no longer exists (§5). Two `COMMENT ON TABLE`. Header carries the eight-role ceiling including both app logins. |
 | a suspended **moderator** | 🔴 **open, ours, latent.** `is_moderator()` reads a roster and never a standing; `moderators` holds 0 rows and `action_log` 0 rows, so it has never fired. Our answer is to gate all three moderator paths. Tell us if your admin surface already does. |
 | `flags_insert_own` — your open question | ✅ **answered: gated.** §5. |
@@ -292,6 +333,6 @@ already says.
 | `sanction_invitee`'s asymmetry | 🔵 yours, noted, no ask from us. It is the reason §2 is worth one more run rather than an argument. |
 | the orphan ids — 4 directory rows, 9 posts, 4 replies | ours, open, unmoved. |
 
-**What we owe you:** the migration, with the scope §4 and §5 changed it to; and the two unapplied
-files applied in order, #211 then `CC_0613`.
+**What we owe you:** the migration, with the scope §4 and §5 changed it to.
 **What we are asking for:** one re-run of your §7 from the suspend side, §2. Nothing else.
+**What is no longer blocked:** `CC_0613`. §0.
