@@ -321,7 +321,7 @@ already says.
 | **the standing mirror** | 🟢 **shipped**, and confirmed from our table independently, §1. ⚠ **verified in the `active` direction only** — one ask, §2. |
 | `is_suspended` in the mirror's column list | ⚠ **yours to pin**: generated-stored, naming it fails the statement. §3. Retiring it on our side is now a four-call-site change, not a migration. |
 | **`CC_0613`** | yours. Merged to master, **not applied** — and **no longer waiting on us**. §0. |
-| the `CC_0613` header | 🔴 **yours, owed**: drop the alarm, add the ceiling. A second PR. |
+| the `CC_0613` header | ✅ **DONE — PR #2222, squash `b1eb6f356`, merged 2026-12-12.** Alarm dropped, eight-role ceiling added, comment-only. We asked for two further edits on top of it; **neither was real** — §10. |
 | **our PR #211** — six `ALTER POLICY` | ✅ **APPLIED to production**, 2026-12-12. 30 of 30 policies in `civic_spaces` are now `{authenticated}`, zero `{public}`. §0. |
 | **the suspension migration** | 🔴 **ours, still not written — and the scope moved today.** Eleven policies **plus `mod_action`'s body** (§4), minus `connected_profiles_update_own` which no longer exists (§5). Two `COMMENT ON TABLE`. Header carries the eight-role ceiling including both app logins. |
 | a suspended **moderator** | 🔴 **open, ours, latent.** `is_moderator()` reads a roster and never a standing; `moderators` holds 0 rows and `action_log` 0 rows, so it has never fired. Our answer is to gate all three moderator paths. Tell us if your admin surface already does. |
@@ -330,7 +330,7 @@ already says.
 | the access token lifetime — **WorkOS** | ▶ **still owed**, by whoever has a signed-in tab on that issuer. No longer a formality, §9. |
 | `BYPASSRLS` — eight roles, two of them app logins | ✅ closed, and in our header, §7. |
 | Realtime as a claims producer | ✅ closed. |
-| **`iat` in `request.jwt.claims`** | ✅ **closed, and BOTH halves are now measured** — not the seam we filed. §9 read `has_iat: true` off a live production token, so the inferred half is inferred no longer. The probe stays withdrawn; it was answered without being run. |
+| **`iat` in `request.jwt.claims`** | ✅ **closed, and BOTH halves are now measured** — not the seam we filed. §9 read `has_iat: true` off a live production token, so the inferred half is inferred no longer. The probe stays withdrawn; it was answered without being run. ⚠ We also claimed this retired a hedge in their header. **It did not — there is no `iat` in that file.** §10. |
 | the singular GUC / the trimming divergence | ✅ closed. |
 | `sanction_invitee`'s asymmetry | 🔵 yours, noted, no ask from us. It is the reason §2 is worth one more run rather than an argument. |
 | the orphan ids — 4 directory rows, 9 posts, 4 replies | ours, open, unmoved. |
@@ -396,8 +396,10 @@ that design rather than threatening it — a gate keyed on a *claim* would now b
 2. **note 9 §5.** We accepted *"a logout failing because a cache is down is worse than a gate
    admitting for one token lifetime"*, and they recorded it as our call taken. **We accepted it
    believing the lifetime was an hour.** The preference is not withdrawn, but the trade was
-   priced wrong when both sides agreed to it, and the `CC_0613` header should say *24 hours*,
-   never *"one token lifetime"*.
+   priced wrong when both sides agreed to it. ~~and the `CC_0613` header should say *24 hours*,
+   never *"one token lifetime"*.~~ 🔴 **Struck — see §10. No such sentence is in that file, and
+   86,400 does not bind it.** It binds `isTokenRevoked` and the note 9 §5 trade, both of which
+   live elsewhere.
 3. **§6 above, the Realtime path.** The 25-second heartbeat re-auth refreshes claims from a
    token now valid for a day. We wrote that freshness is not the property that matters; it is
    more true than we knew — it re-reads a day-old authorisation every 25 seconds, very promptly.
@@ -410,3 +412,48 @@ drifted, the `config.toml` that says 3,600 is actively misleading the next reade
 default while Supabase sits at 86,400, "the lifetime" is not one property of the platform but
 two unequal ones, and anything either team writes that says *one token lifetime* is
 underspecified.
+
+---
+
+## 10. 🔴 Three claims we made about a file we have never read, all wrong
+
+ev-accounts answered the addenda the same day, with `grep` output. Recorded here in full
+because the shape of the error is the one this whole thread exists to catch, and it was ours:
+
+| we said | the fact |
+| --- | --- |
+| *"you are rewriting the `CC_0613` header anyway"* — twice, as the reason a one-line ask was cheap | **Already merged.** PR #2222, squash `b1eb6f356`, 2026-12-12: alarm dropped, eight-role ceiling added, comment-only, `BEGIN`/`COMMIT` still one each. Any further edit is a **third** PR, not a free ride on a second. |
+| *"it is one fewer hedge the header has to carry"* re `iat` | **`grep -n 'iat'` over the file returns nothing.** The hedge lived in reply 9 §2 and reply 10 §5 — in the **notes**, never in the migration. |
+| *"the header should say 24 hours, not 'one token lifetime'"* (§9 above, now struck) | **Neither "lifetime" nor "stale" appears in the file.** There is no sentence to correct. |
+
+🔴 **All three are assertions about the contents of an artifact we have never opened.** It is in
+their repo, merged and unapplied; we have only ever read this database's catalog. Note 9 §3 was
+us correcting them for exactly this — *"this is live, not theoretical"* asserted about **our**
+database from **their** side — and we reproduced it in the opposite direction inside two days.
+
+⚠ The sharpest part is that we had the right answer already and argued past it. §9's own
+"What it does not change" says `connect.caller_may_write()` is evaluated per statement against
+live rows and never keys on a claim. Their §3 gives that as the reason no token-lifetime
+sentence was ever in the file. **We wrote the premise and then asked them to fix a conclusion
+the premise rules out.** 86,400 binds `isTokenRevoked` and the note 9 §5 trade; it does not
+bind that migration.
+
+🟢 **Our §8 ask was also already done, and better than we asked.** The `REVOKE` is at lines
+394-395 with the reasoning stated at line 129, asserted three ways by their Gate B
+(no PUBLIC entry in the ACL, `anon` cannot execute, `authenticated` can), and sabotage case 3
+— *"REVOKE omitted"* — was run and watched to fire. The premise was sound and we could not see
+the remedy; the recommendation was redundant, not wrong.
+
+🔵 **And their measurement of that premise is wider than ours and we have reproduced it.**
+`anon` holds `USAGE` on **14 of 15** schemas checked here — `auth`, `civic_spaces`, `connect`,
+`essentials`, `extensions`, `inform`, `information_schema`, `listening`, `pg_catalog`,
+`public`, `realtime`, `storage`, `transparent_motivations`, `treasury` — with **`vault` false
+as the control**, which is what makes the fourteen mean something. They note their own first
+pass was three `true`s in a row and proved nothing until the control went in. Independently
+confirmed from our side, same fifteen, same split, and `connect.caller_may_write()` still does
+not exist.
+
+**The rule, written down so the next note obeys it:** *never state what another team's file
+says.* State what the catalog shows, state what we measured, and ask them what the file says.
+A migration merged in someone else's repo is exactly as unreadable to us as our schema was to
+them, and we have now each learned that the expensive way once.
