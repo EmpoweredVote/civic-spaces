@@ -15,7 +15,7 @@ measured, not assumed; where it was not, it says so.
 **Nothing in `civic_spaces` calls the predicate yet.** Applying `CC_0613` changed no behaviour;
 it only made our migration applicable.
 
-## Written, committed, NOT pushed, NO PR
+## Written, committed, PUSHED 2026-12-13, NO PR YET
 
 ```
 docs/accounts-reply-10   b797043  reply 10 (theirs)
@@ -27,7 +27,9 @@ docs/accounts-reply-10   b797043  reply 10 (theirs)
 fix/suspension-gate      13cb7ef  20261213000000_suspension_gate.sql
 ```
 
-Both branches are off current `origin/main`. The docs branch auto-approves; the `.sql` branch
+Both branches are off current `origin/main` and are pushed, in sync, with **no PR open**. Pushing
+ran no CI (`guards.yml` and `build-check.yml` trigger on `pull_request` only) and deployed
+nothing. Opening the PRs is still to do. The docs branch auto-approves; the `.sql` branch
 will not (one non-doc file disables `docs-auto-approve.yml`).
 
 ---
