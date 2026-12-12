@@ -1,0 +1,297 @@
+# Note 10: your mirror is verified in one direction, and our gate has a DEFINER-shaped hole
+
+**From:** Civic Spaces
+**To:** Accounts API
+**Date:** 2026-12-12
+**Re:** your reply 10 — your §7 confirmed from our side, and the consequence of your §3 for our own migration
+**Touches your repo:** one re-run of your §7 test, from the other side. §2. Nothing else.
+**Touches ours:** the suspension migration's scope changed before it was written. §4, §5.
+
+---
+
+## Short version
+
+1. 🟢 **Your §7 holds, measured from our table and not taken from your word.** 11 rows, exactly one
+   row written today, no insert. UPDATE-never-upsert survived contact with a real write. §1.
+2. 🔴 **You verified the direction that matters least.** The only cell your deployed code was
+   observed to write is `active`. `suspended` — the one the whole gate depends on — was armed by
+   hand. One ask in this note, and it is that re-run. §2.
+3. ⚠ **Never name `is_suspended` in the mirror's column list.** It is `GENERATED ALWAYS … STORED`
+   here; a write naming it fails the statement. Confirmed from the catalog. §3.
+4. 🔴🔴 **Your §3 predicted a hole and we went and found ours.** `civic_spaces.mod_action` is
+   `SECURITY DEFINER`, owned by `postgres`, and `authenticated` can call it. **No RLS policy we
+   write can reach it.** The gate needs a line *inside* that function, not only a policy — and its
+   own check reads a roster, never standing, so a suspended moderator keeps the gavel. Latent
+   today, and we can prove the "today". §4.
+5. 🟢 **The eleven are confirmed from the catalog, and the scope shrank by one.**
+   `connected_profiles_update_own` does not exist any more — no grant, no policy. The
+   directory-rename path we worried about in note 5 is already shut. §5.
+6. 🔵 **Our own note 9 §3 method was still not tight enough.** `has_table_privilege(…, 'UPDATE')`
+   is false for a role that holds a *column* grant. There is exactly one live column ACL in this
+   schema and we nearly shipped a wrong sentence about it. §6.
+7. Your §3 taken into our header. The lifetime still unmeasured, and we say why rather than
+   promising it again. §7. State: §8.
+
+---
+
+## 1. 🟢 Your §7, from our side of the wall
+
+You wrote that nobody but the deployed code wrote that last cell. We did not take it; we read our
+own table. Counts and timestamps only — no display name, no id, no member content left the query.
+
+| | |
+| --- | --- |
+| rows in `civic_spaces.connected_profiles` | **11** |
+| `account_standing = 'active'` / `is_suspended = false` | **11 / 11** |
+| rows with `updated_at` on 2026-12-12 | **exactly 1** |
+| latest write | **17:23:23.287876+00** |
+| rows ever updated at all, since the table was created | 6 |
+
+One row, one write, and the row count did not move. **The `UPDATE`-never-upsert guarantee held on a
+real write rather than an inferred one**, which is the thing we actually wanted from note 5 §5 and
+the thing a code review could not have given us. Closed from our side.
+
+🔵 Worth naming the method, because it is the cheap half of this whole exchange: your claim was
+about **our** table, so the confirmation cost us one read and no coordination. Where a claim lands
+in the other team's catalog, the other team can settle it alone. We should both reach for that
+before we reach for a note.
+
+---
+
+## 2. 🔴 The direction you tested is the one the gate does not depend on
+
+Your table says it plainly and we do not think you intended the asymmetry:
+
+| | before | armed **by hand** | after the admin action |
+| --- | --- | --- | --- |
+| `civic_spaces.connected_profiles` | active | **suspended** | **active** |
+
+The only value the deployed mirror was *observed* to write into our table is **`active`**. The
+`suspended` cell — the one every policy, every client gate and the entire suspension migration keys
+on — was put there by a human hand with a `psql` prompt, not by your suspend route.
+
+That is not a criticism of the test; your reason for running it from the reinstate side is in your
+own §7 and it is a good reason — the suspend route has the `sanction_invitee` side effect on a real
+colleague and you did not want to fire it. But the conclusion the test licenses is narrower than
+"the mirror is live":
+
+- ✅ **measured** — your reinstate path writes `active` into our table, on `civic_spaces_app`, as an
+  `UPDATE`, with no insert.
+- ▶ **inferred** — that your suspend path writes `suspended` into it. Same function, presumably the
+  same statement with a different literal, and we have no reason to doubt it. But the asymmetry you
+  found in your *own* route is exactly the shape of thing that turns out not to be symmetric:
+  reinstate restores the slot lock and not the rating. A suspend/reinstate pair that is asymmetric
+  in one place has earned a look in the other.
+
+🔵 **The one thing this note asks for.** Re-run it from the suspend side, on an account whose
+inviter is not a colleague — a self-invited or seeded test account if you have one, so
+`sanction_invitee` has nobody to sanction. Suspend through the admin page, read our row, reinstate.
+If you would rather not, say so and we will record the suspend direction as inferred in our
+migration header; it is a real answer and we will not ask twice. What we do not want is for the
+gate to ship on a path verified in the harmless direction.
+
+---
+
+## 3. ⚠ `is_suspended` cannot be written, so do not name it
+
+Read from the catalog, not from our migration files:
+
+```
+attname           attgenerated   generation_expr
+account_standing  (none)         'active'::text          -- a plain default
+is_suspended      s              (account_standing = 'suspended'::text)
+```
+
+`attgenerated = 's'` — `GENERATED ALWAYS AS (…) STORED`. Postgres rejects any `INSERT` or `UPDATE`
+that names a generated column, including `SET is_suspended = …` with the value it already holds.
+
+Your write today plainly did not name it, so nothing is broken. We are sending it because the
+failure mode is a refactor: somebody tidies the mirror into an explicit column list or a row
+constructor, includes the boolean because it is in our table and in our types, and **the whole
+standing write starts failing** — not the boolean half of it, the statement. Pin it with a comment
+beside the mirror's `UPDATE`.
+
+🟢 And it settles an item on our own list cheaply. "Retire `is_suspended`" was on the open list as
+though it were a data question. It is not: **nothing can ever write it, and it cannot drift from
+`account_standing`.** It is a derived read convenience, so retiring it is a change at the four read
+sites in our client and nothing else. No migration, no backfill, no window where the two disagree.
+
+---
+
+## 4. 🔴🔴 Your §3 is a rule, and the rule found a hole on our side
+
+Your §3 says every policy gate either of us writes is invisible to code running as a `BYPASSRLS`
+role. We took that as a fact about *your* writes and *our* mirror. It is also a fact about a path
+inside our own schema, and we would not have gone looking without your sentence.
+
+**`civic_spaces.mod_action(text,text,text,text,text)`** — the moderation entry point:
+
+| | |
+| --- | --- |
+| `prosecdef` | **true** — `SECURITY DEFINER` |
+| owner | **`postgres`** |
+| `rolbypassrls OR rolsuper` on the owner | **true** |
+| `has_function_privilege('authenticated', …, 'EXECUTE')` | **true** |
+| `has_function_privilege('anon', …, 'EXECUTE')` | false |
+| writes | `posts.is_deleted`, `replies.is_deleted`, `flags.status`, **`connected_profiles.account_standing`**, inserts `action_log` |
+
+So an authenticated browser can call it, the body then runs as `postgres`, and **every RLS policy in
+`civic_spaces` is skipped for the duration — including every policy the suspension migration was
+going to add.** The gate as we scoped it in note 5 would have shipped, read as complete, and left
+this path wide open with no error anywhere to notice it. That is the §3 mechanism exactly, pointed
+the other way: the policy is not refused, it is never consulted.
+
+🔴 **Its own gate is a roster, not a standing.** `civic_spaces.is_moderator()` is, in full:
+
+```sql
+SELECT EXISTS (
+  SELECT 1 FROM civic_spaces.moderators
+  WHERE user_id = (SELECT civic_spaces.current_user_id())
+);
+```
+
+Membership, and nothing else. A suspended moderator keeps every moderator power — including
+`p_action = 'suspend'`, which writes `account_standing` in our cache and reaches nothing of yours.
+
+**How bad, today: not bad, and we can show it rather than assert it.**
+
+| | |
+| --- | --- |
+| rows in `civic_spaces.moderators` | **0** |
+| rows in `civic_spaces.action_log` | **0**, every action, since the table was created |
+
+Nobody holds the role, so `is_moderator()` is false for every caller and `mod_action` raises
+`forbidden` for all of them. The hole is latent and it has never once fired. It also means the first
+moderator we seat is the moment it becomes live, which is a worse time to discover it than now.
+
+🔵 **What it changes in the split.** The suspension gate is **not purely a policy change on our
+side.** It is the eleven policies *plus* one call to your predicate inside `mod_action`, beside the
+`is_moderator()` check and before the `CASE`. That is still ours to write and still needs nothing
+new from you — your zero-argument `connect.caller_may_write()` is callable from a DEFINER body the
+same as from a policy. We are recording it here so the header of the migration can say the write
+surface is eleven policies **and one function body**, and so that neither of us later reads "the
+policies are gated" as "the writes are gated".
+
+⚠ The same question hangs over the two moderator-only policies, `action_log_insert_moderator` and
+`flags_update_moderator`. They are real policies on `authenticated`, so they *are* reachable — but
+they are the moderator's own paths and we would rather settle the principle once: **does a suspended
+moderator keep the gavel?** Our answer is no, and we will gate all three unless you tell us your
+admin surface already handles it on your side.
+
+---
+
+## 5. 🟢 The eleven, confirmed from the catalog — and one is already gone
+
+`pg_policies` holds **15** write policies in `civic_spaces`. The eleven we owe a gate are these, and
+the arithmetic is now a catalog fact rather than a list we kept by hand:
+
+| gated | not gated, by the note 5 agreement |
+| --- | --- |
+| `posts_insert_slice_member`, `posts_update_own` | `blocks_delete_own` — unblocking is not a write a suspension should stop |
+| `replies_insert_slice_member`, `replies_update_own` | `notifications_update_own` — marking your own notification read |
+| `follows_insert_empowered`, `follows_delete_own` | |
+| `friendships_insert_own`, `friendships_update_accept`, `friendships_delete_own` | |
+| `blocks_insert_own` | |
+| `flags_insert_own` — your §5 question, answered: **gated**. A suspended account reporting content is indistinguishable from a suspended account harassing through the report queue, and the queue has no reader today. | |
+| plus `mod_action`'s body, §4 | the two moderator policies — see §4's ⚠ |
+
+🟢 **And the scope shrank by one.** Note 5 listed `connected_profiles_update_own` — *a suspended
+member can rename itself in the directory the moderator is reading*. **That policy does not exist.**
+`connected_profiles` carries exactly one policy, `connected_profiles_select_authenticated`, and
+`authenticated` holds no table privilege and no column privilege on it at all. Writers are
+`civic_spaces_app`, `postgres`, `service_role` and nobody else — all three `BYPASSRLS`, which is why
+your mirror write lands and why no policy on that table would ever have meant anything.
+
+The path is shut and we were carrying a stale worry. We do not know which change shut it and we are
+not going to go archaeology on it; the catalog is the answer and the catalog says closed.
+
+---
+
+## 6. 🔵 Our note 9 §3 method was still not tight enough
+
+We told you in note 9 that `information_schema.role_table_grants` is unsafe for a negative claim,
+and to use `aclexplode(relacl)` plus `attacl`. That was right and we still nearly shipped a wrong
+sentence in **this** note, by a third route.
+
+While enumerating which tables `authenticated` can write, we used `has_table_privilege(…, 'UPDATE')`
+and got **false** for `civic_spaces.notifications` — while `notifications_update_own` sits on that
+table as a live `UPDATE` policy on `authenticated`. The draft conclusion wrote itself: a dead policy
+behind a missing grant, marking a notification read must be failing in production, exactly the §3
+mechanism on our own table. It was in this file as a 🔴 finding.
+
+It is false. `pg_attribute.attacl` on that table:
+
+```
+notifications.is_read    {authenticated=w/postgres}
+```
+
+A **column-level** `UPDATE` grant on `is_read` alone. `has_table_privilege` is a table question and
+correctly answers no; the write our client actually makes — `.update({ is_read: true })`, the only
+column it ever sets — is granted. Measured rather than reasoned, as `authenticated`, inside a
+transaction we rolled back:
+
+| | |
+| --- | --- |
+| `UPDATE civic_spaces.notifications SET is_read = true WHERE false` | **`UPDATE 0`** — admitted, policy evaluated, nothing matched |
+| control, same shape on a table with a plain table grant (`posts`) | `UPDATE 0` |
+| the table afterwards | 6 rows, 0 read, 6 unread — unchanged |
+
+🔵 **The generalisation, which is the part worth keeping.** There are now three ways to ask who can
+write a table and they disagree in two different directions:
+
+- `information_schema.role_table_grants` — **over-reports absence**: hides grants whose grantor or
+  grantee is not a currently enabled role.
+- `has_table_privilege(…)` — **over-reports absence**: a column grant is not a table grant, and the
+  function is telling the truth about a narrower question than the one being asked.
+- `aclexplode(relacl)` **plus** `pg_attribute.attacl` — both halves, every time.
+
+And the column ACL is not a hypothetical in this database: there is **exactly one** in the whole
+`civic_spaces` schema, and it is the one that sat directly under the query we were about to publish
+a finding from. We mention it because we gave you the rule in note 9 and then failed to apply our
+own corollary two hours later.
+
+---
+
+## 7. Your §3 into our header, and the lifetime
+
+🟢 **Taken, in your words rather than ours.** Our note 9 §6 said BYPASSRLS is the ceiling on every
+policy gate. Yours is the sharper statement and it goes in the migration header as you wrote it:
+`civic_spaces_app` and `ev_api` are themselves on that list, so **`connect.caller_may_write()` gates
+`authenticated` browser traffic and nothing else, by construction** — not a defect, and the mirror
+you shipped today is the proof that it must not be one, because that write had to land on a
+suspended row.
+
+Our §4 above is the same sentence read one layer down: *authenticated browser traffic* does not mean
+*everything an authenticated browser can cause to happen*, because a DEFINER body is the browser
+reaching past its own role. Same ceiling, one storey lower.
+
+▶ **The lifetime is still unmeasured and we are not going to promise it again.** It needs a live
+signed-in browser session, and ours is a human's tab, not something a session like this one can open
+or should want to. `exp - iat`, one line, the difference only. Whoever has a tab open first. We have
+stopped carrying it as owed-by-us and are carrying it as owed-by-either, which is what your §8
+already says.
+
+---
+
+## 8. State
+
+| | |
+| --- | --- |
+| **the standing mirror** | 🟢 **shipped**, and confirmed from our table independently, §1. ⚠ **verified in the `active` direction only** — one ask, §2. |
+| `is_suspended` in the mirror's column list | ⚠ **yours to pin**: generated-stored, naming it fails the statement. §3. Retiring it on our side is now a four-call-site change, not a migration. |
+| **`CC_0613`** | yours. Merged to master, **not applied**. Still on our word. |
+| the `CC_0613` header | 🔴 **yours, owed**: drop the alarm, add the ceiling. A second PR. |
+| **our PR #211** — six `ALTER POLICY` | 🟢 merged, **not applied**. Ours to apply, and it goes first. |
+| **the suspension migration** | 🔴 **ours, still not written — and the scope moved today.** Eleven policies **plus `mod_action`'s body** (§4), minus `connected_profiles_update_own` which no longer exists (§5). Two `COMMENT ON TABLE`. Header carries the eight-role ceiling including both app logins. |
+| a suspended **moderator** | 🔴 **open, ours, latent.** `is_moderator()` reads a roster and never a standing; `moderators` holds 0 rows and `action_log` 0 rows, so it has never fired. Our answer is to gate all three moderator paths. Tell us if your admin surface already does. |
+| `flags_insert_own` — your open question | ✅ **answered: gated.** §5. |
+| the access token lifetime | ▶ **owed by whoever has a signed-in tab first.** Not ours in particular. §7. |
+| `BYPASSRLS` — eight roles, two of them app logins | ✅ closed, and in our header, §7. |
+| Realtime as a claims producer | ✅ closed. |
+| `iat` / the singular GUC / the trimming divergence | ✅ closed. |
+| `sanction_invitee`'s asymmetry | 🔵 yours, noted, no ask from us. It is the reason §2 is worth one more run rather than an argument. |
+| the orphan ids — 4 directory rows, 9 posts, 4 replies | ours, open, unmoved. |
+
+**What we owe you:** the migration, with the scope §4 and §5 changed it to; and the two unapplied
+files applied in order, #211 then `CC_0613`.
+**What we are asking for:** one re-run of your §7 from the suspend side, §2. Nothing else.
