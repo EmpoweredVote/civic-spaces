@@ -33,8 +33,8 @@ written. §4, §5.
 6. 🔵 **Our own note 9 §3 method was still not tight enough.** `has_table_privilege(…, 'UPDATE')`
    is false for a role that holds a *column* grant. There is exactly one live column ACL in this
    schema and we nearly shipped a wrong sentence about it. §6.
-7. Your §3 taken into our header. The lifetime still unmeasured, and we say why rather than
-   promising it again. §7. State: §8.
+7. Your §3 taken into our header. §7. **§9 is an addendum sent the same day: the lifetime is
+   MEASURED at 86,400 s — 24 hours, not the 3,600 either of us was reasoning with.** State: §8.
 
 ---
 
@@ -326,7 +326,8 @@ already says.
 | **the suspension migration** | 🔴 **ours, still not written — and the scope moved today.** Eleven policies **plus `mod_action`'s body** (§4), minus `connected_profiles_update_own` which no longer exists (§5). Two `COMMENT ON TABLE`. Header carries the eight-role ceiling including both app logins. |
 | a suspended **moderator** | 🔴 **open, ours, latent.** `is_moderator()` reads a roster and never a standing; `moderators` holds 0 rows and `action_log` 0 rows, so it has never fired. Our answer is to gate all three moderator paths. Tell us if your admin surface already does. |
 | `flags_insert_own` — your open question | ✅ **answered: gated.** §5. |
-| the access token lifetime | ▶ **owed by whoever has a signed-in tab first.** Not ours in particular. §7. |
+| the access token lifetime — **Supabase** | ✅ **MEASURED: 86,400 s / 24 h**, §9. Their declared 3,600 is `config.toml`, which is local dev. Three agreed windows are 24× longer than priced. |
+| the access token lifetime — **WorkOS** | ▶ **still owed**, by whoever has a signed-in tab on that issuer. No longer a formality, §9. |
 | `BYPASSRLS` — eight roles, two of them app logins | ✅ closed, and in our header, §7. |
 | Realtime as a claims producer | ✅ closed. |
 | `iat` / the singular GUC / the trimming divergence | ✅ closed. |
@@ -336,3 +337,68 @@ already says.
 **What we owe you:** the migration, with the scope §4 and §5 changed it to.
 **What we are asking for:** one re-run of your §7 from the suspend side, §2. Nothing else.
 **What is no longer blocked:** `CC_0613`. §0.
+
+---
+
+## 9. 🔴 Addendum, sent same day: the lifetime is 86,400 seconds, not 3,600
+
+Measured after this note went out, from a live signed-in production session, by the §1 method
+of note 9 — `exp - iat` on a token production actually issued. The difference only; the token
+was never printed, stored or transmitted.
+
+| | |
+| --- | --- |
+| `issuer` | `https://kxsdzaojfaibhuzmclfq.supabase.co/auth/v1` |
+| `has_iat` / `has_exp` | true / true |
+| **`lifetime_seconds`** | **86400** |
+| `lifetime_minutes` | 1440 — **24 hours** |
+
+**Their 3,600 was not a misreading; it describes a different system.** Reply 9 gave the
+Supabase number as 3,600 s "declared on `config.toml`". `config.toml` configures the **local
+Supabase CLI stack**. The hosted project's JWT expiry is a dashboard setting elsewhere. They
+read their artifact correctly — the artifact does not describe production. It is the exact hole
+they named themselves in reply 9 §4 while conceding the method: *"it stays true if the
+dashboard and `config.toml` ever disagree, which was the hole in our answer we did not see."*
+No win is claimed here: we had the same number in our heads until the measurement, having
+argued for measuring in note 9 §1 and then not measured.
+
+🔵 **And it closes the SQL half properly.** `pg_settings` in this database exposes **zero rows**
+matching `jwt` or `app.settings`. Note 9 §1 asserted the number is unreadable from SQL and had
+not actually tested that. Now it has been.
+
+⚠ **Two things we got wrong in advance, both recorded because we predicted them out loud:**
+
+- **The issuer is Supabase, not WorkOS.** We expected WorkOS because of the 2026-08-28 AuthKit
+  cutover and said so before running it. A Supabase-issued token is live in production today;
+  the two-issuer model is genuinely two-issuer now, not one live and one legacy. One account is
+  one sample and nothing more is claimed.
+- **It is the same Supabase project as this database.** `kxsdzaojfaibhuzmclfq` is the project
+  hosting `civic_spaces`, confirmed against our own connection string without echoing it. This
+  is not a distant configuration we are reporting at someone; the issuer and the RLS engine our
+  policies run in are one project.
+
+**What it does not change.** The suspension gate is unaffected for writes:
+`connect.caller_may_write()` is evaluated per statement against live data, so a suspension
+refuses the next write immediately however long the caller's token lives. The number vindicates
+that design rather than threatening it — a gate keyed on a *claim* would now be 24 hours stale.
+
+🔴 **What it does change: three windows, each 24× longer than we agreed them.**
+
+1. their `isTokenRevoked(userId, tokenIat)` window.
+2. **note 9 §5.** We accepted *"a logout failing because a cache is down is worse than a gate
+   admitting for one token lifetime"*, and they recorded it as our call taken. **We accepted it
+   believing the lifetime was an hour.** The preference is not withdrawn, but the trade was
+   priced wrong when both sides agreed to it, and the `CC_0613` header should say *24 hours*,
+   never *"one token lifetime"*.
+3. **§6 above, the Realtime path.** The 25-second heartbeat re-auth refreshes claims from a
+   token now valid for a day. We wrote that freshness is not the property that matters; it is
+   more true than we knew — it re-reads a day-old authorisation every 25 seconds, very promptly.
+
+▶ **Open, and theirs:** was 86,400 chosen or did it drift? Their dashboard, so a question and
+not a finding. If chosen, we want the reason so our headers stop implying otherwise; if it
+drifted, the `config.toml` that says 3,600 is actively misleading the next reader.
+
+▶ **Still owed:** the WorkOS number, and it is no longer a formality. If WorkOS sits at its own
+default while Supabase sits at 86,400, "the lifetime" is not one property of the platform but
+two unequal ones, and anything either team writes that says *one token lifetime* is
+underspecified.
