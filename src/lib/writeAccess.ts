@@ -341,18 +341,35 @@ export type ReplyClosedSurface = 'feed' | 'thread'
  * and a string inlined in JSX is a rule no check can reach. That is not
  * hypothetical here — being inline is precisely how this one went wrong unnoticed.
  *
- * 🔴 The four NAMED reasons in `replyClosedCopy` below have the same feed/thread
- * problem and are deliberately NOT changed with it. Three of them say "replying"
- * on both surfaces, and at least one is a decision recorded verbatim in Chris's
- * own words (D-36, *"say 'Replying is open to Connected accounts'"*, pinned by
- * `check:write-access` 51). Rewriting a decision's text is not a bug fix, so it is
- * raised rather than taken. If it is taken later, the shape is this function's:
- * one surface-aware seam in this module, not a conditional per call site.
+ * 🔴 The three NAMED reasons that name an action are surface-aware too, as of
+ * 2026-12-14 — see `replyClosedCopy`. They were left behind when this function was
+ * split out, on the correct ground that rewriting a decision's text is a decision
+ * and not a bug fix; Chris took that decision. The shape is this function's, which
+ * is what the earlier note asked for: one seam in this module, never a conditional
+ * per call site.
  */
 export function replyClosedFallbackSentence(surface: ReplyClosedSurface): string {
   return surface === 'feed'
     ? 'Posting is not available here.'
     : 'Replying is not available here.'
+}
+
+/**
+ * Pick the half of a two-surface sentence this surface speaks.
+ *
+ * 🔴 BOTH HALVES ARE WRITTEN OUT, and that is the whole reason this takes two
+ * strings instead of substituting a verb. A `.replace(/[Rr]eplying/, …)` over
+ * Chris's words would be the same move `check:place-resolve` 46 and 47 exist to
+ * catch on the county join: a "helpful" normalisation that is right until the one
+ * case it is not, with nothing in the diff to read. These are copy decisions, so
+ * they are spelled, reviewed and pinned verbatim — `check:write-access` 49a/49b.
+ *
+ * 🔴 It is a helper, not a fifth field. A caller never sees it: `replyClosedCopy`
+ * resolves the surface and hands back the same flat `ReplyClosedCopy` it always
+ * did, so no component learns a second shape of this rule.
+ */
+function perSurface(surface: ReplyClosedSurface, feed: string, thread: string): string {
+  return surface === 'feed' ? feed : thread
 }
 
 /** Where the control behind a closed door goes, or null when there is nowhere useful. */
@@ -378,6 +395,30 @@ export interface ReplyClosedCopy {
  * open a login form: D-37 puts the explainer AFTER the attempt, reached by pressing
  * the door rather than pushed in front of it. The copy that said "Sign in" is the
  * thing this replaces.
+ *
+ * 🔴 D-36 NOW HAS TWO HALVES, one per surface (2026-12-14, Chris's call). The rule it
+ * names is unchanged; only the ACTION it names changes, because the feed composes
+ * posts and a thread composes replies. The thread half is his 2026-11 wording
+ * untouched; the feed half is its counterpart. Both are pinned verbatim by
+ * `check:write-access` 49a/49b — two pins, because one pin on one surface is how the
+ * other surface drifts unseen. 🔴 The pin was previously cited as assertion **51** in
+ * this file, in CLAUDE.md and in #220; 51 is D-04. The correct citation has always
+ * been **49**.
+ *
+ * 🔴 WHY THIS WAS WORTH RE-OPENING A DECISION FOR, since the bar is high and should
+ * be: `replyClosedFallbackSentence` was made surface-aware first, and it covers the
+ * NEAR-UNREACHABLE branch — a live 42501, or an `is_suspended` that is false for every
+ * row in production. These three cover the most-reached one. `'signed-out'` on a
+ * public city feed is what EVERY anonymous visitor meets, on every public slice, since
+ * the public read path opened 2026-11-02. The repair had landed on the rare path and
+ * left the common one saying "Replying" under a control labelled Post. (Reachability,
+ * not measured traffic — this repo has no analytics and the claim is not that it does.)
+ *
+ * 🔴 `'no-slice'` is NOT surface-aware and must not become so. It names no action at
+ * all — "There is no civic space at this level for your address yet." is true word for
+ * word on both surfaces, and splitting it would be two strings to keep in step for no
+ * reader-visible gain. Assertion 49d holds it identical on purpose, so that a later
+ * pass "finishing the job" goes red rather than quietly doubling it.
  *
  * 🔴 Exhaustive over `NoWriteReason` with NO `default` branch, deliberately. Add a
  * fifth reason and this stops compiling, which is the point — a `default` here would
@@ -420,7 +461,10 @@ export function offersReturnToOwnSpaces(
   return reason === 'other-place' || reason === 'sibling-shard'
 }
 
-export function replyClosedCopy(reason: NoWriteReason): ReplyClosedCopy {
+export function replyClosedCopy(
+  reason: NoWriteReason,
+  surface: ReplyClosedSurface,
+): ReplyClosedCopy {
   switch (reason) {
     case 'signed-out':
       // 🔴 Only a viewer with NO SESSION reaches this. An Inform account does NOT —
@@ -428,8 +472,18 @@ export function replyClosedCopy(reason: NoWriteReason): ReplyClosedCopy {
       // whyNoWrite's own note ("First because the remedy differs") and
       // check-write-access 51b, which exists to keep that true.
       return {
-        sentence: 'Replying is open to Connected accounts.',
+        // 🔴 The thread half is D-36 verbatim. See the note above on why there are two.
+        sentence: perSurface(
+          surface,
+          'Posting is open to Connected accounts.',
+          'Replying is open to Connected accounts.',
+        ),
         action: 'explainer',
+        // 🔴 The LABEL is deliberately NOT split. "Connect an account to reply" is
+        // pinned by assertion 50 as part of D-37, and it names the account the viewer
+        // would connect, not the keystroke they were about to make. Splitting it would
+        // be a second decision wearing this one's clothes — and assertion 50's real
+        // subject is that neither half says "sign in", which is surface-invariant.
         actionLabel: 'Connect an account to reply',
       }
 
@@ -452,7 +506,15 @@ export function replyClosedCopy(reason: NoWriteReason): ReplyClosedCopy {
        * of both, and it is the rule the code actually applies.
        */
       return {
-        sentence: 'Replying here is for members of this civic space.',
+        // 🔴 BOTH halves must stay true for BOTH populations named above — a Connected
+        // member of somewhere else, and an Inform account in the city it does live in.
+        // "members of this civic space" is the rule the code actually applies, and it
+        // survives the verb change untouched: only the action moved.
+        sentence: perSurface(
+          surface,
+          'Posting here is for members of this civic space.',
+          'Replying here is for members of this civic space.',
+        ),
         action: 'explainer',
         actionLabel: 'How civic spaces work',
       }
@@ -462,7 +524,14 @@ export function replyClosedCopy(reason: NoWriteReason): ReplyClosedCopy {
       // accounts app helps: they already have everything they need. Offering a
       // remedy would be a lie about the cause, so there is no action at all.
       return {
-        sentence: 'This is another slice of the same place. Your replies stay in your own slice.',
+        // 🔴 Only the SECOND sentence moves. The first is a statement about where the
+        // viewer is, which no surface changes, and keeping it identical is what makes
+        // the two halves diffable at a glance.
+        sentence: perSurface(
+          surface,
+          'This is another slice of the same place. Your posts stay in your own slice.',
+          'This is another slice of the same place. Your replies stay in your own slice.',
+        ),
         action: null,
         actionLabel: null,
       }

@@ -747,26 +747,112 @@ function functionBody(sql, fnName) {
 // the control does not open a login form — the explainer comes after the attempt
 // (D-37). An assertion that only checked "some sentence exists" would pass on the
 // copy this phase exists to replace, so 49 and 50 pin Chris's exact strings.
+//
+// 🔴 D-36 HAS TWO HALVES SINCE 2026-12-14, one per surface, and so does its pin. The
+// thread half is his 2026-11 wording untouched; the feed half is its counterpart,
+// because the feed composes POSTS. ONE pin on ONE surface is how the other drifts
+// unseen — which is exactly what happened to the fallback sentence, inline in JSX
+// where no check could reach it. Both are spelled out here, verbatim, and neither is
+// derived from the other by substitution.
 
 check(
-  49,
-  "signed-out: the sentence is Chris's, verbatim",
-  replyClosedCopy('signed-out').sentence === 'Replying is open to Connected accounts.',
-  `got ${JSON.stringify(replyClosedCopy('signed-out').sentence)} — D-36 fixed this string.\n` +
+  '49a',
+  "signed-out, THREAD: the sentence is Chris's 2026-11 wording, verbatim",
+  replyClosedCopy('signed-out', 'thread').sentence === 'Replying is open to Connected accounts.',
+  `got ${JSON.stringify(replyClosedCopy('signed-out', 'thread').sentence)} — D-36 fixed this string.\n` +
     `          It names who may speak here. It does not name what the reader should do.`,
 )
 
 check(
-  50,
-  'signed-out offers the EXPLAINER, with the exact label, and never a login',
-  replyClosedCopy('signed-out').action === 'explainer' &&
-    replyClosedCopy('signed-out').actionLabel === 'Connect an account to reply' &&
-    !/sign in/i.test(replyClosedCopy('signed-out').sentence + replyClosedCopy('signed-out').actionLabel),
-  `${JSON.stringify(replyClosedCopy('signed-out'))}\n` +
-    `          🔴 D-37: the explainer is reached by pressing the door, never pushed. A direct\n` +
-    `          jump to the accounts hub is the thing being replaced, so "sign in" must not\n` +
-    `          appear in either string.`,
+  '49b',
+  'signed-out, FEED: the same rule, naming the action the feed actually offers',
+  replyClosedCopy('signed-out', 'feed').sentence === 'Posting is open to Connected accounts.',
+  `got ${JSON.stringify(replyClosedCopy('signed-out', 'feed').sentence)}\n` +
+    `          🔴 The control beside this sentence is labelled "Post". This is the most-reached\n` +
+    `          gated state in the app — every anonymous visitor to every public slice since\n` +
+    `          2026-11-02 — and it said "Replying" until 2026-12-14.`,
 )
+
+{
+  // 🔴 The three that NAME AN ACTION must differ between surfaces, and the assertion
+  // is per-reason rather than "some sentence differs": a single shared helper makes
+  // it very easy to wire two of three and leave the third, and a totalled check would
+  // stay green on that. `no-slice` is checked the OTHER way round by 49d.
+  const ACTION_NAMING = ['signed-out', 'other-place', 'sibling-shard']
+  const same = ACTION_NAMING.filter(
+    (r) => replyClosedCopy(r, 'feed').sentence === replyClosedCopy(r, 'thread').sentence,
+  )
+  check(
+    '49c',
+    'every action-naming reason says something DIFFERENT on the feed than in a thread',
+    same.length === 0,
+    `identical on both surfaces: ${same.join(', ')}\n` +
+      `          Each of these names an action. The feed composes posts; a thread composes\n` +
+      `          replies. A reason that reads the same on both has been left behind.`,
+  )
+
+  // 🔴 The mirror image, and it is not symmetry for its own sake. 'no-slice' names no
+  // action — "There is no civic space at this level for your address yet." is true word
+  // for word on both. Splitting it would be two strings to hold in step for no
+  // reader-visible gain, so a later pass "finishing the job" must go RED here.
+  check(
+    '49d',
+    'no-slice names no action, so it is IDENTICAL on both surfaces — on purpose',
+    replyClosedCopy('no-slice', 'feed').sentence === replyClosedCopy('no-slice', 'thread').sentence,
+    `feed   → ${JSON.stringify(replyClosedCopy('no-slice', 'feed').sentence)}\n` +
+      `          thread → ${JSON.stringify(replyClosedCopy('no-slice', 'thread').sentence)}\n` +
+      `          If you split this one, you added a second string to maintain and changed\n` +
+      `          nothing a reader can see. Revert it rather than pinning the new one.`,
+  )
+
+  // 🔴 The cheap way to build the feed half is `.replace(/[Rr]eplying/, 'Posting')`,
+  // and it is the move check:place-resolve 46/47 exist to catch on the county join: a
+  // normalisation that is right until the one case it is not. These two assertions
+  // make the leak observable instead — no feed sentence may talk about replying, and
+  // no thread sentence may talk about posting.
+  const feedLeaks = ['signed-out', 'other-place', 'sibling-shard', 'no-slice'].filter((r) =>
+    /repl(y|ies|ying)/i.test(replyClosedCopy(r, 'feed').sentence),
+  )
+  const threadLeaks = ['signed-out', 'other-place', 'sibling-shard', 'no-slice'].filter((r) =>
+    /post(s|ing)?\b/i.test(replyClosedCopy(r, 'thread').sentence),
+  )
+  check(
+    '49e',
+    'no FEED sentence names replying, and no THREAD sentence names posting',
+    feedLeaks.length === 0 && threadLeaks.length === 0,
+    `feed sentences naming replying: ${feedLeaks.join(', ') || 'none'}\n` +
+      `          thread sentences naming posting: ${threadLeaks.join(', ') || 'none'}\n` +
+      `          This is the half 49c cannot see: 49c proves the two strings DIFFER, not that\n` +
+      `          either one names the right action.`,
+  )
+}
+
+{
+  // 🔴 Run on BOTH surfaces. D-37's real subject — that neither half says "sign in" —
+  // is surface-invariant, so checking one surface would leave the other free to
+  // reintroduce the exact copy this phase replaced.
+  const bad = ['feed', 'thread'].filter((s) => {
+    const c = replyClosedCopy('signed-out', s)
+    return (
+      c.action !== 'explainer' ||
+      c.actionLabel !== 'Connect an account to reply' ||
+      /sign in/i.test(c.sentence + c.actionLabel)
+    )
+  })
+  check(
+    50,
+    'signed-out offers the EXPLAINER, with the exact label, and never a login — both surfaces',
+    bad.length === 0,
+    `wrong on: ${bad.join(', ')}\n` +
+      `          feed   → ${JSON.stringify(replyClosedCopy('signed-out', 'feed'))}\n` +
+      `          thread → ${JSON.stringify(replyClosedCopy('signed-out', 'thread'))}\n` +
+      `          🔴 D-37: the explainer is reached by pressing the door, never pushed. A direct\n` +
+      `          jump to the accounts hub is the thing being replaced, so "sign in" must not\n` +
+      `          appear in either string.\n` +
+      `          🔴 The LABEL is deliberately NOT surface-split: it names the account the\n` +
+      `          viewer would connect, not the keystroke they were about to make.`,
+  )
+}
 
 /**
  * 🔴 D-04, and the plan got the MECHANISM wrong — worth writing down because the
@@ -788,19 +874,28 @@ check(
  * in the same place get the SAME sentence. Nothing on this surface can tell them
  * apart, which is the property that keeps a tier badge from ever appearing (D-33).
  */
-check(
-  51,
-  '🔴 D-04: at the same place, an Inform account and a Connected non-member get identical copy',
-  JSON.stringify(replyClosedCopy(whyNoWrite(ctx(informAccount, cityBRow)))) ===
-    JSON.stringify(replyClosedCopy(whyNoWrite(ctx(memberOfCityA, cityBRow)))) &&
-    JSON.stringify(replyClosedCopy(whyNoWrite(ctx(informAccount, cityBNoRow)))) ===
-      JSON.stringify(replyClosedCopy(whyNoWrite(ctx(unincorporatedMember, cityBNoRow)))),
-  `inform@cityB   → ${JSON.stringify(replyClosedCopy(whyNoWrite(ctx(informAccount, cityBRow))))}\n` +
-    `          member@cityB   → ${JSON.stringify(replyClosedCopy(whyNoWrite(ctx(memberOfCityA, cityBRow))))}\n` +
-    `          Both rows are checked — one where a slices row exists and one where it does not —\n` +
-    `          because the two take different branches of whyNoWrite and only one of them is\n` +
-    `          'other-place'. A difference here means a tier term crept into the mapping.`,
-)
+{
+  // 🔴 On BOTH surfaces. D-04 is a claim about what the two viewers are TOLD, and
+  // since 2026-12-14 that depends on the surface as well as the reason. Checking one
+  // surface would let a tier term creep into the other half of a sentence pair.
+  const differs = []
+  for (const s of ['feed', 'thread']) {
+    const copy = (viewer, row) => JSON.stringify(replyClosedCopy(whyNoWrite(ctx(viewer, row)), s))
+    if (copy(informAccount, cityBRow) !== copy(memberOfCityA, cityBRow)) differs.push(`${s}/row`)
+    if (copy(informAccount, cityBNoRow) !== copy(unincorporatedMember, cityBNoRow)) differs.push(`${s}/no-row`)
+  }
+  check(
+    51,
+    '🔴 D-04: at the same place, an Inform account and a Connected non-member get identical copy',
+    differs.length === 0,
+    `differing: ${differs.join(', ')}\n` +
+      `          inform@cityB   → ${JSON.stringify(replyClosedCopy(whyNoWrite(ctx(informAccount, cityBRow)), 'feed'))}\n` +
+      `          member@cityB   → ${JSON.stringify(replyClosedCopy(whyNoWrite(ctx(memberOfCityA, cityBRow)), 'feed'))}\n` +
+      `          Both rows are checked — one where a slices row exists and one where it does not —\n` +
+      `          because the two take different branches of whyNoWrite and only one of them is\n` +
+      `          'other-place'. A difference here means a tier term crept into the mapping.`,
+  )
+}
 
 check(
   '51b',
@@ -826,15 +921,20 @@ check(
    * 'other-place' in the city it DOES live in, so "belongs to the people who live
    * under this government" names a rule it satisfies and is still refused by.
    */
-  const c = replyClosedCopy('other-place')
-  const both = `${c.sentence} ${c.actionLabel ?? ''}`
+  // 🔴 Both surfaces: this rule is about what a signed-in reader is told, and both
+  // halves of the pair are shown to the same two populations.
+  const bad52 = ['feed', 'thread'].filter((s) => {
+    const cc = replyClosedCopy('other-place', s)
+    const b = `${cc.sentence} ${cc.actionLabel ?? ''}`
+    return /connect(ed)?\s+(an\s+)?account/i.test(b) || /sign\s*in/i.test(b) || /live/i.test(cc.sentence)
+  })
+  const c = replyClosedCopy('other-place', 'feed')
   check(
     52,
     'other-place tells a SIGNED-IN reader neither to get an account nor that they do not live here',
-    !/connect(ed)?\s+(an\s+)?account/i.test(both) &&
-      !/sign\s*in/i.test(both) &&
-      !/live/i.test(c.sentence),
-    `sentence=${JSON.stringify(c.sentence)}\n          label=${JSON.stringify(c.actionLabel)}\n` +
+    bad52.length === 0,
+    `wrong on: ${bad52.join(', ')}\n` +
+      `          sentence=${JSON.stringify(c.sentence)}\n          label=${JSON.stringify(c.actionLabel)}\n` +
       `          Both populations that reach this reason are already authenticated: a Connected\n` +
       `          member of elsewhere, and an Inform account anywhere — including its own city.\n` +
       `          Membership of the space is the one rule true of both, and the one the code applies.`,
@@ -843,11 +943,16 @@ check(
 
 check(
   53,
-  'sibling-shard is its own sentence, not other-place\'s',
-  replyClosedCopy('sibling-shard').sentence !== replyClosedCopy('other-place').sentence &&
-    replyClosedCopy('sibling-shard').action === null,
-  `sibling → ${JSON.stringify(replyClosedCopy('sibling-shard'))}\n` +
-    `          other   → ${JSON.stringify(replyClosedCopy('other-place'))}\n` +
+  'sibling-shard is its own sentence, not other-place\'s — on both surfaces',
+  ['feed', 'thread'].every(
+    (s) =>
+      replyClosedCopy('sibling-shard', s).sentence !== replyClosedCopy('other-place', s).sentence &&
+      replyClosedCopy('sibling-shard', s).action === null,
+  ),
+  `sibling/feed → ${JSON.stringify(replyClosedCopy('sibling-shard', 'feed'))}\n` +
+    `          other/feed   → ${JSON.stringify(replyClosedCopy('other-place', 'feed'))}\n` +
+    `          sibling/thr  → ${JSON.stringify(replyClosedCopy('sibling-shard', 'thread'))}\n` +
+    `          other/thr    → ${JSON.stringify(replyClosedCopy('other-place', 'thread'))}\n` +
     `          A sibling shard is the same jurisdiction, so neither the explainer nor the\n` +
     `          accounts app is any use: the viewer already has everything they need and is\n` +
     `          simply in the wrong room. Offering a remedy would be a lie about the cause.`,
@@ -856,9 +961,10 @@ check(
 check(
   54,
   'no-slice routes to the ACCOUNTS APP, not the explainer',
-  replyClosedCopy('no-slice').action === 'accounts-app' &&
-    !!replyClosedCopy('no-slice').actionLabel,
-  `got ${JSON.stringify(replyClosedCopy('no-slice'))}\n` +
+  ['feed', 'thread'].every(
+    (s) => replyClosedCopy('no-slice', s).action === 'accounts-app' && !!replyClosedCopy('no-slice', s).actionLabel,
+  ),
+  `got ${JSON.stringify(replyClosedCopy('no-slice', 'feed'))}\n` +
     `          🔴 This viewer HAS a Connected account — explaining the tiers to them is the\n` +
     `          one case where the explainer is actively wrong. Their address resolves to no\n` +
     `          space at this level, and the only place that can change is the accounts app.`,
@@ -868,13 +974,16 @@ check(
   // 🔴 Total over every reason, so a fifth NoWriteReason cannot be added and silently
   // fall through to an empty sentence. The TS side is exhaustive with no `default`;
   // this is the half that survives type erasure.
+  // 🔴 Over every reason × SURFACE since 2026-12-14. The surface is a second axis of
+  // this mapping, so a totalled check that walked only one of them would leave half
+  // the table unasserted — and the half it skipped would be the half nobody reads.
   const ALL = ['signed-out', 'other-place', 'sibling-shard', 'no-slice']
-  const bad = ALL.filter((r) => {
-    const c = replyClosedCopy(r)
+  const bad = ALL.flatMap((r) => ['feed', 'thread'].map((s) => [r, s])).filter(([r, s]) => {
+    const c = replyClosedCopy(r, s)
     return !c || typeof c.sentence !== 'string' || c.sentence.trim().length < 10 ||
       !(c.action === null || c.action === 'explainer' || c.action === 'accounts-app') ||
       (c.action !== null && !c.actionLabel)
-  })
+  }).map(([r, s]) => `${r}/${s}`)
   check(
     55,
     'every NoWriteReason maps to a real sentence, a valid action, and a label when it acts',

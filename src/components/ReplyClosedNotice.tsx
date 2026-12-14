@@ -79,7 +79,12 @@ export function ReplyClosedNotice({
    */
   hasOwnSpaces?: boolean
 }) {
-  const copy = reason ? replyClosedCopy(reason) : null
+  // 🔴 `surface` goes to BOTH branches: the named copy and the sentence-less
+  // fallback. They were split for one release — the fallback surface-aware, the
+  // named reasons not — and the inconsistency was itself the hazard (a reader sees
+  // half a seam and either finishes it blind or adds a conditional here). One
+  // argument, one seam, no conditional at this call site.
+  const copy = reason ? replyClosedCopy(reason, surface) : null
 
   return (
     <div

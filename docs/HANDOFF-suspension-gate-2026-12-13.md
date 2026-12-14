@@ -247,12 +247,39 @@ design without reading the ordering.
   **2. The generic sentence is surface-aware.** `replyClosedFallbackSentence()` in
   `writeAccess.ts`: "Posting is not available here." on the feed, "Replying is not available
   here." in a thread. Moved out of `ReplyClosedNotice`'s JSX, because being inline is exactly
-  why no check could see it. 🔴 **The four NAMED reasons were deliberately NOT changed** —
-  three still say "replying" on both surfaces, and at least one is **D-36, recorded in
-  Chris's own words** (*"say 'Replying is open to Connected accounts'"*) and pinned by
-  `check:write-access` 51. Rewriting a decision's text is a decision, not a bug fix. **Still
-  open, for Chris:** whether those three should become surface-aware too. If yes, the shape
-  is the fallback's — one seam in that module, never a conditional per call site.
+  why no check could see it.
+
+  ✅ **And the three NAMED action-naming reasons followed, 2026-12-14 — DECIDED AND DONE.**
+  Chris took the question this section raised: *change all three, use the drafts.* So
+  `replyClosedCopy(reason, surface)` now carries the surface as a **required** argument —
+  a missed call site fails `tsc -b` rather than silently taking the thread copy — and
+  `signed-out` / `other-place` / `sibling-shard` each have a feed half and a thread half.
+  The thread halves are the 2026-11 wording untouched, D-36 included; the feed halves name
+  posting. One seam (`perSurface`), no conditional at any call site, and **both halves of
+  every pair written out** rather than derived by substitution.
+
+  🔴 **`no-slice` is NOT split and must not be.** It names no action, so both halves would
+  be the same string. Assertion **49d** holds it identical on purpose, so a later pass
+  "finishing the job" goes red rather than quietly doubling it.
+
+  🔴 **The pin was mis-cited as 51** here, in `writeAccess.ts` and in #220's body — **it is
+  49**; 51 is D-04. One slip copied three times, which is what a pointer does. D-36 is now
+  pinned twice, **49a** (thread, verbatim) and **49b** (feed): one pin on one surface is how
+  the other drifts unseen, which is exactly what happened to the fallback sentence while it
+  sat inline in JSX.
+
+  **Why it was worth re-opening a decision**, since the bar should be high: the fallback was
+  fixed first and covers the near-unreachable branch — a live `42501`, or an `is_suspended`
+  false for every row in production. These three cover the **most-reached** one.
+  `'signed-out'` on a public city feed is what every anonymous visitor meets since the public
+  read path opened 2026-11-02. The repair had landed on the rare path and left the common one
+  saying "Replying" under a control labelled **Post**. (Reachability, not measured traffic —
+  there is no analytics here and the claim is not that there is.)
+
+  **Still open, and small:** the action label *"Connect an account to reply"* is unchanged on
+  both surfaces, pinned by 50. It was not in the drafts Chris approved, and it names the
+  account the viewer would connect rather than the keystroke they were about to make, so it
+  was raised rather than taken.
 
   **Verified.** `check:write-access` 89 PASS / 0 FAIL, with 77a–77g new and **mutation-tested
   four ways, each red on exactly its own assertions** — including one finding worth keeping:

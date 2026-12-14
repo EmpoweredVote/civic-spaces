@@ -373,11 +373,26 @@ term is a live read and reopens if the mirror clears.
 `writeAccess.ts` — "Posting is not available here." on the feed, "Replying is not available
 here." in a thread. It was `'Replying…'` on both, inlined in `ReplyClosedNotice`'s JSX, so
 the feed told a member replying was unavailable at the moment they tried to **post**; being
-inline is why no check could see it. 🔴 The four **named** reasons in `replyClosedCopy` still
-say "replying" on both surfaces and were deliberately left alone — one of them is D-36,
-recorded in Chris's own words and pinned by `check:write-access` 51. Rewriting a decision's
-text is a decision, not a bug fix. If it is ever taken, the shape is the fallback's: one
-surface-aware seam in that module, never a conditional per call site.
+inline is why no check could see it.
+
+🔴 **`replyClosedCopy` takes the surface too, since 2026-12-14** — `replyClosedCopy(reason,
+surface)`, a **required** second argument, so a missed call site fails `tsc -b` rather than
+silently taking the thread copy. The three reasons that **name an action** have two halves
+(`signed-out`, `other-place`, `sibling-shard`); `no-slice` names none and is **identical on
+both surfaces on purpose**, held there by assertion **49d** so that a later pass "finishing
+the job" goes red instead of quietly doubling a string. The seam is one helper, `perSurface`,
+in that module — never a conditional per call site. **Both halves of every pair are written
+out**, never derived by substitution: a `.replace(/[Rr]eplying/)` over Chris's words is the
+same move `check:place-resolve` 46/47 exist to catch on the county join.
+
+🔴 **D-36's pin is `check:write-access` 49, and this file said 51 until 2026-12-14.** 51 is
+**D-04** (an Inform account and a Connected non-member get identical copy). The wrong number
+was also in `writeAccess.ts` and in #220's body — one slip, copied three times, which is what
+a pointer does. D-36 is now pinned twice, **49a** (thread, Chris's 2026-11 wording verbatim)
+and **49b** (feed), because one pin on one surface is how the other drifts unseen. 🔴 The
+**action label** — "Connect an account to reply" — is deliberately **not** split, on both
+surfaces, pinned by 50: it names the account the viewer would connect, not the keystroke they
+were about to make.
 
 - **Add a write path, call `noteWriteError(error)` beside its `throw`.** Four hooks do
   (`useCreatePost`, `useCreateReply`, `useEditPost`, `useDeletePost`). A fifth that does
