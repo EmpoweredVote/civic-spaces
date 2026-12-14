@@ -31,9 +31,16 @@ name: Guards
 # measurements behind that choice are on the job itself.
 #
 # 🔴 All four run in PARALLEL, so what a job costs is not its own runtime but
-# whether it is the longest one. `build` is 14-20s and `pure` 9-19s; `browser`
-# is the PR's critical path on its own. A job shorter than `browser` is free on
-# the clock.
+# whether it is the longest one. `build` is 14-27s and `pure` 9-30s; `browser`
+# is USUALLY the PR's critical path on its own, and a job shorter than it is
+# free on the clock.
+#
+# 🔴 USUALLY. On 2026-12-14, run 49363446050, `write-refusal` took 660s against
+# `browser`'s 314s because its runner spent 594s on `Install Playwright` — a
+# step that took 17s and 24s in the other two jobs of that same run. So "shorter
+# than `browser`" is a property of the GUARD, not a guarantee about the job:
+# every job here but `pure` installs Playwright, and any of them can draw that
+# runner. Price a job on its guard; price a REQUIREMENT on the tail.
 #
 # ⚠ `browser` was 286-293s when this header was written and is 316-351s now
 # (49212404231 / 49215560154 / 49230800415 gave 328-333s on 2026-12-14; this
@@ -244,11 +251,13 @@ jobs:
   #
   # 🔴 ADVISORY. A job in a workflow is not a requirement until its NAME is in
   # branch protection, and this one is deliberately not there yet. The sample is
-  # two local runs plus FIVE in CI — 1 failure (its own first, a resolver bug in
-  # the guard) and 4 success — against the 5 that carried `welcome` and the 40
-  # behind `browser`. Promote it on evidence, with the contexts endpoint — never
-  # a PATCH of the protection object, which silently drops what you did not
-  # re-send.
+  # two local runs plus SIX in CI — 1 failure (its own first, a resolver bug in
+  # the guard) and 5 success — against the 5 that carried `welcome` and the 40
+  # behind `browser`. 🔴 One of those 5 greens took 660s on a stalled Playwright
+  # install and would have held a PR for 5.5 minutes had this been required; see
+  # the timing block below before promoting. Promote it on evidence, with the
+  # contexts endpoint — never a PATCH of the protection object, which silently
+  # drops what you did not re-send.
   #
   # 🔴 ITS OWN JOB, NOT APPENDED TO `browser`, and the reason is measured rather
   # than preferred — the same argument `welcome` was decided on:
@@ -259,30 +268,52 @@ jobs:
   #     both places (299.6s local -> 291s CI)            0.971
   #   so expect, in CI                                  ~54s
   #
-  # ✅ THAT ROW WAS CALCULATED, AND IT IS MEASURED NOW: the step runs 53-62s over
-  # four runs — 54s (49335002358), 60s (49339709470), 62s (49359187794), 53s
-  # (49361427775). The ~54s prediction sits near the bottom of that, so read it
-  # as the floor it was called rather than the number.
+  # ✅ THAT ROW WAS CALCULATED, AND IT IS MEASURED NOW. Five CI runs:
   #
-  # 🔴 THIS RANGE HAS A SHELF LIFE TOO, which is not the lesson the comment set
-  # out to teach and is the better one. It was committed as 54-62s off the first
-  # THREE runs, and the FOURTH came in at 53s the same afternoon — outside it by
-  # a second, hours later. A range from a small sample is still a sample. Widen
-  # it when a run falls outside; do not quietly re-fit it to the newest number.
+  #   run           step   Install Playwright   job
+  #   49335002358    54s                  38s   111s
+  #   49339709470    60s                  25s    97s
+  #   49359187794    62s                  62s   135s
+  #   49361427775    53s                  22s    88s
+  #   49363446050    52s                 594s   660s
   #
-  # 🔴 THE JOB TOTAL VARIES MORE THAN THE STEP DOES, and that is the right way
-  # round: 111s / 97s / 135s / 88s for those four runs, against steps of 54 / 60
-  # / 62 / 53. The difference is setup — `Install Playwright` alone ran 38s /
-  # 25s / 62s / 22s, and the fastest job (88s) is the one that drew the shortest
-  # of each. So a slow job here is a slow runner batch, not a slowing guard;
-  # compare the STEP before concluding the guard has grown.
+  # THE STEP is 52-62s and the ~54s prediction sits inside it, near the bottom.
+  # Read ~54s as the floor it was called rather than the number.
   #
-  # APPENDED to `browser` that is +53-62s on the critical path of every PR,
-  # because `browser` is the longest job (316-351s against `welcome`'s 101-145s).
-  # BESIDE it, this finishes in 88-135s and costs nobody any wall clock. The
-  # repo is public, so the duplicated setup (22-62s) is free in runner minutes,
-  # and what it buys is a job name that tells the truth when it goes red: a
-  # failure here is the write gate, not the signed-out arrival.
+  # 🔴 A RANGE FROM A SMALL SAMPLE IS STILL A SAMPLE, and this one has gone out
+  # of date twice in a single afternoon: committed as 54-62s off the first three
+  # runs, widened to 53-62s an hour later when the fourth came in a second below
+  # it, then to 52-62s by the fifth. Widen it when a run falls outside; do not
+  # quietly re-fit it to the newest number, and do not read three runs as a
+  # distribution.
+  #
+  # 🔴 THE JOB TOTAL IS NOT THE STEP, AND THE GAP IS NOT SMALL. 88-660s against a
+  # step that moved 10s across the same five runs. Every bit of that is setup:
+  # `Install Playwright` ran 594s on 49363446050 — ten minutes for the same step
+  # that took 17s in `browser` and 24s in `welcome` ON THAT SAME RUN, with `npm
+  # ci` at 3s in all four. A runner stalled; the guard did not. So compare the
+  # STEP before concluding the guard has grown — but do not read the step as the
+  # job, either.
+  #
+  # 🔴 "FREE ON THE CLOCK" IS TRUE OF THE GUARD AND NOT OF THE JOB, and this
+  # comment claimed it flatly until 49363446050 made the job 660s against
+  # `browser`'s 314s — THE LONGEST JOB IN THE WORKFLOW, on the run that published
+  # the claim. Appending the guard to `browser` would cost +52-62s on every PR's
+  # critical path, which is the comparison that decided this. Running it BESIDE
+  # `browser` costs nothing 4 runs in 5 and cost 5.5 minutes in the fifth — paid
+  # by nobody, because the job is ADVISORY and blocks no merge.
+  #
+  # 🔴 THAT IS AN ARGUMENT AGAINST PROMOTING IT, not a detail. A required check
+  # inherits its runner's worst day: this one would have held the PR 5.5 minutes
+  # on an install, with every assertion green. Before promoting, either get the
+  # Playwright install off the critical path (cache it, or vendor the browser) or
+  # accept that tail. The guard is 52-62s and well behaved; the job around it is
+  # the part that is not.
+  #
+  # The repo is public, so the duplicated setup is free in runner MINUTES however
+  # long it takes, and what the separate job buys is a name that tells the truth
+  # when it goes red: a failure here is the write gate, not the signed-out
+  # arrival.
   #
   # 🔴 NO `.env.local` DEPENDENCE, and this was proven both ways rather than
   # argued — 100 PASS / 0 FAIL in each arm. It holds BY CONSTRUCTION: section 4
@@ -301,7 +332,7 @@ jobs:
   #
   # ✅ MEASURED, and the answer is NO `--audit-only` here. The guard writes 16 PNGs
   # (not 18, as this comment said until 2026-12-14) and they cost 1526 ms across 16
-  # calls — 2.5% of a 60.1s instrumented local run, ~1.5s of the 53-62s CI step. The
+  # calls — 2.5% of a 60.1s instrumented local run, ~1.5s of the 52-62s CI step. The
   # timer wrapped the WHOLE `page.screenshot()` call, capture and PNG encode
   # included, because that is what the flag would remove rather than just the
   # filesystem write; the directory was cleared first so the run started where a
@@ -310,10 +341,11 @@ jobs:
   # 🔴 So `shoot:welcome`'s flag does not generalise to here, and the reason is not
   # only the 1.5s. It would buy a new CI-only code path in a guard — and three
   # browser guards were repaired THIS WEEK for behaving differently in CI than they
-  # do by hand (#219). Adding a fourth such difference to save 1.5s on a job that is
-  # already free on the critical path (88-135s against `browser`'s 316-351s) is the
-  # wrong direction. If the shoot ever grows an order of magnitude, re-measure and
-  # revisit.
+  # do by hand (#219). Adding a fourth such difference to save 1.5s is the wrong
+  # direction, and the 660s run does NOT change that: the 594s was the Playwright
+  # install, so a flag that skips screenshots would have saved 1.5s of it. The
+  # expensive part of a slow run here is never the part this flag could remove.
+  # If the shoot ever grows an order of magnitude, re-measure and revisit.
   write-refusal:
     name: Guards (write-refusal)
     runs-on: ubuntu-latest
