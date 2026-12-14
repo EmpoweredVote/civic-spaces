@@ -1,4 +1,10 @@
-import { replyClosedCopy, offersReturnToOwnSpaces, type NoWriteReason } from '../lib/writeAccess'
+import {
+  replyClosedCopy,
+  replyClosedFallbackSentence,
+  offersReturnToOwnSpaces,
+  type NoWriteReason,
+  type ReplyClosedSurface,
+} from '../lib/writeAccess'
 import { FOCUS } from './explore/exploreUi'
 
 /** Where an address is changed. The same URL ReadOnlyNotice uses for the explore surface. */
@@ -56,7 +62,7 @@ export function ReplyClosedNotice({
    * reason reads as true and is worse than an absent one.
    */
   reason: NoWriteReason | null
-  surface: 'feed' | 'thread'
+  surface: ReplyClosedSurface
   /** Opens the explainer. Never a login form (D-37). */
   onExplain: () => void
   /** The shard on screen, and the viewer's own — the sibling-shard detail. */
@@ -98,9 +104,13 @@ export function ReplyClosedNotice({
       }`}
     >
       <p className="text-sm leading-relaxed text-gray-600 dark:text-gray-300">
+        {/* 🔴 The null branch's sentence is surface-aware and comes from the rule
+            module: on the feed the refused action is POSTING, not replying. See
+            replyClosedFallbackSentence for why it is not inlined here, and for why
+            the four named reasons above it were deliberately left alone. */}
         {copy
           ? copy.sentence
-          : 'Replying is not available here.'}
+          : replyClosedFallbackSentence(surface)}
         {/* The slice-scoping detail a member on a sibling shard has today. Dropping
             it would be an information regression for members in a phase about
             visitors — see the ledger's Ruling 2. */}

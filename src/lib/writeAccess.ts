@@ -273,12 +273,87 @@ export interface WriteGate {
  * apart. Volunteer is the one that proves it — it passes no `isViewOnly` at all
  * today, because a member is always a member of their own volunteer slice, and it
  * is therefore the surface a refusal would otherwise never reach.
+ *
+ * ── `isSuspended`, the THIRD input (2026-12-13) ──────────────────────────────
+ *
+ * 🔴 It arrives here rather than staying where it was, and the move IS the fix.
+ * `profile.is_suspended` used to be read at three call sites that each did
+ * something different with it: `handleCompose` raised a toast naming suspension,
+ * the FAB beside it rendered `disabled`, and `ThreadView` silently dropped "Write
+ * a reply" with no notice at all. So one member met a DISTINCT suspended state
+ * when the mirror had been written and the GENERIC notice when it had not — and
+ * Chris's 2026-12-13 decision says the generic notice is the one that survives.
+ * Three treatments of one state is not a copy problem with three instances; it is
+ * one missing input to this function.
+ *
+ * 🔴 It is a THIRD INPUT rather than a fifth reason, for exactly the reason
+ * `writeRefused` is: `reason` passes through untouched and stays null when
+ * `whyNoWrite` had nothing to say, so the door shuts and nothing in the DOM or on
+ * screen names suspension. That is not squeamishness — `mod_action` already
+ * raises one `'forbidden'` for both the roster check and the standing check, so
+ * naming it here would be a claim this app cannot support.
+ *
+ * 🔴 WHY THE MIRROR IS TRUSTWORTHY IN THIS DIRECTION, which is not obvious given
+ * how loudly everything else here says it is not. ev-accounts reply 12 §1
+ * (measured, and pinned by a test of theirs that asserts the sequence
+ * `['connect', 'mirror']`) establishes that `connect.connected_profiles` — which
+ * IS the suspension — is written FIRST, and our copy after, inside a try/catch
+ * that never rethrows. So `is_suspended === true` implies `connect` already says
+ * suspended: no false positives, and gating on it cannot lock out an active
+ * member. What it has is false NEGATIVES, every one of which is the case
+ * `writeRefused` exists to catch. The two inputs are complementary, which is why
+ * both are here and neither replaces the other.
+ *
+ * 🔴 And unlike the refusal latch, this one is LIVE and may reopen. Nothing clears
+ * `writeRefused` but a reload (see writeRefusal.ts), because the mirror's
+ * unreliability is the whole reason it exists. This term is a plain read of the
+ * current mirror, so an unsuspension that reaches it reopens the door — sound for
+ * the same ordering reason, in reverse.
  */
-export function writeGate(reason: NoWriteReason | null, writeRefused: boolean): WriteGate {
-  return { isViewOnly: reason !== null || writeRefused, reason }
+export function writeGate(
+  reason: NoWriteReason | null,
+  writeRefused: boolean,
+  isSuspended = false,
+): WriteGate {
+  return { isViewOnly: reason !== null || writeRefused || isSuspended, reason }
 }
 
 // ── The closed door's copy ───────────────────────────────────────────────────
+
+/** The two places a closed door is rendered. The feed composes posts; a thread replies. */
+export type ReplyClosedSurface = 'feed' | 'thread'
+
+/**
+ * The sentence for a door that is shut and cannot say why — `writeGate` returning
+ * `isViewOnly` with a null `reason`.
+ *
+ * 🔴 IT NAMES THE ACTION THE VIEWER WAS ABOUT TO TAKE, AND THAT IS THE WHOLE
+ * CONTENT OF THIS FUNCTION. On the feed that action is posting; in a thread it is
+ * replying. The string was `'Replying is not available here.'` on both, written
+ * inline in `ReplyClosedNotice` when the thread was the only surface that could
+ * reach it — so the feed told a member that replying was unavailable at the moment
+ * they tried to POST. Harmless while the null branch was nearly unreachable; the
+ * 42501 latch (2026-12-13) made it the sentence a refused member is most likely to
+ * see, on the surface it is wrong for.
+ *
+ * 🔴 IT LIVES HERE AND NOT IN THE COMPONENT, for the reason every other rule in
+ * this module does: `check-write-access.mjs` runs the shipped copy of this file,
+ * and a string inlined in JSX is a rule no check can reach. That is not
+ * hypothetical here — being inline is precisely how this one went wrong unnoticed.
+ *
+ * 🔴 The four NAMED reasons in `replyClosedCopy` below have the same feed/thread
+ * problem and are deliberately NOT changed with it. Three of them say "replying"
+ * on both surfaces, and at least one is a decision recorded verbatim in Chris's
+ * own words (D-36, *"say 'Replying is open to Connected accounts'"*, pinned by
+ * `check:write-access` 51). Rewriting a decision's text is not a bug fix, so it is
+ * raised rather than taken. If it is taken later, the shape is this function's:
+ * one surface-aware seam in this module, not a conditional per call site.
+ */
+export function replyClosedFallbackSentence(surface: ReplyClosedSurface): string {
+  return surface === 'feed'
+    ? 'Posting is not available here.'
+    : 'Replying is not available here.'
+}
 
 /** Where the control behind a closed door goes, or null when there is nowhere useful. */
 export type ReplyClosedAction = 'explainer' | 'accounts-app' | null

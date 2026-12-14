@@ -20,6 +20,11 @@
  * a 42501 — dev-guest's own TestAccountWriteError — every assertion in sections 1 and 3
  * passes just as well against a latch that fires on any failed write at all.
  *
+ * 🔴 SECTION 4 is the OTHER input to the same door, added 2026-12-13: a suspended
+ * `is_suspended` on our profile mirror, which is now a third argument to `writeGate`
+ * rather than three different treatments at three call sites. It carries its own
+ * active-arm control and its own warning about what it does not prove. Read it there.
+ *
  * Needs Playwright (a global install is fine — see scripts/shoot-banners.mjs) and a dev
  * server. Four ways: light/dark x desktop/mobile, because the ev_theme cookie is the only
  * thing that switches the scheme here (Playwright's colorScheme option does nothing).
@@ -165,6 +170,119 @@ for (const { scheme, device, viewport, tag } of WAYS) {
   ok(`[${tag}] thread: no reply control on any reply card`, (await page.getByRole('button', { name: 'Reply', exact: true }).count()) <= 1)
   await page.screenshot({ path: `${OUT}/thread-${tag}.png` })
   await ctx.close()
+}
+
+// ── 4. The OTHER input to the same door: a suspended mirror ──────────────────
+/**
+ * 🔴 WHAT THIS IS EVIDENCE OF, STATED BEFORE THE ASSERTIONS, because the
+ * temptation to over-read it is exactly what this file's header warns about.
+ *
+ * It proves the WIRE: that `useProfile`'s `is_suspended` reaches `writeGate` in
+ * AppShell and shuts the same generic door on the feed and on the thread. It is
+ * NOT evidence of an end-to-end suspension. The real chain is ev-accounts writing
+ * `connect.connected_profiles`, our mirror being written after it, and RLS
+ * refusing the write; this intercepts our own profile request and hands the shell
+ * a `true`. The rest of that chain is another team's and is covered in
+ * docs/HANDOFF-suspension-gate-2026-12-13.md. Do not let a green here be written
+ * down as "suspension works".
+ *
+ * 🔴 It had to be intercepted. `is_suspended` is false for every row in
+ * production, and `MOCK_PROFILE` in devMockData.ts has NO CONSUMER — it is a dead
+ * export, so dev-guest's profile is simply null and the fixture route does not
+ * exist. Flipping that constant would have changed nothing on screen.
+ *
+ * 🔴 THE ACTIVE ARM RUNS FIRST and is load-bearing, exactly as section 2 is for
+ * the refusal: every assertion in the suspended arm is satisfied just as well by
+ * a build that gates everyone, and only the active arm can tell the two apart.
+ *
+ * 🔴 TWO WAYS, NOT FOUR, and that is deliberate rather than laziness. What is new
+ * here is the INPUT PATH, which is theme- and viewport-independent; the notice's
+ * own rendering is already driven four ways by sections 1 and 3 above. The two
+ * chosen differ in both axes at once so a theme- or width-coupled surprise still
+ * has somewhere to show up.
+ *
+ * Until 2026-12-13 this had three different answers and none of them this one:
+ * `handleCompose` raised a toast naming suspension, the FAB beside it rendered
+ * `disabled`, and the thread dropped "Write a reply" with no notice at all.
+ */
+for (const { scheme, device, viewport, tag } of WAYS.filter((w) => w.tag === 'dark-desktop' || w.tag === 'light-mobile')) {
+  for (const suspended of [false, true]) {
+    const arm = suspended ? 'suspended' : 'CONTROL active'
+    const ctx = await browser.newContext({ viewport })
+    await ctx.addCookies([{ name: 'ev_theme', value: scheme, domain: 'localhost', path: '/' }])
+    const page = await ctx.newPage()
+    let profileHits = 0
+    await page.route('**/rest/v1/connected_profiles*', (route) => {
+      profileHits += 1
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify({
+          user_id: 'dev-guest',
+          display_name: 'Dev Guest',
+          avatar_url: null,
+          tier: 'connected',
+          account_standing: suspended ? 'suspended' : 'active',
+          is_suspended: suspended,
+        }),
+      })
+    })
+    await page.goto(`http://localhost:${PORT}/?dev=1`, { waitUntil: 'domcontentloaded' })
+    await page.waitForFunction((s) => document.documentElement.classList.contains('dark') === (s === 'dark'), scheme, { timeout: 20000 })
+    await page.getByRole('tab', { name: /Conversations/ }).first().click()
+    await page.waitForTimeout(2500)
+
+    const opener = posters(page, device)
+    // 🔴 Without this the whole arm is a statement about a page that never asked.
+    ok(`[${tag}] ${arm}: the intercepted profile was actually requested`, profileHits > 0, `hits=${profileHits}`)
+
+    if (!suspended) {
+      ok(`[${tag}] CONTROL active: the Post control is offered`, (await opener.count()) > 0)
+      ok(`[${tag}] CONTROL active: no read-only notice anywhere`,
+        (await page.locator('[data-read-only-notice]').count()) === 0)
+      await ctx.close()
+      continue
+    }
+
+    ok(`[${tag}] suspended feed: the Post control is GONE`, (await opener.count()) === 0)
+    const feedNotice = page.locator('[data-read-only-surface="feed"]').first()
+    ok(`[${tag}] suspended feed: the closed-door notice is on the feed`, (await feedNotice.count()) === 1)
+    ok(`[${tag}] suspended feed: it names no reason (the generic branch)`,
+      (await feedNotice.getAttribute('data-read-only-notice')) === 'unknown',
+      await feedNotice.getAttribute('data-read-only-notice'))
+    const feedText = (await feedNotice.innerText()).replace(/\s+/g, ' ').trim()
+    // 🔴 The feed composes POSTS. This sentence said "Replying" on both surfaces
+    // until 2026-12-13; see replyClosedFallbackSentence in writeAccess.ts.
+    ok(`[${tag}] suspended feed: it says POSTING, not replying`,
+      feedText.includes('Posting is not available here.'), feedText)
+    ok(`[${tag}] suspended feed: it never says "suspended"`, !/suspend/i.test(feedText), feedText)
+    await page.screenshot({ path: `${OUT}/suspended-feed-${tag}.png` })
+
+    const headline = page.getByText('Should Congress make the expanded Child Tax Credit permanent', { exact: false }).first()
+    await headline.waitFor({ state: 'visible', timeout: 30000 })
+    await headline.click()
+    await page.waitForTimeout(2000)
+    // 🔴 NOT `[data-read-only-notice]`.first() — the feed panel stays mounted behind
+    // the open thread, so the first notice in DOM order is the feed's. Same trap as
+    // section 3; a positional selector here reads the wrong element and passes.
+    const threadNotice = page.locator('[data-read-only-surface="thread"]')
+    ok(`[${tag}] suspended thread: the notice is on the THREAD surface`,
+      (await threadNotice.count()) === 1 && (await threadNotice.first().isVisible()))
+    const threadText = (await threadNotice.first().innerText()).replace(/\s+/g, ' ').trim()
+    ok(`[${tag}] suspended thread: it says REPLYING, not posting`,
+      threadText.includes('Replying is not available here.'), threadText)
+    ok(`[${tag}] suspended thread: "Write a reply" is gone`,
+      (await page.getByRole('button', { name: /Write a reply/ }).count()) === 0)
+    // 🔴 Scroll it into frame FIRST. `isVisible()` is true for a rendered node that
+    // is below the fold, so the mobile shot of this was a picture of the headline
+    // with the notice it is meant to document nowhere in it — a screenshot that
+    // cannot be looked at is not evidence, and this file's whole premise is looking.
+    await threadNotice.first().scrollIntoViewIfNeeded()
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: `${OUT}/suspended-thread-${tag}.png` })
+    await ctx.close()
+  }
 }
 
 await browser.close()

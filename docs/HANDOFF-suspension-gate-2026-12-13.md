@@ -223,15 +223,48 @@ design without reading the ordering.
   evidence about the error path and nothing else**. It is not evidence that an end-to-end
   suspension renders correctly, and nothing available to this repo is.
 
-  ⚠ **Left alone, deliberately, and worth a decision of its own:** `handleCompose` in
-  `SliceFeedPanel.tsx` still raises *"Your account is suspended, so you cannot post right
-  now."* off `profile.is_suspended`. It predates this work and is driven by a different
-  signal, but it means the same member meets a **distinct suspended state** when the mirror
-  landed and the **generic** notice when it did not. One of the two is wrong.
+  ✅ **Both follow-ups are DECIDED AND DONE, 2026-12-13.**
 
-  ⚠ Also: the generic sentence says *"Replying"* on the **feed**, where the refused action
-  was posting. Pre-existing — every other branch of that copy says "replying" on both
-  surfaces — but this change makes the null branch far more reachable there.
+  **1. The distinct suspended state is gone, and the fix was not a string edit.**
+  `handleCompose`'s *"Your account is suspended, so you cannot post right now."* was one of
+  **three** treatments of one state — the toast, a `disabled` FAB beside it, and a
+  `ThreadView` that dropped "Write a reply" with no notice at all. Three call sites reading
+  `profile.is_suspended` and disagreeing is not a copy bug with three instances; it is one
+  missing input to `writeGate`. `is_suspended` is now its **third argument**, read once via
+  `useProfile` hoisted to AppShell and passed to all three gates — **Volunteer included**,
+  whose bare `isViewOnly={writeRefused}` was the drift its own comment had warned about and
+  would have left it the one surface a suspended member could still write in. A suspended
+  member is `isViewOnly`, so they meet the same generic notice as a refused one, on the feed
+  and on the thread. Nothing names suspension anywhere.
+
+  🔴 **Why gating on the mirror is sound even though the mirror is unreliable**, since this
+  file spends a page saying it is not: reply 12 §1 measured that `connect` is written FIRST,
+  so `is_suspended === true` implies truly suspended — **no false positives**, and gating on
+  it cannot lock out an active member. Its false NEGATIVES are precisely what the `42501`
+  latch catches. Complementary, not alternatives. Unlike the latch, this term is a live read
+  and reopens if the mirror clears.
+
+  **2. The generic sentence is surface-aware.** `replyClosedFallbackSentence()` in
+  `writeAccess.ts`: "Posting is not available here." on the feed, "Replying is not available
+  here." in a thread. Moved out of `ReplyClosedNotice`'s JSX, because being inline is exactly
+  why no check could see it. 🔴 **The four NAMED reasons were deliberately NOT changed** —
+  three still say "replying" on both surfaces, and at least one is **D-36, recorded in
+  Chris's own words** (*"say 'Replying is open to Connected accounts'"*) and pinned by
+  `check:write-access` 51. Rewriting a decision's text is a decision, not a bug fix. **Still
+  open, for Chris:** whether those three should become surface-aware too. If yes, the shape
+  is the fallback's — one seam in that module, never a conditional per call site.
+
+  **Verified.** `check:write-access` 89 PASS / 0 FAIL, with 77a–77g new and **mutation-tested
+  four ways, each red on exactly its own assertions** — including one finding worth keeping:
+  77b looks like a gating test and **is not**. Any case with a non-null `reason` is already
+  gated by `reason !== null`, so dropping the whole `|| isSuspended` term leaves 77b green;
+  77a is the one that catches it. Measured, not reasoned, and the comment now says so.
+  `check:write-refusal` is **100 checks, all pass**, with a new **section 4** that
+  route-intercepts our own `connected_profiles` request and reads the feed and the thread in
+  two theme/viewport combinations, active arm first. 🔴 It had to intercept: **`MOCK_PROFILE`
+  in `devMockData.ts` has no consumer** — a dead export, so dev-guest's profile is null and
+  flipping that constant would have changed nothing. Section 4 is evidence the **input path**
+  renders correctly and is **still not** evidence of an end-to-end suspension.
 - ✅ **Note 11 is sent** (#216) and **answered by their reply 12**. The exchange is closed on
   both sides: *"What we owe you: nothing. What we are asking for: nothing."* Nothing in this
   thread is waiting on either team.

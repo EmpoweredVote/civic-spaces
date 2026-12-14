@@ -88,6 +88,7 @@ import {
   placeKey,
   PUBLIC_SLICE_TYPES,
   replyClosedCopy,
+  replyClosedFallbackSentence,
   whyNoWrite,
   writeGate,
 } from '../src/lib/writeAccess.ts'
@@ -1063,6 +1064,78 @@ check(
   check(77, 'no refusal can clear a reason',
     writeGate('signed-out', false).isViewOnly === true &&
     writeGate('signed-out', true).isViewOnly === true)
+
+  // ── 77a–77d: suspension is the THIRD input, and names nothing either ───────
+  //
+  // 🔴 77a is to suspension what 75 is to the refusal, and it is the assertion that
+  // would have caught the thing this block was added for: `is_suspended` used to be
+  // read at three call sites that each did something DIFFERENT with it — a toast
+  // naming suspension, a `disabled` FAB, and a silently missing "Write a reply" —
+  // so the same member met a distinct suspended state when the mirror had landed
+  // and the generic notice when it had not. None of that was reachable from here,
+  // because none of it was in this module. It is one input now.
+  const suspended = writeGate(null, false, true)
+  check('77a', 'suspension gates a surface that had no reason, and names nothing',
+    suspended.isViewOnly === true && suspended.reason === null,
+    `suspended=${JSON.stringify(suspended)}\n` +
+      '          🔴 If `reason` is anything but null, the DOM attribute and the sentence both\n' +
+      '          start claiming WHY — which this app cannot support: mod_action raises one\n' +
+      "          'forbidden' for the roster check and the standing check alike.")
+
+  // 🔴 A REASON-PASSTHROUGH ASSERTION ONLY, and it cannot be anything else — which
+  // is worth stating because it looks like a gating test and is not. Any case with
+  // a non-null reason is already gated by `reason !== null`, so dropping the whole
+  // `|| isSuspended` term leaves this GREEN. Measured, not reasoned: the mutation
+  // run on 2026-12-13 turned 77a and 77d red and this one stayed green. 77a is the
+  // assertion that catches the term going missing; this one catches suspension
+  // OVERWRITING a more useful reason with null.
+  check('77b', 'an existing reason survives suspension — passthrough, not gating',
+    writeGate('sibling-shard', false, true).reason === 'sibling-shard' &&
+    writeGate('sibling-shard', false, true).isViewOnly === true)
+
+  // 🔴 The DEFAULT is false, and that is load-bearing: writeGate is called from three
+  // places in AppShell and a caller that forgets the argument must fail OPEN on
+  // suspension rather than gate every member. The caller that forgets is the bug;
+  // a default of true would hide it behind a product-wide outage.
+  check('77c', 'omitting the suspension argument leaves the gate exactly as it was',
+    writeGate(null, false).isViewOnly === false &&
+    writeGate(null, true).isViewOnly === true,
+    `omitted/open=${JSON.stringify(writeGate(null, false))} omitted/refused=${JSON.stringify(writeGate(null, true))}`)
+
+  // The two inputs are complementary, never substitutes: either one alone shuts it.
+  check('77d', 'refusal and suspension each shut the door on their own',
+    writeGate(null, true, false).isViewOnly === true &&
+    writeGate(null, false, true).isViewOnly === true &&
+    writeGate(null, true, true).isViewOnly === true)
+}
+
+// ── 77e–77g: the closed door names the action, per surface ───────────────────
+//
+// 🔴 The generic sentence is reached whenever the door is shut and `reason` is null
+// — a refusal, and now a suspension — so it is the sentence a gated member is MOST
+// likely to meet. It said "Replying is not available here." on the feed, where the
+// action is posting. It was inline in ReplyClosedNotice's JSX, which is exactly why
+// nothing here could see it; being checkable is the point of moving it.
+{
+  check('77e', 'the feed names POSTING, the thread names REPLYING',
+    replyClosedFallbackSentence('feed') === 'Posting is not available here.' &&
+    replyClosedFallbackSentence('thread') === 'Replying is not available here.',
+    `feed=${JSON.stringify(replyClosedFallbackSentence('feed'))} ` +
+      `thread=${JSON.stringify(replyClosedFallbackSentence('thread'))}`)
+
+  check('77f', 'the two surfaces do not share one sentence',
+    replyClosedFallbackSentence('feed') !== replyClosedFallbackSentence('thread'))
+
+  // 🔴 It may not grow a remedy or a cause. This is the branch that exists BECAUSE
+  // nothing may be claimed about why, so a sentence mentioning suspension, an
+  // account or signing in would be a guess rendered as fact.
+  check('77g', 'neither sentence names a cause or a remedy',
+    ['feed', 'thread'].every((s) => {
+      const t = replyClosedFallbackSentence(s)
+      return !/suspend|account|sign in|member|address/i.test(t)
+    }),
+    `feed=${JSON.stringify(replyClosedFallbackSentence('feed'))} ` +
+      `thread=${JSON.stringify(replyClosedFallbackSentence('thread'))}`)
 }
 
 // ── 78–81: the latch ─────────────────────────────────────────────────────────

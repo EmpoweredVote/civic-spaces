@@ -54,6 +54,19 @@ npm run with-dev -- "npm run shoot:welcome -- --port {port}"   # anything else
 runtimes are in `.planning/phases/17-the-signed-out-arrival/17-VALIDATION.md`; budget
 several minutes.
 
+🔴 **No browser guard's colour depends on `.env.local` any more, and it must stay that way.**
+Three of them did, one at a time, and each red was real every time and meant nothing every
+time — which is how reading them became a ritual, and a ritual is how the first honest red
+gets waved through. `check:place-entry` 3 was fixed by ef19569 (2026-11-18); `check:explore-gate`
+`member-own-place` 7 and `check:auth-session` 11 on 2026-12-13, the same way. The cause is
+always the same: `import.meta.env.VITE_SUPABASE_URL` is unset on a fresh clone and in CI, so
+the hooks answer from their own fixtures, and set here, so the real thing runs against
+**production**. Route-stub the call, or drive the other arm of the branch. 🔴 **Prove it both
+ways before you claim it**, by running one tree twice —
+`VITE_SUPABASE_URL= VITE_SUPABASE_ANON_KEY= npm run with-dev -- …` is the fresh-clone arm,
+and process env beats `.env.local` in Vite, so nothing needs editing (you cannot edit that
+file anyway — see the `.env.example` note below).
+
 `{port}` and `{origin}` are substituted into the command. Prefer these over a bare
 `npm run dev` in a second terminal whenever you are running a check rather than looking at
 the app yourself — and if you do start one by hand, `npm run dev:stop` before you finish.
@@ -339,7 +352,32 @@ written after it inside a `try/catch` that logs and never rethrows (ev-accounts 
 write and whose every write RLS refuses. `src/lib/writeRefusal.ts` latches that refusal
 page-wide; `writeGate()` in `writeAccess.ts` folds it into `whyNoWrite`'s answer at
 AppShell's three gates, and the surface renders `ReplyClosedNotice`'s **null-reason**
-branch — "Replying is not available here.", no control.
+branch — no control, and a sentence naming nothing.
+
+🔴 **`writeGate` takes THREE inputs, and `is_suspended` is the third (2026-12-13).** It used
+to be read at three call sites that each did something different with it: a toast in
+`handleCompose` saying *"Your account is suspended"*, a `disabled` FAB beside it, and a
+`ThreadView` that dropped "Write a reply" with no notice at all. So one member met a
+**distinct suspended state** when the mirror had landed and the **generic** notice when it had
+not — the inconsistency the 2026-12-13 decision settles. It is now one `useProfile` read
+hoisted to AppShell and passed to all three gates, Volunteer included (whose bare
+`isViewOnly={writeRefused}` was the drift waiting to happen — a hand-written `||` there would
+have left it the one surface a suspended member could still write in). **Do not restore a
+check at a call site**; `is_suspended` reaches a surface as `isViewOnly` and nothing else.
+The two inputs are complementary, not alternatives: the mirror is **sound when true**
+(`connect` is written first, measured — ev-accounts reply 12 §1) and unreliable when false,
+and false-when-suspended is exactly what the `42501` latch catches. Unlike the latch, this
+term is a live read and reopens if the mirror clears.
+
+🔴 **The null-reason sentence is SURFACE-AWARE**: `replyClosedFallbackSentence()` in
+`writeAccess.ts` — "Posting is not available here." on the feed, "Replying is not available
+here." in a thread. It was `'Replying…'` on both, inlined in `ReplyClosedNotice`'s JSX, so
+the feed told a member replying was unavailable at the moment they tried to **post**; being
+inline is why no check could see it. 🔴 The four **named** reasons in `replyClosedCopy` still
+say "replying" on both surfaces and were deliberately left alone — one of them is D-36,
+recorded in Chris's own words and pinned by `check:write-access` 51. Rewriting a decision's
+text is a decision, not a bug fix. If it is ever taken, the shape is the fallback's: one
+surface-aware seam in that module, never a conditional per call site.
 
 - **Add a write path, call `noteWriteError(error)` beside its `throw`.** Four hooks do
   (`useCreatePost`, `useCreateReply`, `useEditPost`, `useDeletePost`). A fifth that does
@@ -358,7 +396,15 @@ branch — "Replying is not available here.", no control.
   driven on a fresh clone. It drives the **error path**. `is_suspended` is false for every
   row in production and the gate's input is another team's table, so **nothing in this
   repo is evidence that an end-to-end suspension renders correctly** — do not let a green
-  run be written down as one. `check:write-access` 64–81 covers the pure half.
+  run be written down as one. `check:write-access` 64–81 and 77a–77g cover the pure half
+  (the gate's arithmetic and the two fallback sentences), and `check:write-refusal`
+  **section 4** covers the wire: it route-intercepts our own `connected_profiles` request,
+  hands the shell a true `is_suspended`, and reads the feed and the thread, with an
+  active-arm control first. 🔴 That is evidence the INPUT PATH renders right, and still not
+  evidence of an end-to-end suspension — the rest of that chain is ev-accounts'.
+  🔴 It has to intercept, because **`MOCK_PROFILE` in `devMockData.ts` has no consumer** —
+  a dead export, so dev-guest's profile is simply null and flipping that constant changes
+  nothing on screen.
 
 🔴 **A member can READ other shards of their own jurisdiction, and must not be offered a write.**
 Two permissive SELECT policies grant read access to posts and replies in any slice sharing
