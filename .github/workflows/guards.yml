@@ -30,10 +30,17 @@ name: Guards
 # and server but is kept separate so it does not lengthen `browser`. The
 # measurements behind that choice are on the job itself.
 #
-# 🔴 All three run in PARALLEL, so what a job costs is not its own runtime but
-# whether it is the longest one. `build` is 14-18s and `pure` 9-19s; `browser`
-# is 286-293s and is the PR's critical path on its own. A job shorter than
-# `browser` is free on the clock.
+# 🔴 All four run in PARALLEL, so what a job costs is not its own runtime but
+# whether it is the longest one. `build` is 14-20s and `pure` 9-19s; `browser`
+# is the PR's critical path on its own. A job shorter than `browser` is free on
+# the clock.
+#
+# ⚠ `browser` was 286-293s when this header was written and is 328-333s now
+# (runs 49212404231 / 49215560154 / 49230800415, re-measured 2026-12-14). BOTH
+# numbers are kept on purpose: anyone pricing a new job against 290s understates
+# the cost of APPENDING to `browser` by ~40s, and that stale figure was still
+# being quoted a month after it stopped being true. 🔴 A runtime in a comment has
+# a shelf life — re-measure it before you decide anything with it.
 #
 # 🔴 They need `npm run dev`, NOT `vite preview`. The guards reach the signed-out
 # and dev-guest states through `?signedout=1` and `?dev=1`, both of which are
@@ -225,6 +232,97 @@ jobs:
       # Two fresh-clone runs were byte-identical, every ratio included.
       - name: shoot:welcome --audit-only
         run: npm run shoot:welcome -- --audit-only
+
+      - name: Dev server log
+        if: failure()
+        run: cat /tmp/vite.log
+
+  # The write gate's OTHER half: what the shell does when the DATABASE refuses a
+  # write, and when our profile mirror says the member is suspended.
+  #
+  # 🔴 ADVISORY. A job in a workflow is not a requirement until its NAME is in
+  # branch protection, and this one is deliberately not there yet. The sample is
+  # two local runs, against the 5 that carried `welcome` and the 40 behind
+  # `browser`. Promote it on evidence, with the contexts endpoint — never a PATCH
+  # of the protection object, which silently drops whatever you did not re-send.
+  #
+  # 🔴 ITS OWN JOB, NOT APPENDED TO `browser`, and the reason is measured rather
+  # than preferred — the same argument `welcome` was decided on:
+  #
+  #   local, this guard, VITE_SUPABASE_URL blanked      55.8s
+  #   local, same guard, with .env.local                58.1s
+  #   CI/local ratio, from the four guards that run in
+  #     both places (299.6s local -> 291s CI)            0.971
+  #   so expect, in CI                                  ~54s
+  #
+  # 🔴 That last row is CALCULATED, not observed; this job's own first run is
+  # where it gets measured. Read ~54s as a floor — the same ratio ran 4.6%
+  # optimistic the last time it was used here.
+  #
+  # APPENDED to `browser` that is +54s on the critical path of every PR, because
+  # `browser` is the longest job (328-333s against `welcome`'s 105-120s). BESIDE
+  # it, this finishes in ~90s and costs nobody any wall clock. The repo is public,
+  # so the ~34s of duplicated setup is free in runner minutes, and what it buys is
+  # a job name that tells the truth when it goes red: a failure here is the write
+  # gate, not the signed-out arrival.
+  #
+  # 🔴 NO `.env.local` DEPENDENCE, and this was proven both ways rather than
+  # argued — 100 PASS / 0 FAIL in each arm. It holds BY CONSTRUCTION: section 4
+  # route-intercepts `**/rest/v1/connected_profiles*`, and `supabase.ts` falls back
+  # to `https://placeholder.supabase.co` when the env var is unset, so the request
+  # is still issued and still matches. Playwright fulfils it before DNS matters.
+  # That is the opposite of the fault three other browser guards had, where the
+  # HOOKS branched on `VITE_SUPABASE_URL` and the guard's colour followed.
+  #
+  # 🔴 WHAT A GREEN RUN IS EVIDENCE OF: the error path, and nothing else. The
+  # 42501 is FORCED by a dev-only `?refusewrites=1`, and section 4 hands the shell
+  # a `true` it invented. `is_suspended` is false for every row in production and
+  # the gate's predicate reads another team's table. This is NOT evidence that an
+  # end-to-end suspension renders correctly, and nothing in this repo is. Do not
+  # let a green badge here be written down as one.
+  #
+  # ⚠ UNMEASURED: the guard writes 18 PNGs, and how much of the ~54s that is has
+  # not been measured. `shoot:welcome` has `--audit-only` for exactly this reason —
+  # nobody downloads an artifact. If it turns out to be material, the flag is the
+  # cheap win; it is not worth guessing at first.
+  write-refusal:
+    name: Guards (write-refusal)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+      - run: npm ci
+
+      - name: Install Playwright (not a repo dependency — see header)
+        run: |
+          npm i --no-save playwright@${{ env.PLAYWRIGHT_VERSION }}
+          npx playwright install --with-deps chromium
+
+      - name: Start the dev server
+        run: |
+          npm run dev > /tmp/vite.log 2>&1 &
+          echo $! > /tmp/vite.pid
+
+      - name: Wait for the dev server
+        run: |
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:5173 > /dev/null; then
+              echo "dev server up after ${i}s"; exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::dev server never came up on :5173"
+          cat /tmp/vite.log
+          exit 1
+
+      # Sections 1-3 drive the forced 42501 with its control (a write that fails
+      # WITHOUT one); section 4 drives the is_suspended input, active arm first.
+      # The script exits non-zero on any FAIL or page error, so no wrapper here.
+      - name: check:write-refusal
+        run: npm run check:write-refusal
 
       - name: Dev server log
         if: failure()
