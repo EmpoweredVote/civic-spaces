@@ -133,9 +133,21 @@ write refused, and our own control did the same from this side. What remains inf
 parameterised `UPDATE` — `SET account_standing = $2`, no branch on the value, no second code
 path — proven to run with `'active'` and proven to be passed `'suspended'`.
 
-⚠ **The one thing we did not verify and they did not state: the write ORDER.** Their argument
-holds because `connect` is written before our mirror. If that ever inverted, the discarded
-dangerous case returns. Worth one line of confirmation in their code, not another re-run.
+✅ **The write ORDER is now MEASURED** (their reply 12 §1, 2026-12-13). We asked, because their
+argument held only if `connect` is written before our copy and neither side had said so out
+loud. It is: `setAccountStanding` `await`s the `connect` UPDATE first, then imports and calls
+the mirror inside a `try/catch` that logs and never rethrows — and
+`adminService.standingMirror.test.ts` records a sequence from both mocks and asserts
+`['connect', 'mirror']`, so it pins the **order** rather than merely that both ran.
+
+▶ **So the dangerous window does not exist.** There is no moment when our copy reads `suspended`
+while `connect` still reads `active`. The only reachable skew is `connect` suspended with our
+cache briefly stale — the direction where the member is already stopped by the predicate and
+merely gets a bare refusal instead of a sentence.
+
+🔵 Worth keeping as method: a good argument from the right principle is still not a measurement,
+and this one was one line of code away the whole time. Both sides had argued it from the split's
+design without reading the ordering.
 
 ▶ **This makes the `42501` client work the designed-for case rather than a hypothetical** — see
 "Still open" below.
@@ -195,9 +207,9 @@ dangerous case returns. Worth one line of confirmation in their code, not anothe
   is suspended" state, or the generic read-only notice. ⚠ Note the tension: `mod_action` raises
   the *same* `'forbidden'` for the roster check and the standing check precisely so it does not
   disclose standing; a loud banner undoes that intent at a different layer.
-- **Note 11 is owed**, and two rows of their §9 state table are already stale: the orphan ids
-  ("yours, open, unmoved") were purged 2026-12-12, and our suspension migration they list as
-  "unblocked" is applied. They also ask to be told if their §2 reasoning does not satisfy us.
+- ✅ **Note 11 is sent** (#216) and **answered by their reply 12**. The exchange is closed on
+  both sides: *"What we owe you: nothing. What we are asking for: nothing."* Nothing in this
+  thread is waiting on either team.
 - ⚠ **Theirs, and it is an operational hazard for our operator too:** reply 11 §8 — an admin can
   suspend their own account in one click and cannot undo it. One missing condition, predates
   this thread.
