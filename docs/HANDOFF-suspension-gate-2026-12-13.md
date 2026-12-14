@@ -188,7 +188,9 @@ design without reading the ordering.
 - **`anon` holds `USAGE` on 14 of 15 schemas** checked; `vault` is the control at false.
 - **`is_suspended` is `GENERATED ALWAYS … STORED`** from `account_standing` on our mirror. It
   cannot be written and cannot drift; retiring it is a four-call-site read change, no migration.
-  🔴 Do not retire it before decision 3 — it is currently the client gate's only input.
+  ✏ **No longer the client gate's only input** (2026-12-13): the `42501` latch is a second
+  one, and the one that works when the mirror has not been written. Retiring `is_suspended`
+  is still a four-call-site read change and still its own decision.
 - **BYPASSRLS is eight roles**, two of them `civic_spaces_app` and `ev_api` — both teams' own
   app logins. The gate covers authenticated browser traffic and nothing else, by construction.
 - **`auth.users` holds 35 rows, all `provider = email`**, 15 created after the 2026-08-28
@@ -199,14 +201,37 @@ design without reading the ordering.
 
 ## Still open and untouched
 
-- 🔴 **The client gate / `42501` handling — now the top item.** Reply 11 §2 declines the
-  re-run on the explicit ground that a broken mirror leaves a suspended member *"stopped and
-  merely seeing a worse message"*. That message is ours, and it does not exist yet: the database
-  refuses suspended writes **today**, so a member in that case gets a raw PostgREST error.
-  Accepting their reasoning means owning this. Needs a copy decision — a distinct "your account
-  is suspended" state, or the generic read-only notice. ⚠ Note the tension: `mod_action` raises
-  the *same* `'forbidden'` for the roster check and the standing check precisely so it does not
-  disclose standing; a loud banner undoes that intent at a different layer.
+- ✅ **The client gate / `42501` handling — DONE, 2026-12-13.** Chris chose **the generic
+  read-only notice**, not a distinct "your account is suspended" state, which is the side of
+  the tension `mod_action` was already on. Shipped on `feat/suspended-write-refusal-notice`:
+  `isWriteRefusal` (42501, 401 excluded) → a page-wide latch in `src/lib/writeRefusal.ts`,
+  set from all four write hooks → `writeGate()` in `writeAccess.ts`, folded into
+  `whyNoWrite`'s answer at AppShell's three gates. The refusal **shuts** the door and
+  leaves `reason` null, which is `ReplyClosedNotice`'s existing sentence-less branch:
+  *"Replying is not available here."*, no control, nothing claimed about standing.
+  An already-open composer stays mounted under the notice — PostComposer holds its draft
+  in form state, so unmounting it would delete the member's text and replace it with a
+  sentence that explains nothing. Volunteer gets its first `isViewOnly` ever.
+
+  🔴 **What was verified, and what was not.** `check:write-access` 64–81 (mutation-tested
+  four ways, each red on exactly its own assertion), and the real app driven in Chromium
+  light/dark × desktop/mobile on the feed and the thread, 76/76 — **with a control that
+  fails a write WITHOUT a 42501** (dev-guest's `TestAccountWriteError`), which is the only
+  thing standing between those 76 and a latch that fires on any failed write. The 42501 is
+  **forced**, by a dev-only `?refusewrites=1`. `is_suspended` is false for every row in
+  production and the predicate's input is `connect.connected_profiles`, so **this is
+  evidence about the error path and nothing else**. It is not evidence that an end-to-end
+  suspension renders correctly, and nothing available to this repo is.
+
+  ⚠ **Left alone, deliberately, and worth a decision of its own:** `handleCompose` in
+  `SliceFeedPanel.tsx` still raises *"Your account is suspended, so you cannot post right
+  now."* off `profile.is_suspended`. It predates this work and is driven by a different
+  signal, but it means the same member meets a **distinct suspended state** when the mirror
+  landed and the **generic** notice when it did not. One of the two is wrong.
+
+  ⚠ Also: the generic sentence says *"Replying"* on the **feed**, where the refused action
+  was posting. Pre-existing — every other branch of that copy says "replying" on both
+  surfaces — but this change makes the null branch far more reachable there.
 - ✅ **Note 11 is sent** (#216) and **answered by their reply 12**. The exchange is closed on
   both sides: *"What we owe you: nothing. What we are asking for: nothing."* Nothing in this
   thread is waiting on either team.
