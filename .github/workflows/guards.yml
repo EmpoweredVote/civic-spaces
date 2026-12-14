@@ -244,8 +244,8 @@ jobs:
   #
   # 🔴 ADVISORY. A job in a workflow is not a requirement until its NAME is in
   # branch protection, and this one is deliberately not there yet. The sample is
-  # two local runs plus FOUR in CI — 1 failure (its own first, a resolver bug in
-  # the guard) and 3 success — against the 5 that carried `welcome` and the 40
+  # two local runs plus FIVE in CI — 1 failure (its own first, a resolver bug in
+  # the guard) and 4 success — against the 5 that carried `welcome` and the 40
   # behind `browser`. Promote it on evidence, with the contexts endpoint — never
   # a PATCH of the protection object, which silently drops what you did not
   # re-send.
@@ -259,23 +259,28 @@ jobs:
   #     both places (299.6s local -> 291s CI)            0.971
   #   so expect, in CI                                  ~54s
   #
-  # ✅ THAT ROW WAS CALCULATED, AND IT IS MEASURED NOW: the step runs 54-62s —
-  # 54s (run 49335002358), 60s (49339709470), 62s (49359187794). The prediction
-  # landed on the low end, so read ~54s as the floor it was called, not the
-  # number. A 15% spread across three runs is the honest figure for one step on a
-  # shared runner, and this comment quoted the single first observation as though
-  # it were the value until 2026-12-14.
+  # ✅ THAT ROW WAS CALCULATED, AND IT IS MEASURED NOW: the step runs 53-62s over
+  # four runs — 54s (49335002358), 60s (49339709470), 62s (49359187794), 53s
+  # (49361427775). The ~54s prediction sits near the bottom of that, so read it
+  # as the floor it was called rather than the number.
+  #
+  # 🔴 THIS RANGE HAS A SHELF LIFE TOO, which is not the lesson the comment set
+  # out to teach and is the better one. It was committed as 54-62s off the first
+  # THREE runs, and the FOURTH came in at 53s the same afternoon — outside it by
+  # a second, hours later. A range from a small sample is still a sample. Widen
+  # it when a run falls outside; do not quietly re-fit it to the newest number.
   #
   # 🔴 THE JOB TOTAL VARIES MORE THAN THE STEP DOES, and that is the right way
-  # round: 111s / 97s / 135s for the same three runs, against steps of 54 / 60 /
-  # 62. The difference is setup — `Install Playwright` alone ran 38s / 25s / 62s.
-  # So a slow job here is a slow runner batch, not a slowing guard; compare the
-  # STEP before concluding the guard has grown.
+  # round: 111s / 97s / 135s / 88s for those four runs, against steps of 54 / 60
+  # / 62 / 53. The difference is setup — `Install Playwright` alone ran 38s /
+  # 25s / 62s / 22s, and the fastest job (88s) is the one that drew the shortest
+  # of each. So a slow job here is a slow runner batch, not a slowing guard;
+  # compare the STEP before concluding the guard has grown.
   #
-  # APPENDED to `browser` that is +54-62s on the critical path of every PR,
-  # because `browser` is the longest job (316-351s against `welcome`'s 105-135s).
-  # BESIDE it, this finishes in ~100-135s and costs nobody any wall clock. The
-  # repo is public, so the duplicated setup (25-62s) is free in runner minutes,
+  # APPENDED to `browser` that is +53-62s on the critical path of every PR,
+  # because `browser` is the longest job (316-351s against `welcome`'s 101-145s).
+  # BESIDE it, this finishes in 88-135s and costs nobody any wall clock. The
+  # repo is public, so the duplicated setup (22-62s) is free in runner minutes,
   # and what it buys is a job name that tells the truth when it goes red: a
   # failure here is the write gate, not the signed-out arrival.
   #
@@ -296,7 +301,7 @@ jobs:
   #
   # ✅ MEASURED, and the answer is NO `--audit-only` here. The guard writes 16 PNGs
   # (not 18, as this comment said until 2026-12-14) and they cost 1526 ms across 16
-  # calls — 2.5% of a 60.1s instrumented local run, ~1.5s of the 54-62s CI step. The
+  # calls — 2.5% of a 60.1s instrumented local run, ~1.5s of the 53-62s CI step. The
   # timer wrapped the WHOLE `page.screenshot()` call, capture and PNG encode
   # included, because that is what the flag would remove rather than just the
   # filesystem write; the directory was cleared first so the run started where a
@@ -306,7 +311,7 @@ jobs:
   # only the 1.5s. It would buy a new CI-only code path in a guard — and three
   # browser guards were repaired THIS WEEK for behaving differently in CI than they
   # do by hand (#219). Adding a fourth such difference to save 1.5s on a job that is
-  # already free on the critical path (97-135s against `browser`'s 316-351s) is the
+  # already free on the critical path (88-135s against `browser`'s 316-351s) is the
   # wrong direction. If the shoot ever grows an order of magnitude, re-measure and
   # revisit.
   write-refusal:
