@@ -3,107 +3,142 @@
 Resume point for the ev-accounts ↔ Civic Spaces suspension work. Everything below was
 measured, not assumed; where it was not, it says so.
 
----
-
-## Applied to production today
-
-| | |
-| --- | --- |
-| **our `20261212000000`** — six `ALTER POLICY` | ✅ applied. `civic_spaces` is now **30 of 30 policies `{authenticated}`, 0 `{public}`**. `check:anon-read` 46 PASS / 0 FAIL. |
-| **their `CC_0613`** — `connect.caller_may_write()` | ✅ applied, from `C:\EV-Accounts\backend\migrations\CC_0613_connect_caller_may_write.sql`, verified identical to `origin/master` first. All nine gates passed. Predicate is `SECURITY DEFINER`, `STABLE`, `authenticated` yes / `anon` no. No probe residue: 14 active, 0 suspended, 0 soft-deleted users. |
-
-**Nothing in `civic_spaces` calls the predicate yet.** Applying `CC_0613` changed no behaviour;
-it only made our migration applicable.
-
-## Written, committed, PUSHED 2026-12-13, NO PR YET
-
-```
-docs/accounts-reply-10   b797043  reply 10 (theirs)
-                         9a28588  note 10
-                         3dfe293  §0  — #211 applied
-                         e4b9105  §9  — the lifetime, 86,400 s
-                         e7b0c2a  §8  — iat closed both halves
-                         08846a7  §10 — three claims we got wrong
-fix/suspension-gate      13cb7ef  20261213000000_suspension_gate.sql
-```
-
-Both branches are off current `origin/main` and are pushed, in sync, with **no PR open**. Pushing
-ran no CI (`guards.yml` and `build-check.yml` trigger on `pull_request` only) and deployed
-nothing. Opening the PRs is still to do. The docs branch auto-approves; the `.sql` branch
-will not (one non-doc file disables `docs-auto-approve.yml`).
+**Updated 2026-12-13 (afternoon).** Decisions 1 and 2 have been taken and applied; **one
+decision remains open**, and it is the one ev-accounts is waiting on. Two claims in the
+morning version of this file were wrong and are corrected below, marked ✏.
 
 ---
 
-## THREE OPEN DECISIONS — all the operator's
-
-### 1. Apply our suspension migration? (unblocked as of today)
-
-`supabase/migrations/20261213000000_suspension_gate.sql`, commit `13cb7ef`, 489 lines.
-Its only dependency was `CC_0613`, which is now applied.
-
-```bash
-psql "$(cat ~/.cs-db-url)" -v ON_ERROR_STOP=1 -X -f supabase/migrations/20261213000000_suspension_gate.sql
-SUPABASE_DB_URL="$(cat ~/.cs-db-url)" ANON_READ_PUBLIC_PLACE=federal:US npm run check:anon-read
-```
-
-Already trial-run against production with a stubbed predicate and **four sabotage runs**, all
-rolled back, each firing its own assertion by name. Re-run the trial before applying — the
-stub is gone now, so a plain trial with `COMMIT`→`ROLLBACK` exercises the real predicate.
-
-What it does: **13 RESTRICTIVE policies** (the eleven member paths + `flags_update_moderator`
-+ `action_log_insert_moderator`), **plus an in-body gate in `mod_action`**, plus two
-`COMMENT ON TABLE`. Restrictive, not amended predicates — see the header for why
-(a later permissive policy would route around an amended gate; restrictive is AND-ed).
-
-⚠ **After applying, the control still has to be run** and it is not in the file: watch an
-**active** member's insert SUCCEED first, then suspend and watch it refuse. A control that
-only ever observes the refusal passes just as well against a broken gate.
-
-### 2. 🔴 The hard delete — authorized, then STOPPED, and it needs a new decision
-
-The operator authorized deleting "the 13 synthetic rows + 4 directory rows". **They are not
-cleanly separable.** Measured:
+## Applied to production
 
 | | |
 | --- | --- |
-| fake posts **safe** to delete | **7** of 9 |
-| fake posts carrying a **live reply by a real UUID member** | **2** (one each, created 2026-03-28, `is_deleted = false`) |
-| `replies.post_id` FK | **`ON DELETE CASCADE`** |
+| **our `20261212000000`** — six `ALTER POLICY` | ✅ applied. `civic_spaces` is 30 of 30 policies `{authenticated}`, 0 `{public}`. |
+| **their `CC_0613`** — `connect.caller_may_write()` | ✅ applied, verified identical to `origin/master` first. `SECURITY DEFINER`, `STABLE`, `authenticated` yes / `anon` **no** — they revoked beside their own `CREATE`, so the hygiene warning we built into the preflight never fires. |
+| **our `20261213000000`** — the suspension gate | ✅ **applied 2026-12-12.** 13 RESTRICTIVE policies + an in-body gate in `mod_action`. |
+| **the synthetic-persona purge** | ✅ **applied 2026-12-12.** 15 of 17 rows hard deleted. |
 
-A plain `DELETE FROM civic_spaces.posts WHERE user_id LIKE 'fake-%'` **silently destroys two
-live replies written by real members.** Irreversible, on production, no error.
+All merged to `main` 2026-12-13 as **#212** (gate), **#213** (purge record), **#214** (docs),
+admin-merged with all four required checks green. `main` now matches production; before that
+merge the gate was live with no record in the repo.
 
-Second trap: `trg_reply_count` fires `AFTER INSERT OR DELETE`, **not** on an `is_deleted` flip.
-The one fake reply on the real launch post would drive that post's stored count **0 → −1**.
+---
 
-**Recommended shape** (not executed): delete the 4 directory rows, the 4 fake replies and the
-**7 clean** fake posts; leave the **2 entangled posts soft-deleted**; recompute `reply_count`
-on affected parents rather than trusting the trigger. That is 15 of 17 rows and all of the
-risk. The remaining 2 need a decision about someone's real reply.
+## DECISION 1 — the gate. DONE.
 
-Background: these are the 2026-11-04 synthetic-personas incident, and they are the same thing
-as the "orphan id space — 4 directory rows, 9 posts, 4 replies" the notes have tracked
-separately since note 6. All `fake-%`, all in `federal:US`, all `is_deleted = true`, **0
-anon-visible**, and there is **no other non-UUID author anywhere** in posts, replies or
-slice_members. Undo for the 2026-11-04 soft delete is committed at
-`scripts/rehearsal/UNDO-2026-11-04-unhide-synthetic.sql` — which is itself the risk, since
-soft delete is the only barrier.
+`supabase/migrations/20261213000000_suspension_gate.sql`, 489 lines, applied after a trial run
+against the **real** predicate (the earlier trial used a stub, so a plain `COMMIT`→`ROLLBACK`
+re-run was required and was done). Measured after:
 
-### 3. The suspend-side re-run — the one thing ev-accounts is waiting on
+- **30 PERMISSIVE + 13 RESTRICTIVE**, all `{authenticated}`; no permissive policy moved
+- `mod_action` gated in-body, still `SECURITY DEFINER`, still **not** anon-callable
+- `blocks` DELETE and `notifications` still exempt, as designed
+- `check:anon-read` **46 PASS / 0 FAIL** before and after
 
-Their reply 10 §7 verified the standing mirror by **arming `suspended` by hand** and letting
-the deployed reinstate path write `active`. So the only value their code was observed to write
-into our table is `active`. `suspended` — the value the whole gate keys on — is inferred.
+### The control passed BOTH arms
 
-Our note 10 §2 asks for one re-run from the suspend side. **They cannot do it**: both their
-test accounts were invited by `chrisandrewsedu`, and the suspend route calls
-`connect.sanction_invitee`, which locks that inviter's invite slot 60 days, takes 0.25 off its
-tolerance rating, suspends it at zero and notifies it — and reinstating restores **only** the
-slot lock. They are holding reply 11 until this is answered either way.
+Run as `authenticated` with `request.jwt.claims` set, in a transaction ended `ROLLBACK`:
 
-Needs a browser on their admin page. Unblocked by a seeded account with no real inviter, or by
-accepting the cost on `chrisandrewsedu`. **Declining is a complete answer** and note 10 says we
-will record the suspend direction as inferred and not ask twice.
+| arm | `connect.caller_may_write()` | insert |
+| --- | --- | --- |
+| member **active** | `t` | **SUCCEEDED** |
+| same member **suspended** | `f` | **REFUSED 42501** — by name, `posts_insert_requires_standing` |
+
+Observing the success arm first is the whole point: a control that only ever sees the refusal
+passes just as well against a gate that refuses everyone.
+
+🔴 **To suspend for a control, write `connect.connected_profiles`, NOT our mirror.** Read from
+the catalog, not assumed. The predicate tests `public.users` existence (`deleted_at IS NULL`)
+**AND** `NOT EXISTS` a `connect.connected_profiles` row with `account_standing <> 'active'`.
+Our `civic_spaces.connected_profiles` mirror is what `mod_action`'s `suspend` branch writes and
+what the client reads — it is **not** what the gate reads. Suspending the mirror alone proves
+nothing and will read as a passing control.
+
+---
+
+## DECISION 2 — the hard delete. DONE, as 15 of 17.
+
+Authorised as "the 13 synthetic rows + 4 directory rows". **They were not cleanly separable**,
+which is why it was stopped, and the final shape reflects that:
+
+| | |
+| --- | --- |
+| fake posts with no real reply — **hard deleted** | **7** |
+| fake posts carrying a **live reply by a real member** (`948304d9`) | **2 — KEPT**, still `is_deleted = true` |
+| fake replies / directory rows — hard deleted | **4** / **4** |
+| real replies, before and after | **4 → 4** |
+
+`replies.post_id` is `ON DELETE CASCADE`, so the blanket
+`DELETE FROM posts WHERE user_id LIKE 'fake-%'` destroys two real members' replies silently,
+with no error, irreversibly, on production. The applied script
+(`scripts/rehearsal/PURGE-2026-12-12-synthetic-personas.sql`) **derives** its safe set rather
+than pasting ids and asserts the real-reply count is unchanged. Two sabotage runs were done
+first: the blanket predicate trips the count guard at derivation, and slipping past that trips
+the real one by name — *"A REAL MEMBER REPLY WAS DESTROYED: 4 before, 2 after"*.
+
+Swept clean before deleting: nothing forked from fake content, **0** notifications, **0** flags.
+
+### ✏ Two corrections to the morning version of this file
+
+- ✏ **`update_reply_count()` clamps.** It is `GREATEST(reply_count - 1, 0)`, so deleting the
+  fake reply on the real launch post could **not** have driven the stored count to `-1`. The
+  trap was real in shape — the trigger does not fire on an `is_deleted` flip — but not in that
+  consequence. Counts were recomputed explicitly anyway and asserted equal to live.
+- ✏ **`replies.parent_reply_id` is ALSO `ON DELETE CASCADE`**, which the FK note omitted; it
+  listed only `post_id`. Inert here, because nothing hung off the fake replies — but it had
+  never been checked, and a partial FK list is how the `post_id` cascade nearly got missed too.
+
+### The undo script is retired, not deleted
+
+`scripts/rehearsal/UNDO-2026-11-04-unhide-synthetic.sql` now raises instead of running. It was
+worse than stale: **11 of its 13 ids no longer exist**, so those `UPDATE`s match zero rows and
+report success, and the only thing it could still do is un-hide the **2 posts kept back** —
+including `591bfa87`, which asserts how a named, living member of Congress voted. Soft delete
+is that post's only remaining barrier and this file was the single thing that lifted it.
+
+---
+
+## DECISION 3 — the suspend-side re-run. ANSWERED: declined, recorded as INFERRED.
+
+**ev-accounts reply 11 §2 (2026-12-13) declines it**, taking the "record it as inferred" option
+note 10 offered. 🔴 **The suspend direction of the standing MIRROR is INFERRED, not measured.**
+Say so wherever it is cited, and do not ask again — we said we would not.
+
+**Their reason, and it is a good one.** Measured on their side: 14 profiles, 13
+`connect.invite_chains` rows, **1 account with no chain row** — and `sanction_invitee` is a
+no-op for exactly that shape, so that one account is the only safe subject. It is their
+operator's, the root of the invite tree. 🔴 **And suspending it locks them out of the page
+needed to unsuspend it**: every admin route runs `requireAuth`, which 403s any standing that is
+not `active` *before* `next()`, and the suspend route never compares `:userId` to the actor. A
+fresh seeded account does not work either — a plain signup takes the Inform path and creates no
+`connect.connected_profiles` row at all, so it cannot exercise the suspend path; making one
+that can means hand-writing a connected profile with no chain row, which is more production
+identity than the residual risk justifies.
+
+### ✏ What this corrects in the morning analysis
+
+The three-outcome table this section used to carry **overstated the risk**, and the correction
+is worth keeping because the mistake is easy to repeat:
+
+🔴 **`connect.connected_profiles.account_standing` is not a mirror of anything — it IS the
+suspension.** Setting it is the act. *Our* `civic_spaces` copy is the derived one, written
+after. So "mirror written, `connect` not" is not a reachable security case: if `connect` is
+unwritten the member is not suspended anywhere, including by their own API's `requireAuth`.
+The reachable failure is the other one — **`connect` written, our mirror not** — in which the
+member **is** stopped by RLS and merely sees a bare `42501` instead of a read-only notice.
+
+▶ So the inference is about the **cache, not the gate**, and the gate direction is measured
+twice over: their gates E and H suspended a real account inside a transaction and watched the
+write refused, and our own control did the same from this side. What remains inferred is one
+parameterised `UPDATE` — `SET account_standing = $2`, no branch on the value, no second code
+path — proven to run with `'active'` and proven to be passed `'suspended'`.
+
+⚠ **The one thing we did not verify and they did not state: the write ORDER.** Their argument
+holds because `connect` is written before our mirror. If that ever inverted, the discarded
+dangerous case returns. Worth one line of confirmation in their code, not another re-run.
+
+▶ **This makes the `42501` client work the designed-for case rather than a hypothetical** — see
+"Still open" below.
 
 ---
 
@@ -114,10 +149,10 @@ will record the suspend direction as inferred and not ask twice.
   with `ROLLBACK` unless the operator has authorized the change.
 - 🔴 **Never state what another team's file says.** Note 10 §10: three claims were made about
   `CC_0613`'s contents without ever opening it, and all three were false. State what the
-  catalog shows, state what was measured, and *ask* what the file says.
+  catalog shows, state what was measured, and *ask* what the file says. Reading a function body
+  out of `pg_get_functiondef` **is** reading the catalog and is fine.
 - ⚠ **`ANON_READ_PUBLIC_PLACE` defaults to a place with zero posts**, so `check:anon-read`
-  reports 2 FAIL out of the box that have nothing to do with your change. Use `federal:US` —
-  the only place in the database with public content (2 real posts).
+  reports 2 FAIL out of the box that have nothing to do with your change. Use `federal:US`.
 - ⚠ **CLAUDE.md says production holds zero friendships. It holds 4.**
 - ⚠ **A one-word reply from the operator may be a paste fragment, not an answer.** Pasting a
   DevTools object submits one message per line; `true`, `issuer`, `has_iat` and a bare `:` all
@@ -125,30 +160,54 @@ will record the suspend direction as inferred and not ask twice.
   snippets as `console.log(JSON.stringify(...))` so the output is one line.
 - **Three ways to ask who can write a table, and they disagree.**
   `information_schema.role_table_grants` and `has_table_privilege()` both **over-report
-  absence** — the first hides grants whose grantor/grantee is not an enabled role, the second
-  misses column grants. Use `aclexplode(relacl)` **plus** `pg_attribute.attacl`. There is
-  exactly one column ACL in `civic_spaces`: `notifications.is_read`.
+  absence**. Use `aclexplode(relacl)` **plus** `pg_attribute.attacl`. There is exactly one
+  column ACL in `civic_spaces`: `notifications.is_read`.
+- ⚠ **A migration applied to production is not a migration in the repo.** The gate ran live for
+  a day while `main`'s migration list stopped at `20261212000000`. Merge the file promptly or
+  the next reader concludes the change does not exist.
 
-## Facts established today, so they are not re-derived
+## Facts established, so they are not re-derived
 
 - **Access token lifetime: 86,400 s / 24 h**, issuer
   `https://kxsdzaojfaibhuzmclfq.supabase.co/auth/v1` — **our own Supabase project**. Their
   declared 3,600 came from `supabase/config.toml`, which configures the local CLI stack and was
-  never edited. WorkOS still unmeasured. It does **not** bind the gate (the predicate is
-  per-statement against live rows); it binds `isTokenRevoked` and the note 9 §5 trade.
+  never edited. WorkOS still unmeasured.
 - **`iat` is present on production tokens** — measured, so the withdrawn probe is fully answered.
 - **`anon` holds `USAGE` on 14 of 15 schemas** checked; `vault` is the control at false.
-- **`is_suspended` is `GENERATED ALWAYS … STORED`** from `account_standing`. It cannot be
-  written and cannot drift; retiring it is a four-call-site read change, no migration.
+- **`is_suspended` is `GENERATED ALWAYS … STORED`** from `account_standing` on our mirror. It
+  cannot be written and cannot drift; retiring it is a four-call-site read change, no migration.
+  🔴 Do not retire it before decision 3 — it is currently the client gate's only input.
 - **BYPASSRLS is eight roles**, two of them `civic_spaces_app` and `ev_api` — both teams' own
   app logins. The gate covers authenticated browser traffic and nothing else, by construction.
-- **`auth.users` holds 35 rows, all `provider = email`, 15 created after the 2026-08-28 AuthKit
-  cutover.** The Supabase issuer is live, not legacy. WorkOS users never land in `auth.users`
-  under Third-Party Auth, so **this database cannot size the WorkOS cohort** — a limit, not a gap.
+- **`auth.users` holds 35 rows, all `provider = email`**, 15 created after the 2026-08-28
+  AuthKit cutover. WorkOS users never land in `auth.users` under Third-Party Auth, so **this
+  database cannot size the WorkOS cohort** — a limit, not a gap.
+- **The client reads `is_suspended`** in `SliceFeedPanel.tsx` (213, 412) and `ThreadView.tsx`
+  (149, 336), selected in `useProfile.ts`. The gate exists; it has never been able to fire.
 
 ## Still open and untouched
 
-The client gate; `REVOKE TRUNCATE`; retiring `is_suspended`; pushing and PR-ing the two
-branches. And the pagefile — 35.3 GB allocated against a 9.4 GB peak on 16 GB RAM, ~19 GB
-reclaimable, deferred while another session was migrating. `npm cache clean --force` recovered
-8.6 GB today (2.9 GB → 11.5 GB free); **moving Civic Spaces is never the fix — it is 0.5 GB**.
+- 🔴 **The client gate / `42501` handling — now the top item.** Reply 11 §2 declines the
+  re-run on the explicit ground that a broken mirror leaves a suspended member *"stopped and
+  merely seeing a worse message"*. That message is ours, and it does not exist yet: the database
+  refuses suspended writes **today**, so a member in that case gets a raw PostgREST error.
+  Accepting their reasoning means owning this. Needs a copy decision — a distinct "your account
+  is suspended" state, or the generic read-only notice. ⚠ Note the tension: `mod_action` raises
+  the *same* `'forbidden'` for the roster check and the standing check precisely so it does not
+  disclose standing; a loud banner undoes that intent at a different layer.
+- **Note 11 is owed**, and two rows of their §9 state table are already stale: the orphan ids
+  ("yours, open, unmoved") were purged 2026-12-12, and our suspension migration they list as
+  "unblocked" is applied. They also ask to be told if their §2 reasoning does not satisfy us.
+- ⚠ **Theirs, and it is an operational hazard for our operator too:** reply 11 §8 — an admin can
+  suspend their own account in one click and cannot undo it. One missing condition, predates
+  this thread.
+- **`CA_0349` is the prior art on `mod_action`, and it is theirs** (reply 11 §5): that audit
+  asked *"does anything call this?"* and answered correctly; ours asked *"what does this
+  bypass?"*. The first is no evidence about the second. **A DEFINER inventory is not a DEFINER
+  audit.**
+- **`REVOKE TRUNCATE`**; **retiring `is_suspended`** (after decision 3, see above).
+- **`1bbd2c8b` has pre-existing `reply_count` drift** (stored 0, one live reply), unrelated to
+  the purge. It is a real member's post; correcting it is its own decision.
+- **The pagefile** — 35.3 GB allocated against a 9.4 GB peak on 16 GB RAM, ~19 GB reclaimable.
+  `npm cache clean --force` recovered 8.6 GB on 2026-12-12; **moving Civic Spaces is never the
+  fix — it is 0.5 GB**.
