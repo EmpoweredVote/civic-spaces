@@ -35,12 +35,42 @@ const PORT = arg('--port', '5173')
 const OUT = arg('--out', 'refusal-shots')
 mkdirSync(OUT, { recursive: true })
 
+/**
+ * 🔴 LOCAL FIRST, THEN THE GLOBAL ROOT — and this guard got it wrong until
+ * 2026-12-14, which is the whole reason its first CI run was red.
+ *
+ * Playwright is not a dependency of this repo; locally it is a GLOBAL install, so
+ * `npm root -g` is the right place to look and was the only place this looked. CI
+ * does it the other way round: `guards.yml` runs `npm i --no-save playwright` into
+ * the LOCAL `node_modules`, deliberately, so the repo keeps no dependency on it.
+ * The global root on a runner therefore holds no playwright, and this threw
+ * ERR_MODULE_NOT_FOUND before a single assertion ran — 40s of a job that looked
+ * like a guard failure and was a resolver bug.
+ *
+ * The four guards already in CI have always had this order. This one had never run
+ * anywhere but a machine where the global install exists, so nothing could tell.
+ *
+ * The global package is CommonJS, so the namespace exposes chromium under
+ * `default`: read BOTH, or this silently yields undefined.
+ */
 async function loadChromium() {
-  const { execFileSync } = await import('node:child_process')
-  const root = execFileSync('npm', ['root', '-g'], { encoding: 'utf8', shell: true }).trim()
-  const { pathToFileURL } = await import('node:url'); const { join } = await import('node:path')
-  const m = await import(pathToFileURL(join(root, 'playwright', 'index.js')).href)
-  return m.chromium ?? m.default?.chromium
+  const specs = ['playwright']
+  try {
+    const { execFileSync } = await import('node:child_process')
+    const { pathToFileURL } = await import('node:url')
+    const { join } = await import('node:path')
+    const root = execFileSync('npm', ['root', '-g'], { encoding: 'utf8', shell: true }).trim()
+    if (root) specs.push(pathToFileURL(join(root, 'playwright', 'index.js')).href)
+  } catch { /* no global npm root; local-only is fine */ }
+
+  for (const spec of specs) {
+    try {
+      const mod = await import(spec)
+      const c = mod.chromium ?? mod.default?.chromium
+      if (c) return c
+    } catch { /* try the next location */ }
+  }
+  return null
 }
 
 let fails = 0, n = 0
@@ -51,6 +81,14 @@ const ok = (label, cond, detail) => {
 }
 
 const chromium = await loadChromium()
+// 🔴 Say which thing is missing. `chromium.launch()` on a null hands the reader a
+// bare "cannot read properties of null", which reads like a Playwright crash and
+// sent the first CI run's diagnosis down the wrong path for a minute.
+if (!chromium) {
+  console.error('could not load Playwright — tried the local `playwright` specifier, then `npm root -g`.')
+  console.error('locally: npm i -g playwright. In CI: see the npm i --no-save step in guards.yml.')
+  process.exit(1)
+}
 const browser = await chromium.launch()
 
 async function openShell(scheme, viewport, refuse) {
