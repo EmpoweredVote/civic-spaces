@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
+import { noteWriteError } from '../lib/writeRefusal'
 import type { PostWithAuthor } from '../types/database'
 
 export function useDeletePost() {
@@ -13,7 +14,13 @@ export function useDeletePost() {
         .update({ is_deleted: true })
         .eq('id', postId)
 
-      if (error) throw error
+      // Deleting your own post is a write like any other, and the suspension gate
+      // covers it. Without this the one write path that does NOT go through a
+      // composer would leave the shell still offering one.
+      if (error) {
+        noteWriteError(error)
+        throw error
+      }
     },
 
     onMutate: async ({ postId, sliceId }: { postId: string; sliceId: string }) => {

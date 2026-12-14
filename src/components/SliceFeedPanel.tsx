@@ -19,6 +19,7 @@ import InformUpgradePrompt from './InformUpgradePrompt'
 import { ReplyClosedNotice } from './ReplyClosedNotice'
 import type { SortMode } from './FeedTabs'
 import type { PostWithAuthor } from '../types/database'
+import { writeErrorMessage } from '../lib/writeErrors'
 import type { NoWriteReason } from '../lib/writeAccess'
 import { getTopicOptions } from '../lib/exploreData'
 import { nameTopic } from '../lib/exploreComposition'
@@ -362,7 +363,18 @@ export default function SliceFeedPanel({
                   setEditingPost(p)
                   setComposerOpen(true)
                 }}
-                onDelete={(postId) => deletePost.mutate({ postId, sliceId })}
+                onDelete={(postId) =>
+                  deletePost.mutate(
+                    { postId, sliceId },
+                    {
+                      // The one write path with no composer to show an error in. The
+                      // optimistic removal rolls itself back, so without this the post
+                      // simply reappears — and, since a refusal now also closes the
+                      // feed's door, a notice arrives beside it with nothing to explain it.
+                      onError: (err) => toast.error(writeErrorMessage(err)),
+                    },
+                  )
+                }
               />
             ))}
 
@@ -413,8 +425,17 @@ export default function SliceFeedPanel({
           />
         )}
 
-        {/* Post composer sheet */}
-        {userId && !isViewOnly && (
+        {/* Post composer sheet.
+            🔴 `|| composerOpen` is not a loophole in the gate — it is what stops the
+            gate closing ON a member mid-sentence and taking their text with it. The
+            composer holds its draft in form state, not storage, so unmounting it the
+            instant a write is refused would delete what they typed and replace it
+            with a notice that says nothing about what just happened. It can only
+            keep a composer that was ALREADY open, which means the gate was open when
+            they started: handleCompose and the FAB are both still shut, so nothing
+            can open one from here while view-only. The composer shows the refusal and
+            the notice stands behind it; closing it is the last time it opens. */}
+        {userId && (!isViewOnly || composerOpen) && (
           <PostComposer
             isOpen={composerOpen}
             onClose={handleCloseComposer}

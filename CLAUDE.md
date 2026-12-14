@@ -331,6 +331,35 @@ inside a panel. Where a hook genuinely needs per-slice data, render its componen
 active tab (`SliceSelector` does this) or wrap it so the hook still runs unconditionally
 (`ActiveHeroBanner`, `SliceNewsWidget`).
 
+🔴 **A `42501` from a write is not just an error to display — it closes the door.**
+`profile.is_suspended` is read from our `civic_spaces.connected_profiles` mirror, which
+is **not** the suspension: `connect.connected_profiles.account_standing` is, and ours is
+written after it inside a `try/catch` that logs and never rethrows (ev-accounts reply 12
+§1, measured). So a suspended member can hold a page whose every control says they may
+write and whose every write RLS refuses. `src/lib/writeRefusal.ts` latches that refusal
+page-wide; `writeGate()` in `writeAccess.ts` folds it into `whyNoWrite`'s answer at
+AppShell's three gates, and the surface renders `ReplyClosedNotice`'s **null-reason**
+branch — "Replying is not available here.", no control.
+
+- **Add a write path, call `noteWriteError(error)` beside its `throw`.** Four hooks do
+  (`useCreatePost`, `useCreateReply`, `useEditPost`, `useDeletePost`). A fifth that does
+  not is a surface that goes on offering a composer the database can only refuse.
+- 🔴 **The notice must never name suspension**, and the latch must never learn to guess.
+  A suspended account and a membership that moved under an open page produce the
+  identical `42501`; `mod_action` already raises one `'forbidden'` for both the roster
+  check and the standing check rather than disclosing which failed. Chris took this
+  decision on 2026-12-13: the generic notice, not a distinct suspended state.
+- **A 401 is excluded on purpose.** "We do not know who you are" has a different remedy
+  — `refreshingFetch` already retries — and latching over an expired token would strand
+  a member who only had to sign in.
+- **Nothing clears the latch but a reload.** Above all not a later `is_suspended: false`:
+  the mirror's unreliability is the whole reason it exists.
+- 🔴 **`?refusewrites=1` (dev-only, session-scoped) forces the 42501** so the path can be
+  driven on a fresh clone. It drives the **error path**. `is_suspended` is false for every
+  row in production and the gate's input is another team's table, so **nothing in this
+  repo is evidence that an end-to-end suspension renders correctly** — do not let a green
+  run be written down as one. `check:write-access` 64–81 covers the pure half.
+
 🔴 **A member can READ other shards of their own jurisdiction, and must not be offered a write.**
 Two permissive SELECT policies grant read access to posts and replies in any slice sharing
 `(slice_type, geoid)` with one they belong to — see

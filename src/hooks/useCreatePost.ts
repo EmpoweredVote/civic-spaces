@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import type { CreatePostInput } from '../lib/validators'
-import { isSyntheticUserId } from '../lib/devMockData'
+import { isSyntheticUserId, DEV_REFUSE_WRITES, devRefusedWriteError } from '../lib/devMockData'
 import { TestAccountWriteError } from '../lib/writeErrors'
+import { noteWriteError } from '../lib/writeRefusal'
 
 /**
  * Create a post, and show it only once the database has it.
@@ -17,6 +18,13 @@ export function useCreatePost(sliceId: string, userId: string) {
 
   return useMutation({
     mutationFn: async ({ title, body }: CreatePostInput) => {
+      // Dev-only (?refusewrites=1), dropped from a build. First, or `dev-guest`
+      // refuses below and the refusal path is unreachable on a fresh clone.
+      if (DEV_REFUSE_WRITES) {
+        const refusal = devRefusedWriteError()
+        noteWriteError(refusal)
+        throw refusal
+      }
       // The local test id has no session and fixture slice ids: refuse, send nothing.
       if (isSyntheticUserId(userId)) throw new TestAccountWriteError()
       const { data, error } = await supabase
@@ -26,7 +34,14 @@ export function useCreatePost(sliceId: string, userId: string) {
         .select('id')
         .single()
 
-      if (error) throw error
+      // 🔴 Recorded HERE, not in the composer. A 42501 means the database refuses
+      // this member's writes, and the shell has to stop offering a composer it can
+      // only refuse again — see src/lib/writeRefusal.ts. The composer still shows
+      // the error; this is what closes the door behind it.
+      if (error) {
+        noteWriteError(error)
+        throw error
+      }
       return data as { id: string }
     },
 
