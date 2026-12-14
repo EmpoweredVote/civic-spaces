@@ -281,10 +281,20 @@ jobs:
   # end-to-end suspension renders correctly, and nothing in this repo is. Do not
   # let a green badge here be written down as one.
   #
-  # ⚠ UNMEASURED: the guard writes 18 PNGs, and how much of the ~54s that is has
-  # not been measured. `shoot:welcome` has `--audit-only` for exactly this reason —
-  # nobody downloads an artifact. If it turns out to be material, the flag is the
-  # cheap win; it is not worth guessing at first.
+  # ✅ MEASURED, and the answer is NO `--audit-only` here. The guard writes 16 PNGs
+  # (not 18, as this comment said until 2026-12-14) and they cost 1526 ms across 16
+  # calls — 2.5% of a 60.1s instrumented local run, ~1.5s of the 54s CI step. The
+  # timer wrapped the WHOLE `page.screenshot()` call, capture and PNG encode
+  # included, because that is what the flag would remove rather than just the
+  # filesystem write; the directory was cleared first so the run started where a
+  # fresh clone does.
+  #
+  # 🔴 So `shoot:welcome`'s flag does not generalise to here, and the reason is not
+  # only the 1.5s. It would buy a new CI-only code path in a guard — and three
+  # browser guards were repaired THIS WEEK for behaving differently in CI than they
+  # do by hand (#219). Adding a fourth such difference to save 1.5s on a job that is
+  # already free on the critical path (111s against `browser`'s 351s) is the wrong
+  # direction. If the shoot ever grows an order of magnitude, re-measure and revisit.
   write-refusal:
     name: Guards (write-refusal)
     runs-on: ubuntu-latest
