@@ -20,6 +20,7 @@
     "check:grants": "node scripts/check-grant-surface.mjs",
     "check:anon-read": "node scripts/check-anon-read.mjs",
     "check:write-access": "node --experimental-strip-types scripts/check-write-access.mjs",
+    "check:write-refusal": "node scripts/check-write-refusal.mjs",
     "check:place-resolve": "node --experimental-strip-types scripts/check-place-resolve.mjs",
     "check:own-place": "node --experimental-strip-types scripts/check-own-place.mjs",
     "check:place-entry": "node scripts/check-place-entry.mjs",
