@@ -486,17 +486,22 @@ async function readFixtures() {
   const load = async (name) => JSON.parse(await readFile(join(here, 'fixtures', name), 'utf8'))
   const search = await load('place-search-asheville.json')
   const coords = await load('coordinate-lookup-asheville.json')
-  return { searchRows: search.rows, coordinateBody: coords.body ?? coords }
+  return {
+    searchRows: search.rows,
+    coordinateBody: coords.body ?? coords,
+    publicReads: await load('public-reads-visited.json'),
+  }
 }
 
 /**
  * Serve the two place legs from the fixtures.
  *
- * Only these two. Everything else on the page — banners, meetings, elections,
- * Compass topics — reaches the network exactly as it does for the member
- * viewers above, so this viewer is no more and no less network-bound than they
- * are. What is pinned is the RESOLUTION, which is what decides whether the run
- * is about a place at all.
+ * Banners, meetings, elections and Compass topics still reach the network
+ * exactly as they do for the member viewers above, so this viewer is no more and
+ * no less network-bound than they are. What is pinned is the RESOLUTION, which
+ * is what decides whether the run is about a place at all — and, in
+ * `stubPublicReads` below, the public READS, which decide whether it is about a
+ * place with anything in it.
  */
 async function stubPlaceLegs(page, fx) {
   await page.route('**/api/essentials/location-search*', (route) =>
@@ -505,6 +510,69 @@ async function stubPlaceLegs(page, fx) {
   await page.route('**/api/essentials/coordinate-lookup', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fx.coordinateBody) }),
   )
+}
+
+/**
+ * Serve the two public RPCs any level of a VISITED place reads.
+ *
+ * 🔴 This exists because this check's VERDICT depended on an untracked file, and
+ * it is the same fault `check:place-entry` was fixed for on 2026-11-18 (ef19569)
+ * — read that commit before touching this. `usePublicFeed` and `usePublicSlice`
+ * each branch on `import.meta.env.VITE_SUPABASE_URL`: unset — a fresh clone, and
+ * CI — they answer from their own dev fixtures; set, the real RPC runs against
+ * whatever that URL names, which for everyone working here is PRODUCTION.
+ *
+ * The casualty was `member-own-place` #7, the control for 5 and 6: it reads the
+ * federal tab, which is the one level the dev viewer does not hold, so the panel
+ * takes the public path. Production serves no anon-visible post in `federal:US`
+ * — the synthetic personas that used to fill it were purged on 2026-12-12 — so
+ * `hasPosts` came back false and the control went red. Measured 2026-12-13 by
+ * running this tree twice, once with the variable blanked: 64 PASS / 0 FAIL
+ * against 63 PASS / 1 FAIL, same commit, same browser.
+ *
+ * 🔴 It does NOT weaken #7, and the argument is ef19569's unchanged. `hasPosts`
+ * is there to prove OUR rendering of a public answer happened at all — that the
+ * panel is not in its error state, which renders the read-only notice too and
+ * would otherwise satisfy the two absence terms on its own. CI already satisfied
+ * it from the hooks' own fixtures, so this changes nothing about what #7 proves
+ * and only makes it prove the same thing here. Whether those RPCs are reachable,
+ * and by whom, is `check:anon-read`'s subject — a live test against production
+ * with four viewers. Do not move that question into a browser guard.
+ *
+ * 🔴 The slice answer ECHOES the requested type and geoid, which place-entry's
+ * copy does not need to: that check only ever visits a city, while this one walks
+ * city, county, state, federal and unified in one run. A stub that answered
+ * `city` to all five would have the shell reasoning about a level the viewer is
+ * not looking at, and the failure would read as a gate bug.
+ */
+async function stubPublicReads(page, fx) {
+  await page.route('**/rest/v1/rpc/get_public_slice*', (route) => {
+    let body = {}
+    try { body = JSON.parse(route.request().postData() ?? '{}') } catch { /* keep {} */ }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([{
+        ...fx.publicReads.slice,
+        slice_type: body.p_slice_type ?? fx.publicReads.slice.slice_type,
+        geoid: body.p_geoid ?? fx.publicReads.slice.geoid,
+      }]),
+    })
+  })
+  await page.route('**/rest/v1/rpc/get_public_feed*', (route) => {
+    // A cursor means "the next page", and the fixture is one page long. Answering
+    // the same rows again would make the feed scroll forever.
+    let cursored = false
+    try {
+      const body = JSON.parse(route.request().postData() ?? '{}')
+      cursored = body.p_cursor_at != null || body.p_cursor_id != null
+    } catch { cursored = false }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(cursored ? [] : fx.publicReads.feed),
+    })
+  })
 }
 
 /**
@@ -1200,6 +1268,7 @@ async function runSignedOut(fx) {
     },
   })
   await stubPlaceLegs(page, fx)
+  await stubPublicReads(page, fx)
 
   await page.goto(`${ORIGIN}/?signedout=1`, { waitUntil: 'domcontentloaded' })
   if (!(await bootedWithTheme(page, 'dark', WELCOME))) {
@@ -1614,6 +1683,7 @@ async function runMemberOtherPlace(fx) {
     },
   })
   await stubPlaceLegs(page, fx)
+  await stubPublicReads(page, fx)
   const byAreaBodies = []
   await stubByArea(page, byAreaBodies)
 
@@ -1978,6 +2048,7 @@ async function runMemberOwnPlace(fx) {
     },
   })
   await stubPlaceLegs(page, fx)
+  await stubPublicReads(page, fx)
   await stubByArea(page, [])
 
   await page.goto(`${ORIGIN}/?dev=1`, { waitUntil: 'domcontentloaded' })
