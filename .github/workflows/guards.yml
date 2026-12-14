@@ -35,12 +35,14 @@ name: Guards
 # is the PR's critical path on its own. A job shorter than `browser` is free on
 # the clock.
 #
-# ⚠ `browser` was 286-293s when this header was written and is 328-333s now
-# (runs 49212404231 / 49215560154 / 49230800415, re-measured 2026-12-14). BOTH
-# numbers are kept on purpose: anyone pricing a new job against 290s understates
-# the cost of APPENDING to `browser` by ~40s, and that stale figure was still
-# being quoted a month after it stopped being true. 🔴 A runtime in a comment has
-# a shelf life — re-measure it before you decide anything with it.
+# ⚠ `browser` was 286-293s when this header was written and is 316-351s now
+# (49212404231 / 49215560154 / 49230800415 gave 328-333s on 2026-12-14; this
+# branch's own four runs widened it to 316-351s the same day). BOTH figures are
+# kept on purpose: anyone pricing a new job against 290s understates the cost of
+# APPENDING to `browser` by 40s or more, and that stale number was still being
+# quoted a month after it stopped being true. 🔴 A runtime in a comment has a
+# shelf life — re-measure it before you decide anything with it, and quote the
+# RANGE you saw rather than the one run you happened to read.
 #
 # 🔴 They need `npm run dev`, NOT `vite preview`. The guards reach the signed-out
 # and dev-guest states through `?signedout=1` and `?dev=1`, both of which are
@@ -242,9 +244,11 @@ jobs:
   #
   # 🔴 ADVISORY. A job in a workflow is not a requirement until its NAME is in
   # branch protection, and this one is deliberately not there yet. The sample is
-  # two local runs, against the 5 that carried `welcome` and the 40 behind
-  # `browser`. Promote it on evidence, with the contexts endpoint — never a PATCH
-  # of the protection object, which silently drops whatever you did not re-send.
+  # two local runs plus FOUR in CI — 1 failure (its own first, a resolver bug in
+  # the guard) and 3 success — against the 5 that carried `welcome` and the 40
+  # behind `browser`. Promote it on evidence, with the contexts endpoint — never
+  # a PATCH of the protection object, which silently drops what you did not
+  # re-send.
   #
   # 🔴 ITS OWN JOB, NOT APPENDED TO `browser`, and the reason is measured rather
   # than preferred — the same argument `welcome` was decided on:
@@ -255,16 +259,25 @@ jobs:
   #     both places (299.6s local -> 291s CI)            0.971
   #   so expect, in CI                                  ~54s
   #
-  # 🔴 That last row is CALCULATED, not observed; this job's own first run is
-  # where it gets measured. Read ~54s as a floor — the same ratio ran 4.6%
-  # optimistic the last time it was used here.
+  # ✅ THAT ROW WAS CALCULATED, AND IT IS MEASURED NOW: the step runs 54-62s —
+  # 54s (run 49335002358), 60s (49339709470), 62s (49359187794). The prediction
+  # landed on the low end, so read ~54s as the floor it was called, not the
+  # number. A 15% spread across three runs is the honest figure for one step on a
+  # shared runner, and this comment quoted the single first observation as though
+  # it were the value until 2026-12-14.
   #
-  # APPENDED to `browser` that is +54s on the critical path of every PR, because
-  # `browser` is the longest job (328-333s against `welcome`'s 105-120s). BESIDE
-  # it, this finishes in ~90s and costs nobody any wall clock. The repo is public,
-  # so the ~34s of duplicated setup is free in runner minutes, and what it buys is
-  # a job name that tells the truth when it goes red: a failure here is the write
-  # gate, not the signed-out arrival.
+  # 🔴 THE JOB TOTAL VARIES MORE THAN THE STEP DOES, and that is the right way
+  # round: 111s / 97s / 135s for the same three runs, against steps of 54 / 60 /
+  # 62. The difference is setup — `Install Playwright` alone ran 38s / 25s / 62s.
+  # So a slow job here is a slow runner batch, not a slowing guard; compare the
+  # STEP before concluding the guard has grown.
+  #
+  # APPENDED to `browser` that is +54-62s on the critical path of every PR,
+  # because `browser` is the longest job (316-351s against `welcome`'s 105-135s).
+  # BESIDE it, this finishes in ~100-135s and costs nobody any wall clock. The
+  # repo is public, so the duplicated setup (25-62s) is free in runner minutes,
+  # and what it buys is a job name that tells the truth when it goes red: a
+  # failure here is the write gate, not the signed-out arrival.
   #
   # 🔴 NO `.env.local` DEPENDENCE, and this was proven both ways rather than
   # argued — 100 PASS / 0 FAIL in each arm. It holds BY CONSTRUCTION: section 4
@@ -283,7 +296,7 @@ jobs:
   #
   # ✅ MEASURED, and the answer is NO `--audit-only` here. The guard writes 16 PNGs
   # (not 18, as this comment said until 2026-12-14) and they cost 1526 ms across 16
-  # calls — 2.5% of a 60.1s instrumented local run, ~1.5s of the 54s CI step. The
+  # calls — 2.5% of a 60.1s instrumented local run, ~1.5s of the 54-62s CI step. The
   # timer wrapped the WHOLE `page.screenshot()` call, capture and PNG encode
   # included, because that is what the flag would remove rather than just the
   # filesystem write; the directory was cleared first so the run started where a
@@ -293,8 +306,9 @@ jobs:
   # only the 1.5s. It would buy a new CI-only code path in a guard — and three
   # browser guards were repaired THIS WEEK for behaving differently in CI than they
   # do by hand (#219). Adding a fourth such difference to save 1.5s on a job that is
-  # already free on the critical path (111s against `browser`'s 351s) is the wrong
-  # direction. If the shoot ever grows an order of magnitude, re-measure and revisit.
+  # already free on the critical path (97-135s against `browser`'s 316-351s) is the
+  # wrong direction. If the shoot ever grows an order of magnitude, re-measure and
+  # revisit.
   write-refusal:
     name: Guards (write-refusal)
     runs-on: ubuntu-latest
