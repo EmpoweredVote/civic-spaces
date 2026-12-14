@@ -831,26 +831,74 @@ check(
   // 🔴 Run on BOTH surfaces. D-37's real subject — that neither half says "sign in" —
   // is surface-invariant, so checking one surface would leave the other free to
   // reintroduce the exact copy this phase replaced.
+  //
+  // 🔴 THE LABEL IS SPLIT TOO since 2026-12-14, one day after the sentence. It was held
+  // single on the ground that it names the ACCOUNT rather than the keystroke — true of
+  // "Connect an account", not of the three words after it. On the feed it left a button
+  // offering to reply directly beneath a sentence about posting. Both halves are spelled
+  // out here, and neither is derived from the other.
+  const SIGNED_OUT_LABEL = {
+    feed: 'Connect an account to post',
+    thread: 'Connect an account to reply',
+  }
   const bad = ['feed', 'thread'].filter((s) => {
     const c = replyClosedCopy('signed-out', s)
     return (
       c.action !== 'explainer' ||
-      c.actionLabel !== 'Connect an account to reply' ||
+      c.actionLabel !== SIGNED_OUT_LABEL[s] ||
       /sign in/i.test(c.sentence + c.actionLabel)
     )
   })
   check(
     50,
-    'signed-out offers the EXPLAINER, with the exact label, and never a login — both surfaces',
+    'signed-out offers the EXPLAINER, with the exact label per surface, and never a login',
     bad.length === 0,
     `wrong on: ${bad.join(', ')}\n` +
       `          feed   → ${JSON.stringify(replyClosedCopy('signed-out', 'feed'))}\n` +
       `          thread → ${JSON.stringify(replyClosedCopy('signed-out', 'thread'))}\n` +
       `          🔴 D-37: the explainer is reached by pressing the door, never pushed. A direct\n` +
       `          jump to the accounts hub is the thing being replaced, so "sign in" must not\n` +
-      `          appear in either string.\n` +
-      `          🔴 The LABEL is deliberately NOT surface-split: it names the account the\n` +
-      `          viewer would connect, not the keystroke they were about to make.`,
+      `          appear in either string.`,
+  )
+
+  // 🔴 The label axis of 49c and 49d in one assertion, because only ONE label names an
+  // action. 'signed-out' must differ between surfaces; the other two labels name no
+  // action — "How civic spaces work", "Check the address on your account" — and are
+  // true word for word on both, so splitting either is two strings to hold in step for
+  // no reader-visible gain. 'sibling-shard' has no label at all and is not asked.
+  const labelsDiffer = (r) => replyClosedCopy(r, 'feed').actionLabel !== replyClosedCopy(r, 'thread').actionLabel
+  const wronglySame = labelsDiffer('signed-out') ? [] : ['signed-out']
+  const wronglySplit = ['other-place', 'no-slice'].filter(labelsDiffer)
+  check(
+    '50b',
+    'the one label that names an action is split; the two that name none stay single',
+    wronglySame.length === 0 && wronglySplit.length === 0,
+    `identical when it should differ: ${wronglySame.join(', ') || 'none'}\n` +
+      `          split when it should not: ${wronglySplit.join(', ') || 'none'}\n` +
+      `          signed-out/feed   → ${JSON.stringify(replyClosedCopy('signed-out', 'feed').actionLabel)}\n` +
+      `          signed-out/thread → ${JSON.stringify(replyClosedCopy('signed-out', 'thread').actionLabel)}\n` +
+      `          A label left behind contradicts the sentence above it on one of the two\n` +
+      `          surfaces; a label split for symmetry adds a string nobody reads differently.`,
+  )
+
+  // 🔴 The label's half of 49e, and it is the half 50b cannot see: 50b proves the two
+  // strings DIFFER, not that either names the right action. A `.replace()` over Chris's
+  // words satisfies 50b and fails here.
+  const ALL_REASONS = ['signed-out', 'other-place', 'sibling-shard', 'no-slice']
+  const feedLabelLeaks = ALL_REASONS.filter((r) =>
+    /repl(y|ies|ying)/i.test(replyClosedCopy(r, 'feed').actionLabel ?? ''),
+  )
+  const threadLabelLeaks = ALL_REASONS.filter((r) =>
+    /post(s|ing)?\b/i.test(replyClosedCopy(r, 'thread').actionLabel ?? ''),
+  )
+  check(
+    '50c',
+    'no FEED label names replying, and no THREAD label names posting',
+    feedLabelLeaks.length === 0 && threadLabelLeaks.length === 0,
+    `feed labels naming replying: ${feedLabelLeaks.join(', ') || 'none'}\n` +
+      `          thread labels naming posting: ${threadLabelLeaks.join(', ') || 'none'}\n` +
+      `          The button sits directly beneath the sentence. A label naming the other\n` +
+      `          surface's action is the contradiction this split exists to remove.`,
   )
 }
 

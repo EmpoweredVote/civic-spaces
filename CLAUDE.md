@@ -389,10 +389,19 @@ same move `check:place-resolve` 46/47 exist to catch on the county join.
 **D-04** (an Inform account and a Connected non-member get identical copy). The wrong number
 was also in `writeAccess.ts` and in #220's body — one slip, copied three times, which is what
 a pointer does. D-36 is now pinned twice, **49a** (thread, Chris's 2026-11 wording verbatim)
-and **49b** (feed), because one pin on one surface is how the other drifts unseen. 🔴 The
-**action label** — "Connect an account to reply" — is deliberately **not** split, on both
-surfaces, pinned by 50: it names the account the viewer would connect, not the keystroke they
-were about to make.
+and **49b** (feed), because one pin on one surface is how the other drifts unseen.
+
+🔴 **The action label is split too**, one pass later the same day — "Connect an account to
+post" on the feed, "Connect an account to reply" in a thread, pinned per surface by **50**.
+It was held back from that pass on the argument that it names the *account* the viewer
+connects rather than the keystroke they meant to make; that is true of "Connect an account"
+and not of the three words after it, and on the feed it left a button offering to reply beneath
+a sentence about posting. 50's real subject — that neither half says "sign in" — is
+surface-invariant and is still checked on both. It is the **only** label here that names an
+action: "How civic spaces work" and "Check the address on your account" name none and stay
+single, held by **50b**, which fails both ways (a label left behind, or one split for
+symmetry). **50c** is the leak check, the label's half of 49e: no feed label may name
+replying, no thread label may name posting.
 
 - **Add a write path, call `noteWriteError(error)` beside its `throw`.** Four hooks do
   (`useCreatePost`, `useCreateReply`, `useEditPost`, `useDeletePost`). A fifth that does

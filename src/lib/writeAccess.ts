@@ -362,7 +362,8 @@ export function replyClosedFallbackSentence(surface: ReplyClosedSurface): string
  * Chris's words would be the same move `check:place-resolve` 46 and 47 exist to
  * catch on the county join: a "helpful" normalisation that is right until the one
  * case it is not, with nothing in the diff to read. These are copy decisions, so
- * they are spelled, reviewed and pinned verbatim — `check:write-access` 49a/49b.
+ * they are spelled, reviewed and pinned verbatim — `check:write-access` 49a/49b for
+ * the sentences, 50 for the one LABEL that names an action.
  *
  * 🔴 It is a helper, not a fifth field. A caller never sees it: `replyClosedCopy`
  * resolves the surface and hands back the same flat `ReplyClosedCopy` it always
@@ -404,6 +405,13 @@ export interface ReplyClosedCopy {
  * other surface drifts unseen. 🔴 The pin was previously cited as assertion **51** in
  * this file, in CLAUDE.md and in #220; 51 is D-04. The correct citation has always
  * been **49**.
+ *
+ * 🔴 AND SO DOES ITS LABEL, one pass later the same day: "Connect an account to post"
+ * on the feed, "Connect an account to reply" in a thread. It is the only label that
+ * names an action — "How civic spaces work" and "Check the address on your account"
+ * name none and stay single, held there by 50b the way 49d holds `'no-slice'`. Leaving
+ * it behind had the feed contradicting itself in two lines: a button offering to reply
+ * directly beneath a sentence about posting.
  *
  * 🔴 WHY THIS WAS WORTH RE-OPENING A DECISION FOR, since the bar is high and should
  * be: `replyClosedFallbackSentence` was made surface-aware first, and it covers the
@@ -479,12 +487,25 @@ export function replyClosedCopy(
           'Replying is open to Connected accounts.',
         ),
         action: 'explainer',
-        // 🔴 The LABEL is deliberately NOT split. "Connect an account to reply" is
-        // pinned by assertion 50 as part of D-37, and it names the account the viewer
-        // would connect, not the keystroke they were about to make. Splitting it would
-        // be a second decision wearing this one's clothes — and assertion 50's real
-        // subject is that neither half says "sign in", which is surface-invariant.
-        actionLabel: 'Connect an account to reply',
+        // 🔴 THE LABEL IS SPLIT TOO, 2026-12-14 — Chris's call, one step behind the
+        // sentences and the same day. It was held back from that pass on the argument
+        // that it names the ACCOUNT the viewer would connect rather than the keystroke
+        // they were about to make — true of "Connect an account", and not of the three
+        // words after it. "to reply" is the keystroke, and on the feed it was the wrong
+        // one: a button reading "Connect an account to reply" sat directly beneath
+        // "Posting is open to Connected accounts.", so the surface contradicted itself
+        // in two lines once the sentence moved and the label did not.
+        //
+        // 🔴 What assertion 50 is really about survives the split untouched: neither
+        // half may say "sign in", which is surface-invariant and is still checked on
+        // both. The exact strings are pinned per surface by 50; 50b holds them apart
+        // and holds the OTHER two labels together; 50c is the leak check, the label's
+        // half of 49e.
+        actionLabel: perSurface(
+          surface,
+          'Connect an account to post',
+          'Connect an account to reply',
+        ),
       }
 
     case 'other-place':

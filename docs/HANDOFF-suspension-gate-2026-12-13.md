@@ -276,12 +276,23 @@ design without reading the ordering.
   saying "Replying" under a control labelled **Post**. (Reachability, not measured traffic —
   there is no analytics here and the claim is not that there is.)
 
-  **Still open, and small:** the action label *"Connect an account to reply"* is unchanged on
-  both surfaces, pinned by 50. It was not in the drafts Chris approved, and it names the
-  account the viewer would connect rather than the keystroke they were about to make, so it
-  was raised rather than taken.
+  **And the label, 2026-12-14, one step behind the sentence — now DONE too.** It was raised
+  rather than taken when the three sentences landed, on the argument that it names the
+  *account* the viewer would connect rather than the keystroke: true of "Connect an account",
+  not of the three words after it. Chris took it the same day. The feed now reads **"Connect
+  an account to post"**, the thread keeps **"Connect an account to reply"**, and assertion 50
+  pins both — its real subject, that neither half says "sign in", is surface-invariant and is
+  still checked on both. Two new assertions came with it: **50b**, which fails *both* ways
+  (the one action-naming label left behind, or either of the two that name no action —
+  "How civic spaces work", "Check the address on your account" — split for symmetry), and
+  **50c**, the label's half of 49e: no feed label may name replying, no thread label may name
+  posting. Mutation-tested three ways — the pre-change state is caught by all three
+  assertions, a gratuitous `other-place` split by **50b alone**, and a `no-slice` label that
+  is identical on both surfaces *and* names replying by **50c alone**, which is the case 50b
+  cannot see.
 
-  **Verified.** `check:write-access` 89 PASS / 0 FAIL, with 77a–77g new and **mutation-tested
+  **Verified.** `check:write-access` 89 PASS / 0 FAIL **at that commit** — it is **95** now,
+  the two copy passes above having added 49a–49e, 50b and 50c — with 77a–77g new and **mutation-tested
   four ways, each red on exactly its own assertions** — including one finding worth keeping:
   77b looks like a gating test and **is not**. Any case with a non-null `reason` is already
   gated by `reason !== null`, so dropping the whole `|| isSuspended` term leaves 77b green;
