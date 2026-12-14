@@ -331,6 +331,19 @@ export default function ThreadView({ postId, onBack, scrollToLatest, isViewOnly 
               onExplain={() => navigate('/accounts')}
               ownSliceIndex={ownSliceIndex}
             />
+            {/* 🔴 A composer that was ALREADY open when the door closed stays open,
+                under the notice. The gate can shut mid-sentence now — a refused write
+                (42501) latches this surface read-only, and the member who triggered it
+                is by definition one with a composer open and text in it. Unmounting it
+                would swap their reply for a sentence that explains nothing about what
+                just happened. It cannot OPEN one: `replyComposerOpen` is only ever set
+                by the controls in the non-gated branch below, which are not rendered
+                here. The inline per-reply composer in the list needs no equivalent —
+                it is not gated on isViewOnly at all, because `onReply` is undefined
+                there, so an open one already survives. */}
+            {canWrite && replyComposerOpen && activeReplyTarget === null && userId && (
+              <ReplyComposer postId={postId} userId={userId} onClose={closeComposer} />
+            )}
           </div>
         ) : (
           (!userId || !profile?.is_suspended) && post && (

@@ -237,6 +237,47 @@ export function canWriteIn(ctx: WriteContext): boolean {
   return whyNoWrite(ctx) === null
 }
 
+/** What the surface does: whether to gate it, and what to say if it is gated. */
+export interface WriteGate {
+  /** Hide the composer, the FAB and the reply box, and render the closed door. */
+  isViewOnly: boolean
+  /** The door's wording. Null means "gated, and nothing may be claimed about why". */
+  reason: NoWriteReason | null
+}
+
+/**
+ * The gate the shell actually renders: `whyNoWrite`'s answer, plus the one thing it
+ * cannot know — that the DATABASE has already refused a write on this page.
+ *
+ * 🔴 It is a second input, never a fifth reason. `writeRefused` is set by `42501`,
+ * which separates nothing: a suspended account and a membership that moved under an
+ * open page produce the identical error (`isWriteRefusal` in writeErrors.ts says why
+ * at length). So a refusal can shut the door and must not be allowed to label it —
+ * `reason` passes through untouched, and when `whyNoWrite` had nothing to say it
+ * stays null. Null is already a state `ReplyClosedNotice` renders: the sentence-less
+ * shell, "Replying is not available here.", no control. That is the whole behaviour,
+ * and it is the decision Chris took on 2026-12-13: the generic read-only notice, not
+ * a distinct "your account is suspended" state. Adding `'refused'` to NoWriteReason
+ * would force a sentence into `replyClosedCopy` that is a guess in at least one of
+ * the two cases, and it would put the cause in the DOM beside it.
+ *
+ * 🔴 The refusal only ever ADDS gating. It cannot clear a reason `whyNoWrite` gave,
+ * and a specific reason survives a refusal: a member refused while reading a sibling
+ * shard still gets the sibling-shard sentence, which is both true and more useful
+ * than the generic one.
+ *
+ * 🔴 It is here rather than written out as `|| writeRefused` at the three call sites
+ * in AppShell for the reason this module's header gives about every other rule in
+ * it: an expression at a call site is a rule no check can reach, and the three call
+ * sites are exactly where the feed, the per-tab panels and Volunteer would drift
+ * apart. Volunteer is the one that proves it — it passes no `isViewOnly` at all
+ * today, because a member is always a member of their own volunteer slice, and it
+ * is therefore the surface a refusal would otherwise never reach.
+ */
+export function writeGate(reason: NoWriteReason | null, writeRefused: boolean): WriteGate {
+  return { isViewOnly: reason !== null || writeRefused, reason }
+}
+
 // ── The closed door's copy ───────────────────────────────────────────────────
 
 /** Where the control behind a closed door goes, or null when there is nowhere useful. */

@@ -11,8 +11,11 @@
  * a check that re-implements it would be a second copy of the thing the module was
  * written to prevent. If you are tempted to paste a function in here, don't.
  *
- * What it covers (56 checks; numbers 1–24, 26–55 and 51b, with 19 used twice and 25 unused —
- * pre-existing, left unrenumbered; the count is the number of PASS lines the run prints):
+ * What it covers (82 checks; numbers 1–24, 26–81 and 51b, with 19 used twice and 25 unused —
+ * pre-existing, left unrenumbered; the count is the number of PASS lines the run prints.
+ * ⚠ The count in this header was stale by 8 when 64–81 were added — it still said 56 against
+ * a run that printed 64. If you add checks, re-read the last line of a run rather than
+ * adding to the number here):
  *
  *   1–11   whyNoWrite over every viewer × every slice on screen. 1 is the control
  *          case (a member writing in their own shard) and the only `null` among
@@ -48,6 +51,19 @@
  *   16–18  placeKey. 18 pins the one place it and compositionKey() deliberately
  *          differ: this key KEEPS the geoid for a placeless type, because it
  *          compares places and compositionKey chooses content.
+ *   60–63  SPLITTABLE_SLICE_TYPES, and 63 that it is not an alias of the public list.
+ *   64–81  the DATABASE's refusal — the suspension gate's half of this question, and
+ *          the only half the client cannot see coming. 64–70 isWriteRefusal, 71–74 what
+ *          a refused member is told, 75–77 writeGate, 78–81 the latch. 🔴 75 is the one
+ *          that carries the decision: a refusal SHUTS the door and leaves `reason` null,
+ *          so the generic notice renders and nothing claims to know why. Mutation-tested
+ *          2026-12-13 four ways — ignoring the refusal, inventing a reason for it, naming
+ *          suspension in the copy, and dropping the 401 exclusion — each red on exactly
+ *          the assertion written for it.
+ *          🔴 What they do NOT cover, and cannot: a real suspension. `is_suspended` is
+ *          false for every row in production and the gate's input is another team's
+ *          table. These drive the error path. Nothing here is evidence that an
+ *          end-to-end suspension renders correctly.
  *
  * 🔴 Rows 4 and 5 differ by exactly one thing and that is the point. Both look at a
  * city with NO slice row — the common case, since rows are created on demand by
@@ -73,7 +89,10 @@ import {
   PUBLIC_SLICE_TYPES,
   replyClosedCopy,
   whyNoWrite,
+  writeGate,
 } from '../src/lib/writeAccess.ts'
+import { canRetryWrite, isWriteRefusal, TestAccountWriteError, writeErrorMessage } from '../src/lib/writeErrors.ts'
+import { isWriteRefused, noteWriteError, resetWriteRefused } from '../src/lib/writeRefusal.ts'
 
 // ── Harness ──────────────────────────────────────────────────────────────────
 
@@ -965,6 +984,110 @@ check(
   check(63, 'the split list and the public list are SEPARATE constants, not aliases',
     SPLITTABLE_SLICE_TYPES !== PUBLIC_SLICE_TYPES,
     'one is assigned from the other — a capacity rule and a disclosure rule must not share an object')
+}
+
+// ── 64–77: the DATABASE's refusal ────────────────────────────────────────────
+//
+// The suspension gate (20261213000000) refuses a suspended member's writes on the
+// strength of connect.connected_profiles.account_standing — which IS the suspension.
+// Our civic_spaces mirror, the one `is_suspended` is generated from and the one every
+// client gate reads, is written afterwards in a try/catch that never rethrows. So the
+// client gate can be wide open on a member the database refuses, and `42501` is the
+// only signal that reaches us.
+//
+// 🔴 These run the SHIPPED writeErrors.ts and writeRefusal.ts, same rule as the rest
+// of this file. What they CANNOT do is produce a real suspension: `is_suspended` is
+// false for every row in production and the gate's input is another team's table. This
+// section covers the error path and says so; it is not evidence about an end-to-end
+// suspension, and nothing in this repo is.
+
+{
+  const rlsRefusal = { code: '42501', message: 'new row violates row-level security policy for table "posts"' }
+  const grantRefusal = { code: '42501', message: 'permission denied for table posts' }
+  const expiredToken = { code: '42501', message: 'permission denied for table posts', status: 401 }
+  const otherPgError = { code: '23505', message: 'duplicate key value violates unique constraint' }
+
+  check(64, 'an RLS refusal (42501) is a write refusal', isWriteRefusal(rlsRefusal))
+
+  // 🔴 Both flavours of 42501 count. The message text separates RLS from a missing
+  // grant; neither separates a suspended account from a membership that moved, which
+  // is the distinction the UI would need and cannot have. Keying on `code` alone is
+  // the honest reading — see writeErrors.ts.
+  check(65, 'a missing-grant refusal (42501) counts too', isWriteRefusal(grantRefusal))
+
+  // 🔴 "We do not know who you are" is not "you may not write here". Its remedy is
+  // re-authentication, which refreshingFetch already attempts, and latching a surface
+  // read-only over an expired token would strand a member who only had to sign in.
+  check(66, 'a 401 is NOT a refusal, even carrying 42501', !isWriteRefusal(expiredToken))
+
+  check(67, 'another Postgres error is not a refusal', !isWriteRefusal(otherPgError))
+  check(68, 'the local test account is not a refusal', !isWriteRefusal(new TestAccountWriteError()))
+  check(69, 'a dead network is not a refusal', !isWriteRefusal(new TypeError('Failed to fetch')))
+  check(70, 'null is not a refusal', !isWriteRefusal(null) && !isWriteRefusal(undefined))
+
+  // RLS does not flap: the second attempt is refused exactly like the first, so the
+  // composer must stop offering "Try again".
+  check(71, 'a refused write is not retryable', !canRetryWrite(rlsRefusal))
+  check(72, 'an ordinary server error still is', canRetryWrite(otherPgError))
+
+  // 🔴 The copy decision, 2026-12-13: the generic read-only notice, NOT a distinct
+  // suspended state. mod_action already raises one 'forbidden' for both the roster
+  // check and the standing check rather than disclosing which failed; a message that
+  // named suspension would undo that at a different layer — and it would be a guess,
+  // since the member whose membership moved gets the identical error.
+  check(73, 'the refusal message names no cause and gives no false remedy',
+    !/suspend|sign in|signing in/i.test(writeErrorMessage(rlsRefusal)),
+    `got: ${writeErrorMessage(rlsRefusal)}`)
+  check(74, 'an expired token still gets the sign-in advice',
+    /sign/i.test(writeErrorMessage(expiredToken)),
+    `got: ${writeErrorMessage(expiredToken)}`)
+
+  // ── writeGate: the refusal shuts the door and may not label it ──────────────
+  //
+  // 🔴 75 is the whole behaviour. A member in their OWN shard has no reason — the
+  // door is open — and a refusal has to shut it while leaving `reason` null, which is
+  // the sentence-less branch of ReplyClosedNotice ("Replying is not available here.",
+  // no control). Give the refusal a reason of its own and this goes red.
+  const open = writeGate(null, false)
+  const refused = writeGate(null, true)
+  check(75, 'a refusal gates a surface that had no reason, and names nothing',
+    open.isViewOnly === false && refused.isViewOnly === true && refused.reason === null,
+    `open=${JSON.stringify(open)} refused=${JSON.stringify(refused)}`)
+
+  // A specific reason is more useful than the generic one and survives untouched.
+  check(76, 'an existing reason survives a refusal',
+    writeGate('sibling-shard', true).reason === 'sibling-shard' &&
+    writeGate('sibling-shard', true).isViewOnly === true)
+
+  // 🔴 The refusal only ever ADDS gating. It can never open a door whyNoWrite shut.
+  check(77, 'no refusal can clear a reason',
+    writeGate('signed-out', false).isViewOnly === true &&
+    writeGate('signed-out', true).isViewOnly === true)
+}
+
+// ── 78–81: the latch ─────────────────────────────────────────────────────────
+//
+// 🔴 It is remembered, not merely reported. A composer that shows an error and stays
+// open invites a second press of Post that the database has already answered.
+
+{
+  resetWriteRefused()
+  check(78, 'nothing is refused to begin with', isWriteRefused() === false)
+
+  check(79, 'a non-refusal leaves the latch alone',
+    noteWriteError({ code: '23505' }) === false && isWriteRefused() === false)
+
+  check(80, 'a 42501 sets it', noteWriteError({ code: '42501' }) === true && isWriteRefused() === true)
+
+  // 🔴 Nothing in the product clears it, and above all not a later is_suspended:false
+  // — the mirror's unreliability is why the latch exists, so it must not be allowed to
+  // un-gate what the database gated. A reload is the only remedy, which is the right
+  // ceremony for "this page's picture of your standing is stale". resetWriteRefused is
+  // wired to no control; it is here so this file can run more than once in a process.
+  check(81, 'a later ordinary error does not clear it',
+    noteWriteError({ code: '23505' }) === false && isWriteRefused() === true)
+
+  resetWriteRefused()
 }
 
 // ── Result ───────────────────────────────────────────────────────────────────

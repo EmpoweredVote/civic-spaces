@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
-import { isSyntheticUserId } from '../lib/devMockData'
+import { isSyntheticUserId, DEV_REFUSE_WRITES, devRefusedWriteError } from '../lib/devMockData'
 import { TestAccountWriteError } from '../lib/writeErrors'
+import { noteWriteError } from '../lib/writeRefusal'
 
 interface CreateReplyInput {
   body: string
@@ -21,6 +22,13 @@ export function useCreateReply(postId: string, userId: string) {
 
   return useMutation({
     mutationFn: async ({ body, parentReplyId }: CreateReplyInput) => {
+      // Dev-only (?refusewrites=1), dropped from a build. First, or `dev-guest`
+      // refuses below and the refusal path is unreachable on a fresh clone.
+      if (DEV_REFUSE_WRITES) {
+        const refusal = devRefusedWriteError()
+        noteWriteError(refusal)
+        throw refusal
+      }
       // The local test id has no session and fixture post ids: refuse, send nothing.
       if (isSyntheticUserId(userId)) throw new TestAccountWriteError()
       const { data, error } = await supabase
@@ -35,7 +43,11 @@ export function useCreateReply(postId: string, userId: string) {
         .select('id')
         .single()
 
-      if (error) throw error
+      // See useCreatePost: a 42501 latches the whole shell read-only.
+      if (error) {
+        noteWriteError(error)
+        throw error
+      }
       return data as { id: string }
     },
 

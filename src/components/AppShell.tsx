@@ -33,6 +33,7 @@ import { VolunteerHub } from './VolunteerHub'
 import { ReadOnlyNotice } from './ReadOnlyNotice'
 import { readViewedPlace, writeViewedPlace, placeSentinelId, isPlaceSentinelId, placeForPublicPost } from '../lib/viewedPlace'
 import { useOwnPlace } from '../hooks/useOwnPlace'
+import { useWriteRefused } from '../hooks/useWriteRefused'
 import type { ResolvedPlace } from '../lib/placeResolve'
 import SliceFeedPanel, { type FeedPanelHandle } from './SliceFeedPanel'
 import { FeedTabs, FeedSearch, PostButton, ForumViewTabs, FORUM_VIEW_PANEL_ID, type SortMode, type ForumView } from './FeedTabs'
@@ -40,7 +41,7 @@ import { ExploreView } from './explore/ExploreView'
 import { WhatsNewCard } from './explore/WhatsNewCard'
 import { readDrafts, writeDraft, writeResume, type ExploreDraft } from './explore/exploreStorage'
 import { canPostDraft, parseDraftKey, racesAreaFor, type CompassLevelFlags } from '../lib/exploreComposition'
-import { whyNoWrite, canReadConversationsIn, placeKey, isSameJurisdiction, type ViewedSlice, type NoWriteReason } from '../lib/writeAccess'
+import { whyNoWrite, writeGate, canReadConversationsIn, placeKey, isSameJurisdiction, type ViewedSlice, type NoWriteReason } from '../lib/writeAccess'
 import { HeroBanner } from './HeroBanner'
 import FriendsList from './FriendsList'
 import MemberDirectory from './MemberDirectory'
@@ -1364,15 +1365,24 @@ export default function AppShell() {
   const activeViewedSlice: ViewedSlice = activeSlice
     ? { id: activeViewing?.id ?? activeSlice.id, sliceType: activeSlice.sliceType, geoid: activeSlice.geoid }
     : { id: null, sliceType: activeTab, geoid: null }
-  const activeNoWriteReason = whyNoWrite({
-    viewed: activeViewedSlice,
-    ownedSliceIds,
-    ownedPlaceKeys,
-    isAuthenticated,
-  })
-  // The name is kept: every consumer below already reads it, and renaming them in
-  // the same change that widens their meaning is how a hunk gets dropped.
-  const activeIsViewOnly = activeNoWriteReason !== null
+  /**
+   * 🔴 The one thing whyNoWrite cannot know: the database has already refused a
+   * write on this page. `profile.is_suspended` is read from OUR mirror, which is
+   * written after the suspension itself and may never be written at all, so a
+   * suspended member can hold a shell whose every control says they may write.
+   * writeGate() folds the refusal in; see src/lib/writeRefusal.ts for why it is one
+   * latch for the whole shell and why nothing clears it.
+   */
+  const writeRefused = useWriteRefused()
+  const { isViewOnly: activeIsViewOnly, reason: activeNoWriteReason } = writeGate(
+    whyNoWrite({
+      viewed: activeViewedSlice,
+      ownedSliceIds,
+      ownedPlaceKeys,
+      isAuthenticated,
+    }),
+    writeRefused,
+  )
 
   /**
    * Explore → Conversations with a topic's draft in the composer.
@@ -2139,13 +2149,15 @@ export default function AppShell() {
                          `!!viewing && viewing.id !== slice.id`, a copy of the fail-open
                          rule; a boolean computed here can say "gated" but can never say
                          WHY, which is what the notice below needs. */
-                      const noWriteReason = whyNoWrite({
-                        viewed: { id: viewing?.id ?? slice.id, sliceType: slice.sliceType, geoid: slice.geoid },
-                        ownedSliceIds,
-                        ownedPlaceKeys,
-                        isAuthenticated,
-                      })
-                      const isViewOnly = noWriteReason !== null
+                      const { isViewOnly, reason: noWriteReason } = writeGate(
+                        whyNoWrite({
+                          viewed: { id: viewing?.id ?? slice.id, sliceType: slice.sliceType, geoid: slice.geoid },
+                          ownedSliceIds,
+                          ownedPlaceKeys,
+                          isAuthenticated,
+                        }),
+                        writeRefused,
+                      )
                       const mode = feedModes[tabKey]
                       return (
                         <div key={tabKey} className={isShown ? 'flex flex-col' : 'hidden'}>
@@ -2178,8 +2190,15 @@ export default function AppShell() {
                         {!activePostIds['volunteer'] && (
                           <VolunteerHub onCompose={(request) => panelRefs.current['volunteer']?.current?.compose(request)} />
                         )}
+                        {/* 🔴 The ONLY gate Volunteer has. A member is always a member of
+                            their own volunteer slice, so whyNoWrite answers null here and this
+                            panel has never been passed isViewOnly at all — which makes it the
+                            one surface a refused write would otherwise never reach, and the
+                            reason writeGate is a function rather than `|| writeRefused` typed
+                            out at each call site. */}
                         <SliceFeedPanel
                           sliceId={slices['volunteer'].id}
+                          isViewOnly={writeRefused}
                           activePostId={activePostIds['volunteer']}
                           onNavigateToThread={(postId) => handleNavigateToThread('volunteer', postId)}
                           scrollToLatest={scrollToLatestMap['volunteer']}

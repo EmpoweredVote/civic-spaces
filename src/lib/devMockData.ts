@@ -147,6 +147,71 @@ function resolveDevPlace(): DevPlaceKey {
 /** Exported so a dev-only affordance can say which fixture place is on screen. */
 export const DEV_PLACE: DevPlaceKey = resolveDevPlace()
 
+const DEV_REFUSE_WRITES_STORAGE_KEY = 'cs_dev_refuse_writes'
+
+/**
+ * `?refusewrites=1` — make every write come back refused, the way the database
+ * refuses a suspended member's.
+ *
+ * 🔴 It exists because the real state is NOT reachable from here, and saying so is
+ * the point of this comment. `is_suspended` is false for every row in production,
+ * and the gate that produces the 42501 reads `connect.connected_profiles` — another
+ * team's table, on another team's suspension path, which ev-accounts declined to
+ * re-run for reasons recorded in docs/HANDOFF-suspension-gate-2026-12-13.md. So this
+ * drives the ERROR PATH: a write that comes back `42501`, and everything the shell
+ * does about it. It is **not** evidence that an end-to-end suspension renders
+ * correctly, and nothing available to this repo is. Do not let a green run here be
+ * written down as one.
+ *
+ * Dev-only and session-scoped, like `?signedout=1` and `cs_dev_place`: a fresh tab
+ * writes normally again. Checked BEFORE the synthetic-id refusal in the write hooks,
+ * or `dev-guest` — the only account a fresh clone has — would throw
+ * TestAccountWriteError and never reach it.
+ *
+ * Every `window` / `sessionStorage` access is guarded, for the reasons resolveDevPlace
+ * gives: private windows throw, and this module is imported outside the browser.
+ */
+function resolveDevRefuseWrites(): boolean {
+  if (!devBuild()) return false
+  try {
+    if (new URLSearchParams(window.location.search).get('refusewrites') === '1') {
+      try {
+        window.sessionStorage.setItem(DEV_REFUSE_WRITES_STORAGE_KEY, '1')
+      } catch {
+        /* private window — the choice just does not survive navigation */
+      }
+      return true
+    }
+  } catch {
+    /* no window */
+  }
+  try {
+    return window.sessionStorage.getItem(DEV_REFUSE_WRITES_STORAGE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export const DEV_REFUSE_WRITES: boolean = resolveDevRefuseWrites()
+
+/**
+ * The error shape PostgREST returns when RLS refuses the row, as postgrest-js hands
+ * it to a mutation: `code`, `message`, `details`, `hint`, and no `status`.
+ *
+ * 🔴 The message is the real one Postgres raises for a RESTRICTIVE policy refusing an
+ * INSERT, not a label of our own. `isWriteRefusal` keys on `code` alone and must keep
+ * doing so — a fixture that matched on invented text would prove only that our own
+ * two strings agree with each other.
+ */
+export function devRefusedWriteError(): { code: string; message: string; details: string | null; hint: string | null } {
+  return {
+    code: '42501',
+    message: 'new row violates row-level security policy for table "posts"',
+    details: null,
+    hint: null,
+  }
+}
+
 /**
  * 🔴 Only the three place geoids come from the table. Every `id`, `memberCount`,
  * `siblingIndex` and `photoUrl` stays exactly as it was: the post, reply and
