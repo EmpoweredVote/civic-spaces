@@ -107,6 +107,17 @@ resolves the schema. Revoke it beside its own `CREATE FUNCTION`, the way `202610
 for all six of its own. `check:anon-read` asserts the anon-executable DEFINER set is exactly
 those four.
 
+🔴 **A DEFINER inventory is not a DEFINER audit** (ev-accounts, reply 11 §5, 2026-12-13 —
+their phrase and their example). Their `CA_0349` enumerated nine `SECURITY DEFINER` functions
+and spared `civic_spaces.mod_action` on the correct answer to the question it asked: *does
+anything call this?* — it is called from `useModQueue.ts` as `authenticated`. The question it
+did not ask is *what does this bypass?* `mod_action` is owned by `postgres`, which holds
+BYPASSRLS, so its body runs with **every policy in this schema skipped**; five weeks later that
+is why the suspension gate needed a line inside the function and could not be a policy. The two
+questions have different answers and the first is no evidence about the second. Generalise it:
+any inventory that enumerates a surface by asking who **uses** it is silent about what it
+**bypasses**.
+
 **`CREATE OR REPLACE` on an EXISTING function is the one case that is already safe** — it
 preserves the ACL, so replacing a pre-Phase-18 trigger function does not re-open it. Write the
 revoke anyway, as `20261102000300` does: it costs nothing, it is idempotent, and a reader
