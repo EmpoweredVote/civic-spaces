@@ -98,42 +98,47 @@ is that post's only remaining barrier and this file was the single thing that li
 
 ---
 
-## 🔴 DECISION 3 — THE ONE STILL OPEN, and the one ev-accounts is waiting on
+## DECISION 3 — the suspend-side re-run. ANSWERED: declined, recorded as INFERRED.
 
-Their reply 10 §7 verified the standing mirror by **arming `suspended` by hand** and letting
-the deployed reinstate path write `active`. So **the only value their code has been observed to
-write is `active`.** `suspended` — the value both gates key on — is inferred.
+**ev-accounts reply 11 §2 (2026-12-13) declines it**, taking the "record it as inferred" option
+note 10 offered. 🔴 **The suspend direction of the standing MIRROR is INFERRED, not measured.**
+Say so wherever it is cited, and do not ask again — we said we would not.
 
-**Decision 1 did not close this. It sharpened it.** The control proves *our gate reacts to the
-value*; it does not prove their suspend route ever writes it. And as of this update we know
-both gates hang off the same unobserved write:
+**Their reason, and it is a good one.** Measured on their side: 14 profiles, 13
+`connect.invite_chains` rows, **1 account with no chain row** — and `sanction_invitee` is a
+no-op for exactly that shape, so that one account is the only safe subject. It is their
+operator's, the root of the invite tree. 🔴 **And suspending it locks them out of the page
+needed to unsuspend it**: every admin route runs `requireAuth`, which 403s any standing that is
+not `active` *before* `next()`, and the suspend route never compares `:userId` to the actor. A
+fresh seeded account does not work either — a plain signup takes the Inform path and creates no
+`connect.connected_profiles` row at all, so it cannot exercise the suspend path; making one
+that can means hand-writing a connected profile with no chain row, which is more production
+identity than the residual risk justifies.
 
-```
-connect.connected_profiles.account_standing   → connect.caller_may_write()  → the DB gate
-civic_spaces.connected_profiles.account_standing → is_suspended (GENERATED) → the client gate
-```
+### ✏ What this corrects in the morning analysis
 
-`is_suspended` is `GENERATED ALWAYS AS (account_standing = 'suspended')` on **our** mirror, and
-the mirror is writable only by `civic_spaces_app`, `postgres`, `service_role` — `authenticated`
-has no write grant and there is no write policy. So three outcomes are live, and they are not
-equally bad:
+The three-outcome table this section used to carry **overstated the risk**, and the correction
+is worth keeping because the mistake is easy to repeat:
 
-| their suspend writes | result |
-| --- | --- |
-| both | correct — DB refuses, client hides the composer |
-| `connect` only | secure, but the member hits a raw `42501` in the browser |
-| 🔴 our mirror only | **client hides the composer while the database still accepts writes** |
+🔴 **`connect.connected_profiles.account_standing` is not a mirror of anything — it IS the
+suspension.** Setting it is the act. *Our* `civic_spaces` copy is the derived one, written
+after. So "mirror written, `connect` not" is not a reachable security case: if `connect` is
+unwritten the member is not suspended anywhere, including by their own API's `requireAuth`.
+The reachable failure is the other one — **`connect` written, our mirror not** — in which the
+member **is** stopped by RLS and merely sees a bare `42501` instead of a read-only notice.
 
-**They cannot run it themselves.** Both their test accounts were invited by `chrisandrewsedu`,
-and the suspend route calls `connect.sanction_invitee`, which locks that inviter's invite slot
-60 days, takes 0.25 off its tolerance rating, suspends it at zero and notifies it — and
-reinstating restores **only** the slot lock.
+▶ So the inference is about the **cache, not the gate**, and the gate direction is measured
+twice over: their gates E and H suspended a real account inside a transaction and watched the
+write refused, and our own control did the same from this side. What remains inferred is one
+parameterised `UPDATE` — `SET account_standing = $2`, no branch on the value, no second code
+path — proven to run with `'active'` and proven to be passed `'suspended'`.
 
-Needs a browser on their admin page. Unblocked by **a seeded account with no real inviter**
-(recommended — the cost above falls on the *inviter*, so an account with none costs nothing),
-or by accepting the cost on `chrisandrewsedu` (not recommended). **Declining is a complete
-answer**: note 10 says we will record the suspend direction as inferred and not ask twice.
-They are holding reply 11 until this is answered either way.
+⚠ **The one thing we did not verify and they did not state: the write ORDER.** Their argument
+holds because `connect` is written before our mirror. If that ever inverted, the discarded
+dangerous case returns. Worth one line of confirmation in their code, not another re-run.
+
+▶ **This makes the `42501` client work the designed-for case rather than a hypothetical** — see
+"Still open" below.
 
 ---
 
@@ -182,12 +187,24 @@ They are holding reply 11 until this is answered either way.
 
 ## Still open and untouched
 
-- 🔴 **Decision 3**, above. ev-accounts is blocked on it.
-- **The client gate / `42501` handling.** Newly live-relevant: the database now refuses
-  suspended writes, so in the `connect`-only case a member gets a raw PostgREST error instead of
-  the read-only notice. Independent of decision 3 and worth doing regardless — it is correct in
-  all three outcomes above. Needs a copy decision: a distinct "your account is suspended" state,
-  or the generic read-only notice.
+- 🔴 **The client gate / `42501` handling — now the top item.** Reply 11 §2 declines the
+  re-run on the explicit ground that a broken mirror leaves a suspended member *"stopped and
+  merely seeing a worse message"*. That message is ours, and it does not exist yet: the database
+  refuses suspended writes **today**, so a member in that case gets a raw PostgREST error.
+  Accepting their reasoning means owning this. Needs a copy decision — a distinct "your account
+  is suspended" state, or the generic read-only notice. ⚠ Note the tension: `mod_action` raises
+  the *same* `'forbidden'` for the roster check and the standing check precisely so it does not
+  disclose standing; a loud banner undoes that intent at a different layer.
+- **Note 11 is owed**, and two rows of their §9 state table are already stale: the orphan ids
+  ("yours, open, unmoved") were purged 2026-12-12, and our suspension migration they list as
+  "unblocked" is applied. They also ask to be told if their §2 reasoning does not satisfy us.
+- ⚠ **Theirs, and it is an operational hazard for our operator too:** reply 11 §8 — an admin can
+  suspend their own account in one click and cannot undo it. One missing condition, predates
+  this thread.
+- **`CA_0349` is the prior art on `mod_action`, and it is theirs** (reply 11 §5): that audit
+  asked *"does anything call this?"* and answered correctly; ours asked *"what does this
+  bypass?"*. The first is no evidence about the second. **A DEFINER inventory is not a DEFINER
+  audit.**
 - **`REVOKE TRUNCATE`**; **retiring `is_suspended`** (after decision 3, see above).
 - **`1bbd2c8b` has pre-existing `reply_count` drift** (stored 0, one live reply), unrelated to
   the purge. It is a real member's post; correcting it is its own decision.
