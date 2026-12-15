@@ -58,7 +58,13 @@ several minutes.
 Three of them did, one at a time, and each red was real every time and meant nothing every
 time — which is how reading them became a ritual, and a ritual is how the first honest red
 gets waved through. `check:place-entry` 3 was fixed by ef19569 (2026-11-18); `check:explore-gate`
-`member-own-place` 7 and `check:auth-session` 11 on 2026-12-13, the same way. The cause is
+`member-own-place` 7 and `check:auth-session` 11 were fixed on 2026-12-13, the same way —
+⚠ **but in PR #219, which is still OPEN and is NOT in `main`** (checked 2026-12-14, the day
+after this paragraph was written as though it had landed). So on a checkout of `main` today,
+**`npm run guards:browser` is red twice in the `.env.local` arm**: `explore-gate` 7 on
+`hasPosts: false` and `auth-session` 11 on `signedIn: 0`, both green in the fresh-clone arm.
+Those two reds are that open PR and nothing else — confirm against this list before you spend
+an hour on them, and delete these two sentences when #219 merges. The cause is
 always the same: `import.meta.env.VITE_SUPABASE_URL` is unset on a fresh clone and in CI, so
 the hooks answer from their own fixtures, and set here, so the real thing runs against
 **production**. Route-stub the call, or drive the other arm of the branch. 🔴 **Prove it both
