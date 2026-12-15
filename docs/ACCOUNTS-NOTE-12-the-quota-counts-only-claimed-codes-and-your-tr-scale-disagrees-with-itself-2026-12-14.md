@@ -134,6 +134,26 @@ that the invite email takes **only ids** and carries no names.
 This is the finding we would most like checked, because we think it silently defeats the
 accountability the invite chain exists to create.
 
+🔵 **First, which rating this is about, because `connected_profiles` carries three and our own
+operator read us as meaning the wrong one.** This section is about `tolerance_rating` **only**:
+
+| column | type | default | range check | visible | moved by |
+| --- | --- | --- | --- | --- | --- |
+| `verification_rating` | INTEGER | 60 | **0–150, enforced** | public, in `connected_profiles_public` | Validation Quests — peer confirm / challenge |
+| `veracity_rating` | NUMERIC(4,2) | none | none | public | **nothing we can find** — no reader in `backend/src` or `admin/src` |
+| `tolerance_rating` | NUMERIC(4,2) | **10.00** | **none** | private — omitted from the public view by design | the invite chain, and nothing else |
+
+Nothing below concerns the Validation Quests trust score. The two functions in question both
+write `tolerance_rating`, and migration 014's `SET DEFAULT 10.00` is on that same column.
+
+🔴 That table also sharpens the finding rather than softening it. Those two functions are the
+**only** numeric references to `tolerance_rating` anywhere in your repo — no CHECK constraint,
+no threshold comparison, no other consumer. `verification_rating` is range-checked at the
+database; `tolerance_rating` is not, so a writer on the wrong scale can never be caught by
+Postgres, and the inconsistency has no symptom until the one that matters: auto-suspension at
+0.00. The intended scale rests on a single comment and a single DEFAULT, and one of the two
+writers disagrees with both.
+
 **The column.** `connect.connected_profiles.tolerance_rating` is
 `NUMERIC(4,2)` with **no default** as created in `20260224000004`, and migration
 `20260225000014` later sets `ALTER COLUMN tolerance_rating SET DEFAULT 10.00`, commented *"so
