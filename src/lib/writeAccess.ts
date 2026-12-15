@@ -273,12 +273,105 @@ export interface WriteGate {
  * apart. Volunteer is the one that proves it — it passes no `isViewOnly` at all
  * today, because a member is always a member of their own volunteer slice, and it
  * is therefore the surface a refusal would otherwise never reach.
+ *
+ * ── `isSuspended`, the THIRD input (2026-12-13) ──────────────────────────────
+ *
+ * 🔴 It arrives here rather than staying where it was, and the move IS the fix.
+ * `profile.is_suspended` used to be read at three call sites that each did
+ * something different with it: `handleCompose` raised a toast naming suspension,
+ * the FAB beside it rendered `disabled`, and `ThreadView` silently dropped "Write
+ * a reply" with no notice at all. So one member met a DISTINCT suspended state
+ * when the mirror had been written and the GENERIC notice when it had not — and
+ * Chris's 2026-12-13 decision says the generic notice is the one that survives.
+ * Three treatments of one state is not a copy problem with three instances; it is
+ * one missing input to this function.
+ *
+ * 🔴 It is a THIRD INPUT rather than a fifth reason, for exactly the reason
+ * `writeRefused` is: `reason` passes through untouched and stays null when
+ * `whyNoWrite` had nothing to say, so the door shuts and nothing in the DOM or on
+ * screen names suspension. That is not squeamishness — `mod_action` already
+ * raises one `'forbidden'` for both the roster check and the standing check, so
+ * naming it here would be a claim this app cannot support.
+ *
+ * 🔴 WHY THE MIRROR IS TRUSTWORTHY IN THIS DIRECTION, which is not obvious given
+ * how loudly everything else here says it is not. ev-accounts reply 12 §1
+ * (measured, and pinned by a test of theirs that asserts the sequence
+ * `['connect', 'mirror']`) establishes that `connect.connected_profiles` — which
+ * IS the suspension — is written FIRST, and our copy after, inside a try/catch
+ * that never rethrows. So `is_suspended === true` implies `connect` already says
+ * suspended: no false positives, and gating on it cannot lock out an active
+ * member. What it has is false NEGATIVES, every one of which is the case
+ * `writeRefused` exists to catch. The two inputs are complementary, which is why
+ * both are here and neither replaces the other.
+ *
+ * 🔴 And unlike the refusal latch, this one is LIVE and may reopen. Nothing clears
+ * `writeRefused` but a reload (see writeRefusal.ts), because the mirror's
+ * unreliability is the whole reason it exists. This term is a plain read of the
+ * current mirror, so an unsuspension that reaches it reopens the door — sound for
+ * the same ordering reason, in reverse.
  */
-export function writeGate(reason: NoWriteReason | null, writeRefused: boolean): WriteGate {
-  return { isViewOnly: reason !== null || writeRefused, reason }
+export function writeGate(
+  reason: NoWriteReason | null,
+  writeRefused: boolean,
+  isSuspended = false,
+): WriteGate {
+  return { isViewOnly: reason !== null || writeRefused || isSuspended, reason }
 }
 
 // ── The closed door's copy ───────────────────────────────────────────────────
+
+/** The two places a closed door is rendered. The feed composes posts; a thread replies. */
+export type ReplyClosedSurface = 'feed' | 'thread'
+
+/**
+ * The sentence for a door that is shut and cannot say why — `writeGate` returning
+ * `isViewOnly` with a null `reason`.
+ *
+ * 🔴 IT NAMES THE ACTION THE VIEWER WAS ABOUT TO TAKE, AND THAT IS THE WHOLE
+ * CONTENT OF THIS FUNCTION. On the feed that action is posting; in a thread it is
+ * replying. The string was `'Replying is not available here.'` on both, written
+ * inline in `ReplyClosedNotice` when the thread was the only surface that could
+ * reach it — so the feed told a member that replying was unavailable at the moment
+ * they tried to POST. Harmless while the null branch was nearly unreachable; the
+ * 42501 latch (2026-12-13) made it the sentence a refused member is most likely to
+ * see, on the surface it is wrong for.
+ *
+ * 🔴 IT LIVES HERE AND NOT IN THE COMPONENT, for the reason every other rule in
+ * this module does: `check-write-access.mjs` runs the shipped copy of this file,
+ * and a string inlined in JSX is a rule no check can reach. That is not
+ * hypothetical here — being inline is precisely how this one went wrong unnoticed.
+ *
+ * 🔴 The three NAMED reasons that name an action are surface-aware too, as of
+ * 2026-12-14 — see `replyClosedCopy`. They were left behind when this function was
+ * split out, on the correct ground that rewriting a decision's text is a decision
+ * and not a bug fix; Chris took that decision. The shape is this function's, which
+ * is what the earlier note asked for: one seam in this module, never a conditional
+ * per call site.
+ */
+export function replyClosedFallbackSentence(surface: ReplyClosedSurface): string {
+  return surface === 'feed'
+    ? 'Posting is not available here.'
+    : 'Replying is not available here.'
+}
+
+/**
+ * Pick the half of a two-surface sentence this surface speaks.
+ *
+ * 🔴 BOTH HALVES ARE WRITTEN OUT, and that is the whole reason this takes two
+ * strings instead of substituting a verb. A `.replace(/[Rr]eplying/, …)` over
+ * Chris's words would be the same move `check:place-resolve` 46 and 47 exist to
+ * catch on the county join: a "helpful" normalisation that is right until the one
+ * case it is not, with nothing in the diff to read. These are copy decisions, so
+ * they are spelled, reviewed and pinned verbatim — `check:write-access` 49a/49b for
+ * the sentences, 50 for the one LABEL that names an action.
+ *
+ * 🔴 It is a helper, not a fifth field. A caller never sees it: `replyClosedCopy`
+ * resolves the surface and hands back the same flat `ReplyClosedCopy` it always
+ * did, so no component learns a second shape of this rule.
+ */
+function perSurface(surface: ReplyClosedSurface, feed: string, thread: string): string {
+  return surface === 'feed' ? feed : thread
+}
 
 /** Where the control behind a closed door goes, or null when there is nowhere useful. */
 export type ReplyClosedAction = 'explainer' | 'accounts-app' | null
@@ -303,6 +396,37 @@ export interface ReplyClosedCopy {
  * open a login form: D-37 puts the explainer AFTER the attempt, reached by pressing
  * the door rather than pushed in front of it. The copy that said "Sign in" is the
  * thing this replaces.
+ *
+ * 🔴 D-36 NOW HAS TWO HALVES, one per surface (2026-12-14, Chris's call). The rule it
+ * names is unchanged; only the ACTION it names changes, because the feed composes
+ * posts and a thread composes replies. The thread half is his 2026-11 wording
+ * untouched; the feed half is its counterpart. Both are pinned verbatim by
+ * `check:write-access` 49a/49b — two pins, because one pin on one surface is how the
+ * other surface drifts unseen. 🔴 The pin was previously cited as assertion **51** in
+ * this file, in CLAUDE.md and in #220; 51 is D-04. The correct citation has always
+ * been **49**.
+ *
+ * 🔴 AND SO DOES ITS LABEL, one pass later the same day: "Connect an account to post"
+ * on the feed, "Connect an account to reply" in a thread. It is the only label that
+ * names an action — "How civic spaces work" and "Check the address on your account"
+ * name none and stay single, held there by 50b the way 49d holds `'no-slice'`. Leaving
+ * it behind had the feed contradicting itself in two lines: a button offering to reply
+ * directly beneath a sentence about posting.
+ *
+ * 🔴 WHY THIS WAS WORTH RE-OPENING A DECISION FOR, since the bar is high and should
+ * be: `replyClosedFallbackSentence` was made surface-aware first, and it covers the
+ * NEAR-UNREACHABLE branch — a live 42501, or an `is_suspended` that is false for every
+ * row in production. These three cover the most-reached one. `'signed-out'` on a
+ * public city feed is what EVERY anonymous visitor meets, on every public slice, since
+ * the public read path opened 2026-11-02. The repair had landed on the rare path and
+ * left the common one saying "Replying" under a control labelled Post. (Reachability,
+ * not measured traffic — this repo has no analytics and the claim is not that it does.)
+ *
+ * 🔴 `'no-slice'` is NOT surface-aware and must not become so. It names no action at
+ * all — "There is no civic space at this level for your address yet." is true word for
+ * word on both surfaces, and splitting it would be two strings to keep in step for no
+ * reader-visible gain. Assertion 49d holds it identical on purpose, so that a later
+ * pass "finishing the job" goes red rather than quietly doubling it.
  *
  * 🔴 Exhaustive over `NoWriteReason` with NO `default` branch, deliberately. Add a
  * fifth reason and this stops compiling, which is the point — a `default` here would
@@ -345,7 +469,10 @@ export function offersReturnToOwnSpaces(
   return reason === 'other-place' || reason === 'sibling-shard'
 }
 
-export function replyClosedCopy(reason: NoWriteReason): ReplyClosedCopy {
+export function replyClosedCopy(
+  reason: NoWriteReason,
+  surface: ReplyClosedSurface,
+): ReplyClosedCopy {
   switch (reason) {
     case 'signed-out':
       // 🔴 Only a viewer with NO SESSION reaches this. An Inform account does NOT —
@@ -353,9 +480,32 @@ export function replyClosedCopy(reason: NoWriteReason): ReplyClosedCopy {
       // whyNoWrite's own note ("First because the remedy differs") and
       // check-write-access 51b, which exists to keep that true.
       return {
-        sentence: 'Replying is open to Connected accounts.',
+        // 🔴 The thread half is D-36 verbatim. See the note above on why there are two.
+        sentence: perSurface(
+          surface,
+          'Posting is open to Connected accounts.',
+          'Replying is open to Connected accounts.',
+        ),
         action: 'explainer',
-        actionLabel: 'Connect an account to reply',
+        // 🔴 THE LABEL IS SPLIT TOO, 2026-12-14 — Chris's call, one step behind the
+        // sentences and the same day. It was held back from that pass on the argument
+        // that it names the ACCOUNT the viewer would connect rather than the keystroke
+        // they were about to make — true of "Connect an account", and not of the three
+        // words after it. "to reply" is the keystroke, and on the feed it was the wrong
+        // one: a button reading "Connect an account to reply" sat directly beneath
+        // "Posting is open to Connected accounts.", so the surface contradicted itself
+        // in two lines once the sentence moved and the label did not.
+        //
+        // 🔴 What assertion 50 is really about survives the split untouched: neither
+        // half may say "sign in", which is surface-invariant and is still checked on
+        // both. The exact strings are pinned per surface by 50; 50b holds them apart
+        // and holds the OTHER two labels together; 50c is the leak check, the label's
+        // half of 49e.
+        actionLabel: perSurface(
+          surface,
+          'Connect an account to post',
+          'Connect an account to reply',
+        ),
       }
 
     case 'other-place':
@@ -377,7 +527,15 @@ export function replyClosedCopy(reason: NoWriteReason): ReplyClosedCopy {
        * of both, and it is the rule the code actually applies.
        */
       return {
-        sentence: 'Replying here is for members of this civic space.',
+        // 🔴 BOTH halves must stay true for BOTH populations named above — a Connected
+        // member of somewhere else, and an Inform account in the city it does live in.
+        // "members of this civic space" is the rule the code actually applies, and it
+        // survives the verb change untouched: only the action moved.
+        sentence: perSurface(
+          surface,
+          'Posting here is for members of this civic space.',
+          'Replying here is for members of this civic space.',
+        ),
         action: 'explainer',
         actionLabel: 'How civic spaces work',
       }
@@ -387,7 +545,14 @@ export function replyClosedCopy(reason: NoWriteReason): ReplyClosedCopy {
       // accounts app helps: they already have everything they need. Offering a
       // remedy would be a lie about the cause, so there is no action at all.
       return {
-        sentence: 'This is another slice of the same place. Your replies stay in your own slice.',
+        // 🔴 Only the SECOND sentence moves. The first is a statement about where the
+        // viewer is, which no surface changes, and keeping it identical is what makes
+        // the two halves diffable at a glance.
+        sentence: perSurface(
+          surface,
+          'This is another slice of the same place. Your posts stay in your own slice.',
+          'This is another slice of the same place. Your replies stay in your own slice.',
+        ),
         action: null,
         actionLabel: null,
       }

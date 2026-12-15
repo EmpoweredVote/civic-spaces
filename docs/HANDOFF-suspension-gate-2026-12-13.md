@@ -223,15 +223,86 @@ design without reading the ordering.
   evidence about the error path and nothing else**. It is not evidence that an end-to-end
   suspension renders correctly, and nothing available to this repo is.
 
-  ⚠ **Left alone, deliberately, and worth a decision of its own:** `handleCompose` in
-  `SliceFeedPanel.tsx` still raises *"Your account is suspended, so you cannot post right
-  now."* off `profile.is_suspended`. It predates this work and is driven by a different
-  signal, but it means the same member meets a **distinct suspended state** when the mirror
-  landed and the **generic** notice when it did not. One of the two is wrong.
+  ✅ **Both follow-ups are DECIDED AND DONE, 2026-12-13.**
 
-  ⚠ Also: the generic sentence says *"Replying"* on the **feed**, where the refused action
-  was posting. Pre-existing — every other branch of that copy says "replying" on both
-  surfaces — but this change makes the null branch far more reachable there.
+  **1. The distinct suspended state is gone, and the fix was not a string edit.**
+  `handleCompose`'s *"Your account is suspended, so you cannot post right now."* was one of
+  **three** treatments of one state — the toast, a `disabled` FAB beside it, and a
+  `ThreadView` that dropped "Write a reply" with no notice at all. Three call sites reading
+  `profile.is_suspended` and disagreeing is not a copy bug with three instances; it is one
+  missing input to `writeGate`. `is_suspended` is now its **third argument**, read once via
+  `useProfile` hoisted to AppShell and passed to all three gates — **Volunteer included**,
+  whose bare `isViewOnly={writeRefused}` was the drift its own comment had warned about and
+  would have left it the one surface a suspended member could still write in. A suspended
+  member is `isViewOnly`, so they meet the same generic notice as a refused one, on the feed
+  and on the thread. Nothing names suspension anywhere.
+
+  🔴 **Why gating on the mirror is sound even though the mirror is unreliable**, since this
+  file spends a page saying it is not: reply 12 §1 measured that `connect` is written FIRST,
+  so `is_suspended === true` implies truly suspended — **no false positives**, and gating on
+  it cannot lock out an active member. Its false NEGATIVES are precisely what the `42501`
+  latch catches. Complementary, not alternatives. Unlike the latch, this term is a live read
+  and reopens if the mirror clears.
+
+  **2. The generic sentence is surface-aware.** `replyClosedFallbackSentence()` in
+  `writeAccess.ts`: "Posting is not available here." on the feed, "Replying is not available
+  here." in a thread. Moved out of `ReplyClosedNotice`'s JSX, because being inline is exactly
+  why no check could see it.
+
+  ✅ **And the three NAMED action-naming reasons followed, 2026-12-14 — DECIDED AND DONE.**
+  Chris took the question this section raised: *change all three, use the drafts.* So
+  `replyClosedCopy(reason, surface)` now carries the surface as a **required** argument —
+  a missed call site fails `tsc -b` rather than silently taking the thread copy — and
+  `signed-out` / `other-place` / `sibling-shard` each have a feed half and a thread half.
+  The thread halves are the 2026-11 wording untouched, D-36 included; the feed halves name
+  posting. One seam (`perSurface`), no conditional at any call site, and **both halves of
+  every pair written out** rather than derived by substitution.
+
+  🔴 **`no-slice` is NOT split and must not be.** It names no action, so both halves would
+  be the same string. Assertion **49d** holds it identical on purpose, so a later pass
+  "finishing the job" goes red rather than quietly doubling it.
+
+  🔴 **The pin was mis-cited as 51** here, in `writeAccess.ts` and in #220's body — **it is
+  49**; 51 is D-04. One slip copied three times, which is what a pointer does. D-36 is now
+  pinned twice, **49a** (thread, verbatim) and **49b** (feed): one pin on one surface is how
+  the other drifts unseen, which is exactly what happened to the fallback sentence while it
+  sat inline in JSX.
+
+  **Why it was worth re-opening a decision**, since the bar should be high: the fallback was
+  fixed first and covers the near-unreachable branch — a live `42501`, or an `is_suspended`
+  false for every row in production. These three cover the **most-reached** one.
+  `'signed-out'` on a public city feed is what every anonymous visitor meets since the public
+  read path opened 2026-11-02. The repair had landed on the rare path and left the common one
+  saying "Replying" under a control labelled **Post**. (Reachability, not measured traffic —
+  there is no analytics here and the claim is not that there is.)
+
+  **And the label, 2026-12-14, one step behind the sentence — now DONE too.** It was raised
+  rather than taken when the three sentences landed, on the argument that it names the
+  *account* the viewer would connect rather than the keystroke: true of "Connect an account",
+  not of the three words after it. Chris took it the same day. The feed now reads **"Connect
+  an account to post"**, the thread keeps **"Connect an account to reply"**, and assertion 50
+  pins both — its real subject, that neither half says "sign in", is surface-invariant and is
+  still checked on both. Two new assertions came with it: **50b**, which fails *both* ways
+  (the one action-naming label left behind, or either of the two that name no action —
+  "How civic spaces work", "Check the address on your account" — split for symmetry), and
+  **50c**, the label's half of 49e: no feed label may name replying, no thread label may name
+  posting. Mutation-tested three ways — the pre-change state is caught by all three
+  assertions, a gratuitous `other-place` split by **50b alone**, and a `no-slice` label that
+  is identical on both surfaces *and* names replying by **50c alone**, which is the case 50b
+  cannot see.
+
+  **Verified.** `check:write-access` 89 PASS / 0 FAIL **at that commit** — it is **95** now,
+  the two copy passes above having added 49a–49e, 50b and 50c — with 77a–77g new and **mutation-tested
+  four ways, each red on exactly its own assertions** — including one finding worth keeping:
+  77b looks like a gating test and **is not**. Any case with a non-null `reason` is already
+  gated by `reason !== null`, so dropping the whole `|| isSuspended` term leaves 77b green;
+  77a is the one that catches it. Measured, not reasoned, and the comment now says so.
+  `check:write-refusal` is **100 checks, all pass**, with a new **section 4** that
+  route-intercepts our own `connected_profiles` request and reads the feed and the thread in
+  two theme/viewport combinations, active arm first. 🔴 It had to intercept: **`MOCK_PROFILE`
+  in `devMockData.ts` has no consumer** — a dead export, so dev-guest's profile is null and
+  flipping that constant would have changed nothing. Section 4 is evidence the **input path**
+  renders correctly and is **still not** evidence of an end-to-end suspension.
 - ✅ **Note 11 is sent** (#216) and **answered by their reply 12**. The exchange is closed on
   both sides: *"What we owe you: nothing. What we are asking for: nothing."* Nothing in this
   thread is waiting on either team.

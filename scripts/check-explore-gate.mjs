@@ -256,9 +256,20 @@ const WRITE_WORDS = 'Join the conversation|Share your thoughts|Write a reply|Sta
  * This is why the script now runs under `--experimental-strip-types`: it reads
  * `src/lib/writeAccess.ts` for real, the way check-write-access.mjs does.
  */
+/**
+ * 🔴 Built for the FEED, because the one caller below reads a feed notice. Since
+ * 2026-12-14 `replyClosedCopy` takes the surface, and three of the four sentences
+ * differ between them — so this map is now also a CROSS-SURFACE check for free: a
+ * feed that rendered the thread's sentence fails `own.test(text)` and goes red,
+ * where before the two were the same string and nothing could tell them apart.
+ *
+ * 🔴 If a thread notice is ever asserted here, build a second map with 'thread'
+ * rather than relaxing this one to match either. "Either sentence is fine" is the
+ * assertion that passes on the bug.
+ */
 const REPLY_WORDS = Object.fromEntries(
   ['sibling-shard', 'signed-out', 'no-slice', 'other-place'].map((r) => {
-    const sentence = replyClosedCopy(r).sentence
+    const sentence = replyClosedCopy(r, 'feed').sentence
     return [r, { test: (text) => (text ?? '').includes(sentence), source: sentence }]
   }),
 )

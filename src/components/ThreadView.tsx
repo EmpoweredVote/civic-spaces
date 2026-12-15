@@ -146,7 +146,15 @@ export default function ThreadView({ postId, onBack, scrollToLatest, isViewOnly 
     return () => observer.disconnect()
   }, [isLoading, stickyOffset])
 
-  const canWrite = !!userId && profile?.tier !== 'inform' && !profile?.is_suspended
+  /**
+   * 🔴 No `is_suspended` term: it is a `writeGate` input in AppShell now and
+   * arrives here as `isViewOnly`, which this file already honours everywhere. It
+   * used to be read here too, and the thread's treatment was the quietest of the
+   * three — "Write a reply" simply vanished, with no notice, because `isViewOnly`
+   * was false and so nothing rendered the closed door. A suspended member now
+   * gets the same notice on the thread as on the feed.
+   */
+  const canWrite = !!userId && profile?.tier !== 'inform'
 
   const handleReply = (replyId: string, authorName: string) => {
     if (!canWrite && profile?.tier === 'inform') {
@@ -346,7 +354,10 @@ export default function ThreadView({ postId, onBack, scrollToLatest, isViewOnly 
             )}
           </div>
         ) : (
-          (!userId || !profile?.is_suspended) && post && (
+          /* Reached only when NOT view-only, so the suspension term that used to
+             guard this is both gone and unreachable: a suspended member takes the
+             branch above and gets the notice. */
+          post && (
             <div className="py-3">
               {(!replyComposerOpen || activeReplyTarget !== null) && (
                 <button

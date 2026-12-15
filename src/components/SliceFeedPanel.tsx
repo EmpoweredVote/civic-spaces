@@ -211,13 +211,24 @@ export default function SliceFeedPanel({
   }, [hasNextPage, isFetchingNextPage, fetchNextPage, isSearching, isLoading])
 
   const handleCompose = (request?: ComposeRequest) => {
-    if (profile?.is_suspended) {
-      // The FAB renders disabled, but Explore's "Join the conversation" reaches here after
-      // already switching tab and view — silence would strand them with no composer and
-      // no reason why.
-      toast.error('Your account is suspended, so you cannot post right now.')
-      return
-    }
+    /**
+     * 🔴 THE SUSPENSION CHECK THAT WAS HERE IS GONE, AND ITS ABSENCE IS THE FIX.
+     *
+     * It raised *"Your account is suspended, so you cannot post right now."* off
+     * `profile.is_suspended`, which made this the one surface that named
+     * suspension out loud — against Chris's 2026-12-13 decision that a member who
+     * may not write meets the GENERIC read-only notice, and against the reason
+     * for it: `mod_action` raises one `'forbidden'` for both the roster check and
+     * the standing check, so this app cannot honestly tell a member which one
+     * stopped them. It also meant the same member met a distinct suspended state
+     * when the mirror had been written and the generic notice when it had not.
+     *
+     * `is_suspended` is now a third input to `writeGate` in AppShell, so a
+     * suspended member is `isViewOnly` and this function is unreachable for them:
+     * the FAB is not rendered, the composer is not offered, and the closed-door
+     * notice is already on screen. Do not restore a check here — a reachability
+     * argument is what the old comment made, and it was true when written.
+     */
     if (profile?.tier === 'inform') {
       setInformPromptOpen(true)
       return
@@ -418,12 +429,12 @@ export default function SliceFeedPanel({
         {/* Hidden, not disabled, while view-only: RLS rejects an insert into a
             slice the member is not in, so offering the control at all would only
             produce an error. */}
-        {!isViewOnly && (
-          <FAB
-            onClick={handleFABClick}
-            disabled={profile?.is_suspended === true}
-          />
-        )}
+        {/* 🔴 No `disabled` term any more: suspension reaches this panel as
+            `isViewOnly`, so the FAB is HIDDEN rather than rendered dead. That is
+            the same rule the comment above states for every other reason a write
+            is impossible, and a disabled control with no explanation beside it was
+            the worst of the three treatments suspension used to get. */}
+        {!isViewOnly && <FAB onClick={handleFABClick} />}
 
         {/* Post composer sheet.
             🔴 `|| composerOpen` is not a loophole in the gate — it is what stops the

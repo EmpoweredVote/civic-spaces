@@ -34,6 +34,7 @@ import { ReadOnlyNotice } from './ReadOnlyNotice'
 import { readViewedPlace, writeViewedPlace, placeSentinelId, isPlaceSentinelId, placeForPublicPost } from '../lib/viewedPlace'
 import { useOwnPlace } from '../hooks/useOwnPlace'
 import { useWriteRefused } from '../hooks/useWriteRefused'
+import { useProfile } from '../hooks/useProfile'
 import type { ResolvedPlace } from '../lib/placeResolve'
 import SliceFeedPanel, { type FeedPanelHandle } from './SliceFeedPanel'
 import { FeedTabs, FeedSearch, PostButton, ForumViewTabs, FORUM_VIEW_PANEL_ID, type SortMode, type ForumView } from './FeedTabs'
@@ -1366,14 +1367,29 @@ export default function AppShell() {
     ? { id: activeViewing?.id ?? activeSlice.id, sliceType: activeSlice.sliceType, geoid: activeSlice.geoid }
     : { id: null, sliceType: activeTab, geoid: null }
   /**
-   * 🔴 The one thing whyNoWrite cannot know: the database has already refused a
-   * write on this page. `profile.is_suspended` is read from OUR mirror, which is
-   * written after the suspension itself and may never be written at all, so a
-   * suspended member can hold a shell whose every control says they may write.
-   * writeGate() folds the refusal in; see src/lib/writeRefusal.ts for why it is one
-   * latch for the whole shell and why nothing clears it.
+   * The two things `whyNoWrite` cannot know, both folded in by `writeGate`.
+   *
+   * 🔴 `writeRefused` — the database has already refused a write on this page.
+   * One latch for the whole shell, cleared by nothing but a reload; see
+   * src/lib/writeRefusal.ts for why.
+   *
+   * 🔴 `isSuspended` — our `connected_profiles` mirror says this member is
+   * suspended. It is HOISTED HERE on purpose, and not only because of the
+   * all-six-panels-mount-at-once rule: it used to be read separately in
+   * SliceFeedPanel and ThreadView, which did three different things with it and
+   * none of them the generic notice. One read, one gate, one door. `useProfile`
+   * is keyed on the viewer's id and is already in the React Query cache from
+   * those panels, so this is a cache hit rather than a seventh request.
+   *
+   * 🔴 The mirror is sound in THIS direction and unreliable in the other:
+   * `connect` is written first and our copy after (ev-accounts reply 12 §1,
+   * measured), so true means truly suspended, while false may simply mean the
+   * mirror never landed — which is the case `writeRefused` catches. Neither
+   * input replaces the other. See writeGate.
    */
   const writeRefused = useWriteRefused()
+  const { profile: viewerProfile } = useProfile(userId)
+  const isSuspended = viewerProfile?.is_suspended === true
   const { isViewOnly: activeIsViewOnly, reason: activeNoWriteReason } = writeGate(
     whyNoWrite({
       viewed: activeViewedSlice,
@@ -1382,6 +1398,7 @@ export default function AppShell() {
       isAuthenticated,
     }),
     writeRefused,
+    isSuspended,
   )
 
   /**
@@ -2157,6 +2174,7 @@ export default function AppShell() {
                           isAuthenticated,
                         }),
                         writeRefused,
+                        isSuspended,
                       )
                       const mode = feedModes[tabKey]
                       return (
@@ -2195,10 +2213,15 @@ export default function AppShell() {
                             panel has never been passed isViewOnly at all — which makes it the
                             one surface a refused write would otherwise never reach, and the
                             reason writeGate is a function rather than `|| writeRefused` typed
-                            out at each call site. */}
+                            out at each call site.
+                            🔴 And it goes through writeGate NOW rather than carrying a bare
+                            `writeRefused`: that expression was the drift this comment warned
+                            about, and it is what would have left Volunteer the one surface a
+                            SUSPENDED member could still write in. Two inputs already; a third
+                            arrived, and a hand-written `||` here would have missed it. */}
                         <SliceFeedPanel
                           sliceId={slices['volunteer'].id}
-                          isViewOnly={writeRefused}
+                          isViewOnly={writeGate(null, writeRefused, isSuspended).isViewOnly}
                           activePostId={activePostIds['volunteer']}
                           onNavigateToThread={(postId) => handleNavigateToThread('volunteer', postId)}
                           scrollToLatest={scrollToLatestMap['volunteer']}
