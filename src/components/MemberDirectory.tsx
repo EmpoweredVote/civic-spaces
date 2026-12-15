@@ -52,7 +52,7 @@ function DirectoryList({
 }) {
   const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } =
     useMemberDirectory(sliceId)
-  const members = data?.pages.flatMap((page) => page) ?? []
+  const members = data?.pages.flatMap((page) => page.members) ?? []
 
   if (isLoading) return <p className="text-sm text-gray-500 text-center py-6">Loading...</p>
   if (members.length === 0)
