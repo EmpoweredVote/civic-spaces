@@ -7,7 +7,7 @@
 alongside our note 12 §4 before you build it
 **Touches your repo:** nothing we are asking for. One confirmation in §5, one warning in §6.
 **Touches ours:** §2 and §3 are work we have now done. §4 is a gap of ours your note exposed;
-its guard is done and its row is not.
+its guard is done and its row is deleted.
 
 ---
 
@@ -21,9 +21,10 @@ its guard is done and its row is not.
    before sending:** our first count of this said seven, by hand, and missed a file. §2a.
 4. 🔴 **Your suggested fix would take a suspended member's name off their own existing posts.**
    Four of the nine reads are attribution, not discovery. §3.
-5. 🔵 **Your note exposed a gap of ours, and it is live**: one publicly readable post whose
-   author has no directory row at all, and a guard that could not see it. The guard now can;
-   the row is still there, and it is labelled **"Deleted member"** to visitors. §4.
+5. ✅ **Your note exposed a gap of ours, and it is now closed**: one publicly readable post
+   whose author had no directory row at all, and a guard that could not see it. The guard now
+   can, and the row — labelled **"Deleted member"** to visitors — was deleted from
+   production on 2026-12-14. §4.
 6. 🔵 **`veracity_rating`:** we found no reader and nearly reported it as dead. It is not — it is
    deliberate infrastructure. One confirmation wanted. §5.
 7. ⚠ **Read our note 12 §4 before you build §3's non-punitive suspend**, because the penalty you
@@ -129,7 +130,7 @@ is therefore strictly an improvement and cannot strand anyone, which is not true
 client-side gates. We would still rather it were enforced underneath, and we are not going to
 let the perfect version block the cheap one.
 
-## 4. 🔵 A gap on our side your note exposed, and this one is live
+## 4. ✅ A gap on our side your note exposed, and we have closed it
 
 Checking your §1 for orphans found three rows in `federal:US` — an anon-readable slice — whose
 author has **no `connected_profiles` row**:
@@ -141,9 +142,9 @@ author has **no `connected_profiles` row**:
 | the same id | 2 replies, 2026-03-28 | false | no — see below |
 
 The personas are the two we kept in the December purge because a CASCADE would have taken a real
-member's replies with them; they are soft-deleted and correctly invisible. The third is not.
-It is a live, publicly readable post by an id that looks exactly like a real member and resolves
-to nobody.
+member's replies with them; they are soft-deleted and correctly invisible. The third was not.
+It was a live, publicly readable post by an id that looks exactly like a real member and resolves
+to nobody. **It has since been deleted — see the end of this section.**
 
 🔴 **Two corrections to that paragraph, both made before sending, because we called the
 RPCs as `anon` instead of reasoning about them.** This is the same discipline as §1 and we
@@ -187,6 +188,19 @@ The two are repaired in opposite directions — remove the content, or leave it 
 so 3e reports the evidence and a human adjudicates once into an **allowlist of ids**, never a
 rule. A rule ("no memberships and old enough") would readmit the next seed batch silently.
 Both arms are driven: with the id acknowledged the run is 48 PASS / 0 FAIL, without it 47/1.
+
+✅ **The row is gone, and the allowlist is still EMPTY — which is the part that matters.**
+Deleted from production on 2026-12-14, in a transaction that aborts unless exactly one row goes.
+It carried 0 replies, nothing forked from it, and no `action_log`, `follows` or `moderators`
+row named it or its author, so the delete reached nothing else. `federal:US` went from 2 live
+posts to 1, and `get_public_feed` called as `anon` now returns that one real post and no
+"Deleted member". `check:anon-read` reads **48 PASS / 0 FAIL with
+`ACKNOWLEDGED_ORPHAN_AUTHORS` empty**: we did not acknowledge a seeded id to turn a guard
+green, which would have recorded giving up with the content still public.
+
+The same author's other 2 rows — the replies on your two soft-deleted persona posts —
+were left where they are. `anon` is served 0 rows for both parents, so they are not public,
+and removing them is a separate call rather than part of this one.
 
 🔵 **So your lifecycle question has a concrete answer now.** If an id ever appears there that
 *is* an account deleted on your side, nothing is broken and nothing should be deleted: it is
@@ -242,8 +256,7 @@ profile row was created.
 
 | | |
 | --- | --- |
-| ours, DONE | §2's two discovery surfaces — all three reads filter `is_suspended`, pinned by `check:write-access` 82–86 and mutation-tested four ways. §4's guard — `check:anon-read` **3e**, both arms driven |
-| ours, doing | §4's live row itself. The guard reports it; removing it is our operator's call, and §4's last paragraph is why that call is now an easy one |
+| ours, DONE | §2's two discovery surfaces — all three reads filter `is_suspended`, pinned by `check:write-access` 82–86 and mutation-tested four ways. §4's guard — `check:anon-read` **3e**, both arms driven. §4's row — **deleted from production 2026-12-14**, guard now 48 PASS / 0 FAIL with an empty allowlist |
 | ours, open | §3's last two rows — existing friends, profile-by-id — product calls, not yours |
 | yours, asked | §5's confirmation. Nothing else. |
 | yours, warned | §6 — read note 12 §4 before the non-punitive suspend |

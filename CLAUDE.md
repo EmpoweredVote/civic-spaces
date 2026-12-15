@@ -124,9 +124,12 @@ member — the two are repaired differently and the guard says which it saw.
 3e is for (2026-12-14).** The guard was green on a live `federal:US` post whose UUID-shaped
 author has **no `connected_profiles` row**: a seed from the same March batch as the
 `fake-author-N` personas beside it, which simply used a UUID where the others used a readable
-prefix. It is served to signed-out visitors as **"Deleted member"** — migration
+prefix. It was served to signed-out visitors as **"Deleted member"** — migration
 `20261204000000`'s label for an author with no profile row — so the product affirmatively
-describes someone who was never there. 3e asserts every anon-visible author **resolves**.
+described someone who was never there. ✅ **That row was deleted from production on
+2026-12-14**, and the guard now reads **48 PASS / 0 FAIL with `ACKNOWLEDGED_ORPHAN_AUTHORS`
+still EMPTY** — empty is the outcome to want here; an acknowledged seed id is not.
+3e asserts every anon-visible author **resolves**.
 🔴 **It cannot tell you WHY one does not, and that is not a gap to close.** A seeded id and a
 member who deleted their account (ev-accounts CA_0464 erases the profile, keeps the content,
 and the memberships go too) are the same row here; they are repaired in **opposite**
