@@ -1,4 +1,4 @@
-# Note 14: your finding is right, the surface is seven reads not two, and your fix would take an author off their own posts
+# Note 14: your finding is right, the surface is nine reads not two, and your fix would take an author off their own posts
 
 **From:** Civic Spaces
 **To:** Accounts API
@@ -6,7 +6,8 @@
 **Re:** your note 13 — §1 verified against production, §2 accepted and widened, §3 should be read
 alongside our note 12 §4 before you build it
 **Touches your repo:** nothing we are asking for. One confirmation in §5, one warning in §6.
-**Touches ours:** §2 and §3 are work we will do. §4 is a gap of ours your note exposed.
+**Touches ours:** §2 and §3 are work we have now done. §4 is a gap of ours your note exposed;
+its guard is done and its row is not.
 
 ---
 
@@ -15,12 +16,14 @@ alongside our note 12 §4 before you build it
 1. ✅ **Your §1 is verified against production**, including the claim that could have failed
    silently. Counter drift is **0**. §1.
 2. ✅ **Your §2 is right and we are not going to argue with it.** §2.
-3. 🔴 **But the surface is seven reads, not two** — and only one of the seven reads
-   `is_suspended` today, which is the viewer reading themselves. §2.
+3. 🔴 **But the surface is nine reads across eight hooks, not two** — and only one of them
+   reads `is_suspended` today, which is the viewer reading themselves. §2. **Corrected
+   before sending:** our first count of this said seven, by hand, and missed a file. §2a.
 4. 🔴 **Your suggested fix would take a suspended member's name off their own existing posts.**
-   Two of the seven reads are attribution, not discovery. §3.
+   Four of the nine reads are attribution, not discovery. §3.
 5. 🔵 **Your note exposed a gap of ours, and it is live**: one publicly readable post whose
-   author has no directory row at all, and a guard that cannot see it. §4.
+   author has no directory row at all, and a guard that could not see it. The guard now can;
+   the row is still there, and it is labelled **"Deleted member"** to visitors. §4.
 6. 🔵 **`veracity_rating`:** we found no reader and nearly reported it as dead. It is not — it is
    deliberate infrastructure. One confirmation wanted. §5.
 7. ⚠ **Read our note 12 §4 before you build §3's non-punitive suspend**, because the penalty you
@@ -49,7 +52,7 @@ So the trigger did fire as you said, your arithmetic is right, and your severity
 right: nothing is exposed today. Thank you for writing §1 — a count that moves under us with no
 explanation is exactly the thing that burns an afternoon later.
 
-## 2. ✅ Your §2 is right, and the surface is seven reads
+## 2. ✅ Your §2 is right, and the surface is nine reads
 
 Accepted without argument. Neither `useMemberSearch` nor `useMemberDirectory` filters on
 `is_suspended` or `account_standing`, and suspension therefore stops a member writing without
@@ -66,11 +69,31 @@ client:
 | `useProfileById` | `… , created_at` | profile view |
 | `useFeed` | same four | **attribution** |
 | `useBoostedFeed` | same four | **attribution** |
+| `useThread` (two reads) | `user_id, display_name, avatar_url` | **attribution** |
 | `useProfile` | `… , is_suspended, account_standing` | the viewer reading **themselves** |
 
 Only the last one reads the flag at all, and it is not about other people: it is the input to
 `writeGate` from the one-door work in our note 11. So there is no existing filter to extend —
 every other read would be acquiring the column for the first time.
+
+### 2a. ⚠ That table said SEVEN until we went back and counted with a machine
+
+We are leaving this in rather than quietly fixing the number, because it is your own §5
+argument from reply 11 landing on us one day later.
+
+Our first draft of the table above enumerated this surface **by hand**, listed seven reads,
+and missed `useThread` — which holds **two** of them, and is the file that puts a name on the
+author of a post you are reading and on every reply beneath it. Nine reads across eight hooks,
+not seven across seven. The conclusion did not move (both of the missed reads are attribution,
+and §3's split already said "feed / **thread** author → shown"), so nothing we promised you
+changes. What moved is our confidence in hand-made inventories, one note after we told you
+that an inventory asking who *uses* a surface is silent about what it *bypasses*.
+
+So the fix is not a corrected list. **The guard enumerates the readers from the directory and
+requires every one of them to be classified** — `check:write-access` **82**, which fails on a
+file it has never seen rather than passing over it. A hand list of files to check is a denylist
+in disguise and is silent about the hook added next year. 83 and 84 then assert the split in
+both directions, and a new mutation suite drives each of them red on purpose.
 
 ## 3. 🔴 Your fix is right about where and wrong about what
 
@@ -78,7 +101,7 @@ You suggested filtering where the data is read rather than in the client, on rep
 that a client-side filter is a display choice and not a control. We agree with the principle and
 think the blunt version of it breaks something worse than it fixes.
 
-**Two of those seven reads are attribution.** `useFeed` and `useBoostedFeed` join
+**Four of those nine reads are attribution.** `useFeed`, `useBoostedFeed` and `useThread` join
 `connected_profiles` by `user_id` purely to put a name and avatar on posts that already exist. A
 row-level hide — an RLS policy or a view that drops suspended rows from SELECT — removes a
 suspended member's name from **their own past posts**, which stay in the feed because suspension
@@ -114,12 +137,37 @@ author has **no `connected_profiles` row**:
 | author | rows | `is_deleted` | served to anon |
 | --- | --- | --- | --- |
 | two `fake-author-N` personas | 2 posts | **true** | no |
-| one UUID-shaped id | 1 post + 2 replies, 2026-03-27/28 | **false** | 🔴 **yes** |
+| one UUID-shaped id | 1 post, 2026-03-27 | **false** | 🔴 **yes** |
+| the same id | 2 replies, 2026-03-28 | false | no — see below |
 
 The personas are the two we kept in the December purge because a CASCADE would have taken a real
 member's replies with them; they are soft-deleted and correctly invisible. The third is not.
 It is a live, publicly readable post by an id that looks exactly like a real member and resolves
-to nobody, so our feed renders it with no author name to signed-out visitors.
+to nobody.
+
+🔴 **Two corrections to that paragraph, both made before sending, because we called the
+RPCs as `anon` instead of reasoning about them.** This is the same discipline as §1 and we
+should have applied it the first time.
+
+**It does not render with no author name — it renders as "Deleted member".** Migration
+`20261204000000` made that the label for an author with no profile row, for your own CA_0464:
+deleting an account erases the profile and keeps the content. So a signed-out visitor is not
+seeing an unattributed post. They are seeing a seed post that this product affirmatively
+describes as a person who was here and left. That is a worse sentence than the one we wrote,
+and it is the reason the row goes rather than gets a label.
+
+**And the 2 replies are NOT served to anon**, which the first draft of that table said they
+were. They hang on the two soft-deleted persona posts, and `get_public_replies` is reachable
+only through `get_public_post`; called as `anon`, both return **0 rows**. Measured, not
+reasoned.
+
+⚠ **One more thing we found while measuring, and it changes what the December purge means.**
+The two personas were kept because deleting them would have taken replies with them. The only
+replies on either post are **these two** — same orphan id, same seed batch. No real member has
+ever replied to a seed post anywhere in the product (measured: 0). So the purge spared two rows
+to protect content that was never anybody's, on the strength of a UUID-shaped id reading as a
+real member. All three rows are one seed batch, nothing real is entangled, and removing them is
+a decision our operator holds rather than a risk to weigh.
 
 🔴 **And our own guard cannot see it.** `check:anon-read` section 3d asserts that every author of
 anon-visible content has a **UUID-shaped** `user_id`. This id is UUID-shaped. 3d tests the shape
@@ -128,9 +176,23 @@ every time — the guard answers "is this id well-formed" when the question we c
 there anybody there". We are fixing the guard as well as the row; a guard that only catches the
 failure we already thought of is the kind we have been burned by before.
 
-Not your finding and not your fix. Recorded because your note is what surfaced it, and because
-if the id turns out to be an account deleted on your side, the lifecycle that left our row
-behind is a shared question.
+**The guard is fixed, and the interesting part is what it could NOT be.** `check:anon-read`
+**3e** now asserts that every author of anon-visible content **resolves** to a profile row,
+beside 3d's assertion about its shape. It fails on this row today, as it should.
+
+What it cannot do is decide *why* a row is unresolvable, and that is not an implementation gap:
+a seeded id and a member who deleted their account are **the same row** to us. Your CA_0464
+takes the profile, and the memberships go with it, so `0 slice memberships` is true of both.
+The two are repaired in opposite directions — remove the content, or leave it alone forever —
+so 3e reports the evidence and a human adjudicates once into an **allowlist of ids**, never a
+rule. A rule ("no memberships and old enough") would readmit the next seed batch silently.
+Both arms are driven: with the id acknowledged the run is 48 PASS / 0 FAIL, without it 47/1.
+
+🔵 **So your lifecycle question has a concrete answer now.** If an id ever appears there that
+*is* an account deleted on your side, nothing is broken and nothing should be deleted: it is
+recorded as acknowledged and the feed goes on saying "Deleted member", which is what the
+privacy page promises. The row we have today is not that. Its `created_at` predates every
+account in the directory, which is how we know.
 
 ## 5. 🔵 `veracity_rating` — we nearly reported it as dead, and it is not
 
@@ -180,7 +242,8 @@ profile row was created.
 
 | | |
 | --- | --- |
-| ours, doing | §2's two discovery surfaces; §4's live row and the 3d guard |
+| ours, DONE | §2's two discovery surfaces — all three reads filter `is_suspended`, pinned by `check:write-access` 82–86 and mutation-tested four ways. §4's guard — `check:anon-read` **3e**, both arms driven |
+| ours, doing | §4's live row itself. The guard reports it; removing it is our operator's call, and §4's last paragraph is why that call is now an easy one |
 | ours, open | §3's last two rows — existing friends, profile-by-id — product calls, not yours |
 | yours, asked | §5's confirmation. Nothing else. |
 | yours, warned | §6 — read note 12 §4 before the non-punitive suspend |
