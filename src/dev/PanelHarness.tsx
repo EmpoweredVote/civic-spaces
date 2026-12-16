@@ -18,9 +18,10 @@
  *
  * Served at /panel-harness.html in dev only; `vite build` never sees it.
  */
-import { StrictMode, useState } from 'react'
+import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import '../index.css'
+import { useDebounced } from '../hooks/useDebounced'
 import { FriendsPanel } from '../components/FriendsList'
 import { DirectoryPanel } from '../components/MemberDirectory'
 import {
@@ -74,6 +75,12 @@ function DirectoryCase({
   isLoading = false,
   error = null,
   initialTerm = '',
+  /**
+   * The term the mock results are for. Defaults to the live term, so a case
+   * shows its results. Set it to something ELSE to shoot the debounce window —
+   * the state where React Query is idle and still holding the previous list.
+   */
+  settledTerm,
   initialCrossSlice = false,
   isSearching = false,
   searchError = null,
@@ -84,6 +91,7 @@ function DirectoryCase({
   isLoading?: boolean
   error?: Error | null
   initialTerm?: string
+  settledTerm?: string
   initialCrossSlice?: boolean
   isSearching?: boolean
   searchError?: Error | null
@@ -99,6 +107,7 @@ function DirectoryCase({
       isLoading={isLoading}
       error={error}
       searchTerm={term}
+      settledTerm={settledTerm ?? term.trim()}
       onSearchTermChange={setTerm}
       crossSlice={crossSlice}
       onCrossSliceChange={setCrossSlice}
@@ -155,6 +164,13 @@ export const CASES: Case[] = [
     ),
   },
   {
+    key: 'directory-settling',
+    label: 'Directory — mid-debounce: the box has moved on, so the old list is held back',
+    render: () => (
+      <DirectoryCase members={MOCK_SEARCH_CAPPED} initialTerm="sampl" settledTerm="samp" />
+    ),
+  },
+  {
     key: 'directory-no-results',
     label: 'Directory — a search that matched nobody in this slice',
     render: () => <DirectoryCase members={[]} initialTerm="zzzz" />,
@@ -177,6 +193,53 @@ export const CASES: Case[] = [
     ),
   },
 ]
+
+
+/**
+ * A live probe for `useDebounced`, the primitive both panels' searches now sit
+ * on. The panel cases cannot test it — they mount the PRESENTATIONAL panels,
+ * which never call the hook — so without this the debounce would ship measured
+ * only by reading it.
+ *
+ * It records every settled value on `window`, outside React, because this page
+ * runs in StrictMode and a mount effect fires twice there. The check asserts on
+ * DISTINCT values, which that duplication cannot move.
+ */
+declare global {
+  interface Window {
+    __settled?: string[]
+    __typed?: number
+  }
+}
+
+function DebounceProbe() {
+  const [text, setText] = useState('')
+  const settled = useDebounced(text, 250)
+
+  useEffect(() => {
+    window.__settled = [...(window.__settled ?? []), settled]
+  }, [settled])
+
+  return (
+    <div className="mx-auto max-w-md p-6">
+      <p className="mb-4 rounded bg-brand-yellow px-3 py-2 text-sm font-semibold text-gray-900">
+        useDebounced probe — scripts/check-debounce.mjs drives this.
+      </p>
+      <input
+        data-probe="input"
+        value={text}
+        onChange={(e) => {
+          window.__typed = (window.__typed ?? 0) + 1
+          setText(e.target.value)
+        }}
+        className="w-full rounded border border-gray-300 px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
+      />
+      <p className="mt-3 text-sm text-gray-900 dark:text-gray-100">
+        settled: <span data-probe="settled">{settled}</span>
+      </p>
+    </div>
+  )
+}
 
 function Index() {
   return (
@@ -203,6 +266,7 @@ function Index() {
 
 function Harness() {
   const key = new URLSearchParams(window.location.search).get('case')
+  if (key === 'debounce-probe') return <DebounceProbe />
   const c = CASES.find((x) => x.key === key)
   if (!c) return <Index />
 

@@ -158,6 +158,18 @@ jobs:
       # not depend on a live session.
       - name: check:auth-session
         run: npm run check:auth-session
+      # 🔴 This job lists every check EXPLICITLY — it does not run the
+      # `guards:browser` npm script. Adding a check to that script and stopping
+      # there leaves it running on laptops and nowhere else, which is how a
+      # guard quietly becomes decorative. A new check belongs in BOTH.
+      #
+      # It measures that a burst of typing collapses to ONE settled value, so
+      # the member search stops firing a query per keystroke. Timing-based, with
+      # ~350ms of slack past the 250ms debounce; if it ever flakes on a slow
+      # runner, take it out rather than widening the window, because a guard
+      # whose margin keeps growing stops measuring anything.
+      - name: check:debounce
+        run: npm run check:debounce
 
       # Only on failure, and only then: the Vite log is where a 500 on a route
       # or a missing fixture actually shows up, and it is invisible otherwise.

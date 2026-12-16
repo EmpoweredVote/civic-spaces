@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useDebounced } from './useDebounced'
 import { EV_API_ORIGIN } from '../lib/evApi'
 import { normalisePlaceQuery, usablePlaceRows, type PlaceSearchRow } from '../lib/placeResolve'
 
@@ -32,15 +32,6 @@ const RESULT_LIMIT = 8
 
 /** The list is a ranked set of names; it does not go stale in a session. */
 const STALE_MS = 5 * 60 * 1000
-
-function useDebounced(value: string, delayMs: number): string {
-  const [settled, setSettled] = useState(value)
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), delayMs)
-    return () => clearTimeout(timer)
-  }, [value, delayMs])
-  return settled
-}
 
 /**
  * 🔴 The list decision is `usablePlaceRows`, in `placeResolve.ts`, and is not
