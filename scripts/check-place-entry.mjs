@@ -1532,10 +1532,138 @@ async function runStorageBlocked() {
   return { errors }
 }
 
+// ═════════════════════════════════════════════════════════════════════════════
+// RUN G — the NATIONAL SPACE: a shared link to a placeless public post
+// ═════════════════════════════════════════════════════════════════════════════
+/*
+ * 🔴 This is the arm that did not exist. A `federal` or `unified` post names no
+ * state, `placeForPublicPost` refuses to invent one, and the shell read that
+ * refusal as "you cannot read this" — so a shared link to the one space every
+ * member is in told a visitor to sign in to read a post the public RPC had
+ * already served them. Phase 18's own verification carried it forward as a
+ * named gap.
+ *
+ * 🔴 It could not have been caught here before, however carefully this file was
+ * written: `fetchPublicPost`'s no-Supabase branch answered `slice_type: 'city'`
+ * for EVERY fixture post, so on a fresh clone and in CI the placeless branch was
+ * unreachable. A fixture that answers one value for a field the code branches on
+ * does not test the branch, it hides it. `check:composition` 84g/84h pin the
+ * fixture half; this pins the painted half.
+ */
+async function runNationalDeepLink() {
+  const run = 'national-link'
+  console.log(`\n── A SHARED LINK TO THE NATIONAL SPACE ${'─'.repeat(26)}`)
+  const { ctx, page, errors } = await freshContext('dark', DESKTOP)
+
+  const read = () =>
+    page.evaluate(
+      ({ rail }) => ({
+        path: location.pathname,
+        welcome: !!document.querySelector('[data-welcome-screen]'),
+        strip: document.querySelector('[data-place-strip]')?.getAttribute('data-place-strip') ?? null,
+        stripText: (document.querySelector('[data-place-strip]')?.innerText || '').replace(/\s+/g, ' ').trim(),
+        leave: !!document.querySelector('[data-place-strip-leave]'),
+        tabs: [...document.querySelectorAll(`${rail} a, ${rail} button`)]
+          .map((e) => e.innerText?.trim())
+          .filter((t) => t && t.length < 24),
+        composers: document.querySelectorAll('textarea').length,
+        notice: document.querySelector('[data-read-only-notice]')?.getAttribute('data-read-only-notice') ?? null,
+        threadOnScreen: /Child Tax Credit/i.test(document.body.innerText || ''),
+        national: (() => { try { return sessionStorage.getItem('cs_viewed_national') } catch { return 'blocked' } })(),
+        place: (() => { try { return sessionStorage.getItem('cs_viewed_place') } catch { return 'blocked' } })(),
+      }),
+      { rail: RAIL },
+    )
+
+  await page.goto(`${ORIGIN}/post/mock-post-titled?signedout=1`, { waitUntil: 'domcontentloaded' })
+  await page.waitForSelector(RAIL, { timeout: 25000 })
+  await page.waitForTimeout(3000)
+  const seen = await read()
+
+  check(
+    run, 14,
+    '🔴 a signed-out visitor following a link to a FEDERAL post READS it — the national space, not a sign-in wall',
+    seen.threadOnScreen &&
+      !seen.welcome &&
+      seen.path === '/post/mock-post-titled' &&
+      seen.national === 'federal' &&
+      seen.place === null,
+    JSON.stringify(seen) +
+      '\n              threadOnScreen false with welcome true is the ORIGINAL BUG: the link resolved,' +
+      '\n              the post is public, and the shell sent the reader to the welcome screen anyway.' +
+      '\n              `place` non-null means the two scopes are both set — onScreenSlices reads the' +
+      '\n              place branch first, so the visitor would get a National tab under another' +
+      '\n              city’s banner.',
+  )
+
+  check(
+    run, 14,
+    'the national space is TWO tabs, and the strip names it and offers the way out',
+    seen.strip === 'visiting' &&
+      seen.leave &&
+      /United States of America/.test(seen.stripText) &&
+      seen.tabs.filter((t) => /United States|Unified/.test(t)).length >= 2 &&
+      !seen.tabs.some((t) => /Asheville|North Carolina/.test(t)),
+    JSON.stringify({ strip: seen.strip, leave: seen.leave, stripText: seen.stripText, tabs: seen.tabs }) +
+      '\n              A strip reading `own` is the stranded case: no amber bar saying where they are' +
+      '\n              and NO WAY BACK, because PlaceStrip falls to its quiet "Look at another place"' +
+      '\n              branch when it is handed no slice. A city or state tab here means the place' +
+      '\n              branch won and the scopes are not exclusive.',
+  )
+
+  check(
+    run, 14,
+    'a visitor in the national space is offered no composer and is told why',
+    seen.composers === 0 && seen.notice === 'signed-out',
+    JSON.stringify({ composers: seen.composers, notice: seen.notice }) +
+      '\n              The national space is READ-only for a visitor exactly as a visited place is.' +
+      '\n              A composer here is a control RLS can only refuse.',
+  )
+
+  // ── the control: a CITY link must still enter the PLACE ────────────────────
+  // Without this, "everything resolves to the national space" passes the three
+  // assertions above and silently breaks every city, county and state link.
+  await page.goto(`${ORIGIN}/post/mock-city-post-1?signedout=1`, { waitUntil: 'domcontentloaded' })
+  await page.waitForSelector(RAIL, { timeout: 25000 })
+  await page.waitForTimeout(3000)
+  const city = await read()
+  check(
+    run, 14,
+    'CONTROL: a link to a CITY post still enters the PLACE, and the national scope is not set',
+    !city.welcome &&
+      city.national === null &&
+      city.place !== null &&
+      /Asheville/.test(city.stripText),
+    JSON.stringify({ welcome: city.welcome, national: city.national, place: city.place, stripText: city.stripText }) +
+      '\n              This is the half that proves the new branch is NARROW. A red here with 14 green' +
+      '\n              means placeless handling swallowed the geographic types too.',
+  )
+
+  // ── leaving ────────────────────────────────────────────────────────────────
+  await page.goto(`${ORIGIN}/post/mock-post-titled?signedout=1`, { waitUntil: 'domcontentloaded' })
+  await page.waitForSelector(RAIL, { timeout: 25000 })
+  await page.waitForTimeout(3000)
+  await page.click('[data-place-strip-leave]')
+  await page.waitForTimeout(1500)
+  const left = await read()
+  check(
+    run, 14,
+    '"Back to the welcome screen" leaves the national space and forgets it',
+    left.welcome && left.national === null,
+    JSON.stringify({ welcome: left.welcome, national: left.national }) +
+      '\n              A surviving `cs_viewed_national` puts the visitor straight back into the' +
+      '\n              national space on the next load, after they asked to leave it.',
+  )
+
+  await ctx.close()
+  return { errors }
+}
+
 // ── Go ───────────────────────────────────────────────────────────────────────
 
 const all = []
 all.push(await runSignedOutWalk())
+all.push(await runNationalDeepLink())
 all.push(await runFreshWindow())
 all.push(await runUnincorporated())
 all.push(await runNoResultsAndKeyboard())

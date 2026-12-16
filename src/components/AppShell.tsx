@@ -31,7 +31,16 @@ import { WelcomeScreenV2 } from './WelcomeScreenV2'
 import { PlaceStrip, HomeLocationCard } from './PlaceStrip'
 import { VolunteerHub } from './VolunteerHub'
 import { ReadOnlyNotice } from './ReadOnlyNotice'
-import { readViewedPlace, writeViewedPlace, placeSentinelId, isPlaceSentinelId, placeForPublicPost } from '../lib/viewedPlace'
+import {
+  readViewedPlace,
+  writeViewedPlace,
+  placeSentinelId,
+  isPlaceSentinelId,
+  destinationForPublicPost,
+  readViewedNationalSpace,
+  writeViewedNationalSpace,
+} from '../lib/viewedPlace'
+import type { PlacelessSliceType } from '../lib/viewedPlace'
 import { useOwnPlace } from '../hooks/useOwnPlace'
 import { useWriteRefused } from '../hooks/useWriteRefused'
 import { useProfile } from '../hooks/useProfile'
@@ -513,6 +522,35 @@ function ActiveExplore({
  * `photoUrl: null` so `useHeroBanner` resolves the shared-library banner for the
  * geoid, exactly as it does for a member.
  */
+/**
+ * One level of a scope on screen: the viewer's OWN row where they hold it, else
+ * a sentinel standing in for a slice row that may not exist.
+ *
+ * 🔴 Lifted out of `placeSlices` so `nationalSlices` cannot drift from it. The
+ * rule it carries is load-bearing and was a bug once: handing back a sentinel
+ * for a level the viewer already holds left `whyNoWrite` finding the sentinel
+ * absent from `ownedSliceIds` while `placeKey(type, geoid)` WAS in
+ * `ownedPlaceKeys`, so it took branch 4 and answered `sibling-shard` — about a
+ * place the viewer lives in. A second copy of that rule is a second chance to
+ * get it wrong.
+ */
+function sliceEntry(
+  own: Partial<Record<SliceType, SliceInfo>>,
+  sliceType: SliceType,
+  geoid: string,
+): SliceInfo {
+  const mine = own[sliceType]
+  if (mine && isSameJurisdiction(mine, sliceType, geoid)) return mine
+  return {
+    id: placeSentinelId(sliceType, geoid),
+    sliceType,
+    geoid,
+    memberCount: null,
+    siblingIndex: 1,
+    photoUrl: null,
+  }
+}
+
 function placeSlices(
   place: ResolvedPlace,
   own: Partial<Record<SliceType, SliceInfo>> = {},
@@ -543,18 +581,7 @@ function placeSlices(
    * Everything that asks "what is MINE" still reads `slices`; this only changes
    * what the shell PRESENTS, which is the same one-substitution rule as before.
    */
-  const entry = (sliceType: SliceType, geoid: string): SliceInfo => {
-    const mine = own[sliceType]
-    if (mine && isSameJurisdiction(mine, sliceType, geoid)) return mine
-    return {
-      id: placeSentinelId(sliceType, geoid),
-      sliceType,
-      geoid,
-      memberCount: null,
-      siblingIndex: 1,
-      photoUrl: null,
-    }
-  }
+  const entry = (sliceType: SliceType, geoid: string): SliceInfo => sliceEntry(own, sliceType, geoid)
 
   const out: Partial<Record<SliceType, SliceInfo>> = {}
   if (place.city) out['city'] = entry('city', place.city)
@@ -565,6 +592,35 @@ function placeSlices(
   out['federal'] = entry('federal', place.nation)
   out['unified'] = entry('unified', place.unified)
   return out
+}
+
+/**
+ * The national space, shaped the same way — two tabs and no place.
+ *
+ * 🔴 It is `placeSlices`' last two lines and nothing else, and that is the whole
+ * point: the shell has ALWAYS been able to render these two tabs, because every
+ * visited place carries a federal and a unified sentinel alongside its local
+ * ones. What was missing was a way to reach them without naming a place first,
+ * which is why a shared link to a national post dead-ended while the same post
+ * was one tab away for anyone who had typed a city in.
+ *
+ * 🔴 It takes `own` for the same reason `placeSlices` does — a viewer who HOLDS
+ * federal gets their real row, not a sentinel, so `whyNoWrite` reaches branch 3
+ * instead of answering `sibling-shard` about the country they live in. In
+ * practice a member holding federal never arrives here (`locatePost` answers
+ * `own` for them first), but the parameter costs nothing and the asymmetry would
+ * be a trap for whoever gives this a second caller.
+ *
+ * The same two geoid literals, for the same reason: ev-accounts' SLICE_ASSIGNMENTS
+ * keys federal on 'US' and assignUnifiedIfNotAssigned on 'UNIFIED'.
+ */
+function nationalSlices(
+  own: Partial<Record<SliceType, SliceInfo>> = {},
+): Partial<Record<SliceType, SliceInfo>> {
+  return {
+    federal: sliceEntry(own, 'federal', 'US'),
+    unified: sliceEntry(own, 'unified', 'UNIFIED'),
+  }
 }
 
 /** Most local first — a place's own tab, before the ones it sits inside. */
@@ -664,6 +720,27 @@ export default function AppShell() {
    * new tab is a new visitor.
    */
   const [viewedPlace, setViewedPlace] = useState<ResolvedPlace | null>(() => readViewedPlace())
+  /**
+   * The NATIONAL SPACE: federal or unified, on screen with no place at all.
+   *
+   * 🔴 Its own state beside `viewedPlace`, not a widening of it. `ResolvedPlace`
+   * has a non-nullable `state` on purpose — a placeless slice names no state and
+   * inventing one seats a visitor somewhere at random — so the national space
+   * cannot be expressed as a place without breaking the thing that keeps places
+   * honest. Two states, two meanings, which is the same shape `viewedPlace`'s own
+   * header argues for against `viewingSlices`.
+   *
+   * 🔴 MUTUALLY EXCLUSIVE with `viewedPlace`, enforced at every entry point
+   * (`enterPlace`, `enterNationalSpace`, `leavePlace`). Both set at once would
+   * make `onScreenSlices` answer from whichever branch is read first.
+   *
+   * Hydrated from `sessionStorage` for the reason the place is: wouter drops the
+   * query string on `/post/:postId`, and a visitor who walks out of a national
+   * thread to the National feed has nothing in the URL to rebuild from.
+   */
+  const [nationalSpace, setNationalSpace] = useState<PlacelessSliceType | null>(
+    () => readViewedNationalSpace(),
+  )
   // 🔴 useEnsureSlices is disabled without a userId — confirmed, not assumed: its
   // effect returns on `if (!userId …)` before anything else. A retry loop on the
   // welcome screen would be invisible and permanent.
@@ -690,7 +767,19 @@ export default function AppShell() {
    * `leavePlace` clears — so leaving a named place lands back on the home place.
    */
   const shownPlace = viewedPlace ?? homePlace
-  const isVisitingPlace = shownPlace !== null
+  /**
+   * 🔴 The shell is pointed at something that is NOT the viewer's own spaces.
+   *
+   * It was `isVisitingPlace` and it is no longer only about places: the national
+   * space is a scope with no place in it at all (see `nationalSpace` below), and
+   * a flag named for a place that is true when there is none is the kind of name
+   * this file spends its comments preventing. Every reader of it wanted this
+   * broader question — "hide the member's own affordances, do not write
+   * `cs_active_tab`, show the shell to someone with no slices" — and not one
+   * wanted "is `shownPlace` set"; the two readers that genuinely ask about a
+   * place read `shownPlace` directly, as they always did.
+   */
+  const isVisiting = shownPlace !== null || nationalSpace !== null
   /** On their own home place rather than one they named: there is nowhere to "go back" to. */
   const isOnHomePlace = viewedPlace === null && homePlace !== null
   /**
@@ -698,8 +787,13 @@ export default function AppShell() {
    * everything that answers "what is MINE" keeps reading `slices`.
    */
   const onScreenSlices = useMemo(
-    () => (shownPlace ? placeSlices(shownPlace, slices) : slices),
-    [shownPlace, slices],
+    () =>
+      shownPlace
+        ? placeSlices(shownPlace, slices)
+        : nationalSpace
+          ? nationalSlices(slices)
+          : slices,
+    [shownPlace, nationalSpace, slices],
   )
   const { data: isModerator } = useIsModerator(userId)
   /**
@@ -728,8 +822,8 @@ export default function AppShell() {
    * neither query runs and the widget simply has no source.
    */
   const ownReps = useRepresentatives(userId)
-  const placeReps = usePlaceRepresentatives(isVisitingPlace ? racesAreaFor(onScreenSlices) : null)
-  const repsData = isVisitingPlace ? placeReps : ownReps
+  const placeReps = usePlaceRepresentatives(isVisiting ? racesAreaFor(onScreenSlices) : null)
+  const repsData = isVisiting ? placeReps : ownReps
   /**
    * 🔴 AUDIT — STAYS THE MEMBER'S, PERMANENTLY. Ranking is about the READER,
    * not the place: it orders this member's Explore by this member's own
@@ -923,9 +1017,9 @@ export default function AppShell() {
     const firstAvailable = ALL_TAB_KEYS.find((tab) => onScreenSlices[tab])
     if (firstAvailable) {
       setActiveTab(firstAvailable)
-      if (!isVisitingPlace) localStorage.setItem('cs_active_tab', firstAvailable)
+      if (!isVisiting) localStorage.setItem('cs_active_tab', firstAvailable)
     }
-  }, [isLoading, hasAnyOnScreenSlices, onScreenSlices, activeTab, isVisitingPlace])
+  }, [isLoading, hasAnyOnScreenSlices, onScreenSlices, activeTab, isVisiting])
 
   const handleViewSlice = useCallback((tab: TabKey, sibling: SiblingSlice, ownSliceId: string) => {
     setViewingSlices((prev) => ({ ...prev, [tab]: sibling.id === ownSliceId ? null : sibling }))
@@ -974,17 +1068,23 @@ export default function AppShell() {
   const enterPlace = useCallback((place: ResolvedPlace) => {
     setViewedPlace(place)
     writeViewedPlace(place)
+    // 🔴 The national space stands down. Naming a place is how a visitor who
+    // arrived on a national thread moves on, and two scopes set at once would
+    // leave `onScreenSlices` answering from whichever branch is read first.
+    setNationalSpace(null)
+    writeViewedNationalSpace(null)
     const landing = mostLocalTab(placeSlices(place))
     if (landing) setActiveTab(landing)
     setForumView('explore')
     clearPlaceScopedState()
   }, [clearPlaceScopedState])
 
+
   /**
    * Back out of a visited place.
    *
    * For a signed-out visitor this lands on the welcome screen with no extra
-   * branch: `showShell` is `showFeedForMember || isVisitingPlace`, and clearing
+   * branch: `showShell` is `showFeedForMember || isVisiting`, and clearing
    * the place makes both false.
    *
    * 🔴 The member's own remembered tab comes back with them. `cs_active_tab` is
@@ -997,6 +1097,11 @@ export default function AppShell() {
   const leavePlace = useCallback(() => {
     setViewedPlace(null)
     writeViewedPlace(null)
+    // Both scopes, so "Back to the welcome screen" means it from the national
+    // space too — `showShell` reads `isVisiting`, which is false only when
+    // neither is set.
+    setNationalSpace(null)
+    writeViewedNationalSpace(null)
     clearPlaceScopedState()
     let remembered: string | null = null
     try {
@@ -1026,10 +1131,10 @@ export default function AppShell() {
      * visited Portland and pressed State came back to their own State tab
      * afterwards, and `leavePlace` had nothing true left to restore.
      */
-    if (!isVisitingPlace) localStorage.setItem('cs_active_tab', newTab)
+    if (!isVisiting) localStorage.setItem('cs_active_tab', newTab)
     setActiveTab(newTab)
     setNavDrawerOpen(false)
-  }, [activeTab, isVisitingPlace])
+  }, [activeTab, isVisiting])
 
   // One resolver behind both notification clicks and /post/:postId links, so a
   // shared link and a notification land in the same place by the same route.
@@ -1089,24 +1194,37 @@ export default function AppShell() {
      * just a door in front of an open room.
      */
     if (found.kind === 'public') {
-      const place = placeForPublicPost(found.sliceType, found.geoid)
-      if (!place) {
+      /**
+       * 🔴 THREE outcomes, and the placeless one used to be a dead end.
+       *
+       * A `federal` or `unified` post names no state, so `placeForPublicPost`
+       * refuses to derive a place for it — correctly; inventing one seats a
+       * visitor somewhere at random. The shell then read that refusal as "you
+       * cannot read this" and said so: *"in the national space — sign in to read
+       * it"*, about a post `get_public_post` had ALREADY handed them, on the one
+       * tab every member has. That is the door-in-front-of-an-open-room the
+       * `cs_pending_post` comment below rejects, built the other way round.
+       *
+       * It is now the national space — two tabs, no place — and nothing else on
+       * this path changes: the same tab switch, the same single-thread reset.
+       * `destinationForPublicPost` owns the decision so it can be checked
+       * without a browser.
+       */
+      const destination = destinationForPublicPost(found.sliceType, found.geoid)
+      if (destination.kind === 'unavailable') {
         /**
-         * federal / unified — placeless, so there is no place to enter and nothing
-         * honest to invent. See placeForPublicPost.
-         *
-         * 🔴 The message cannot mention a TAB. This branch is only reachable after
-         * locateForMember gave up, and every signed-in member holds a federal and a
-         * unified slice — so a federal post resolves `own` for them and never gets
-         * here. The only readers who see this are signed-out visitors and Inform
-         * accounts, who are then sent to the welcome screen, where there is no
-         * National tab and no Unified tab to follow the instruction with. The first
-         * draft told them to do something impossible.
+         * 🔴 Unreachable today and deliberately kept: `locatePost` answers
+         * `public` only where `get_public_post` returned a row, and that RPC
+         * serves the five public slice types alone. If a sixth ever arrives —
+         * or a members-only one slips through — it lands HERE, worded exactly
+         * like the `unavailable` outcome above, rather than falling into the
+         * national space by being "not a place". Fail closed, and say as little
+         * as the branch that already says as little as possible.
          */
         toast.error(
           isAuthenticated
-            ? "That conversation is in the national space, which isn't one of yours yet"
-            : 'That conversation is in the national space — sign in to read it',
+            ? "That conversation isn't in one of your civic spaces"
+            : "That conversation isn't available to read",
         )
         navigate('/', { replace: true })
         return
@@ -1119,12 +1237,28 @@ export default function AppShell() {
       } catch {
         /* blocked — nothing was ever stashed */
       }
-      setViewedPlace(place)
-      writeViewedPlace(place)
+      /**
+       * 🔴 Both scopes written on both branches, so one cannot survive the other.
+       * A visitor who read a city thread and then followed a national link would
+       * otherwise keep the city as `viewedPlace`, and `onScreenSlices` reads the
+       * place branch first — they would land on a National tab under Asheville's
+       * banner, holding Asheville's sentinels.
+       */
+      if (destination.kind === 'place') {
+        setViewedPlace(destination.place)
+        writeViewedPlace(destination.place)
+        setNationalSpace(null)
+        writeViewedNationalSpace(null)
+      } else {
+        setNationalSpace(destination.sliceType)
+        writeViewedNationalSpace(destination.sliceType)
+        setViewedPlace(null)
+        writeViewedPlace(null)
+      }
       const tab = found.sliceType as TabKey
       /**
        * 🔴 NOT `handleTabChange`. It writes `cs_active_tab` whenever
-       * `!isVisitingPlace`, and `isVisitingPlace` is `viewedPlace !== null`
+       * `!isVisiting`, and `isVisiting` is `viewedPlace !== null`
        * read from THIS render — `setViewedPlace` above has not flushed, and
        * the callback closes over the previous value, so the guard is still
        * `false` and the write happens. A member whose remembered tab is City,
@@ -1350,7 +1484,7 @@ export default function AppShell() {
    * produce a viewed id from one place and a geoid from another — the shape
    * whyNoWrite cannot answer honestly about.
    */
-  const activeViewing = isVisitingPlace ? null : viewingSlices[activeTab]
+  const activeViewing = isVisiting ? null : viewingSlices[activeTab]
   /**
    * 🔴 `activeViewing` is a SiblingSlice — { id, siblingIndex, memberCount } — and
    * carries no sliceType and no geoid. They come from `activeSlice`, which is the
@@ -1513,7 +1647,7 @@ export default function AppShell() {
   // token is no longer read from storage at load, so every load waits on the
   // cookie check, and a place remembered in sessionStorage must not render the
   // shell's signed-out notices to a member who is about to be signed in.
-  const showShell = !authLoading && (showFeedForMember || isVisitingPlace)
+  const showShell = !authLoading && (showFeedForMember || isVisiting)
   /**
    * "Showing content for Asheville · Change" — the member's most local space.
    *
@@ -1524,7 +1658,7 @@ export default function AppShell() {
    * it is undefined anyway — they hold nothing — so this guard is for the member
    * who visits a place, which is 17-05's doing.)
    */
-  const homeSlice = isVisitingPlace ? undefined : (slices['city'] ?? slices['county'] ?? slices['state'])
+  const homeSlice = isVisiting ? undefined : (slices['city'] ?? slices['county'] ?? slices['state'])
   /**
    * The slice `PlaceStrip` names — the VISITED place's most local one, the
    * mirror of `homeSlice` above.
@@ -1534,8 +1668,21 @@ export default function AppShell() {
    * would read "Looking at United States of America" and answer a question
    * nobody asked. The banner above it is the thing that follows the tab.
    */
-  const visitedPlaceSlice = isVisitingPlace
-    ? (onScreenSlices['city'] ?? onScreenSlices['county'] ?? onScreenSlices['state'])
+  /**
+   * 🔴 The last two are reached ONLY from the national space, and the chain is
+   * why this is safe: `placeSlices` always sets `state`, so a visited place can
+   * never fall past it. The national space has no city, county or state at all,
+   * and without a tail here `PlaceStrip` would render its `own` branch — a bare
+   * "Look at another place" link, with no amber strip saying where the visitor
+   * is and, worse, no way back to the welcome screen. They would be stranded in
+   * a scope they arrived in by clicking a link.
+   */
+  const visitedPlaceSlice = isVisiting
+    ? (onScreenSlices['city'] ??
+       onScreenSlices['county'] ??
+       onScreenSlices['state'] ??
+       onScreenSlices['federal'] ??
+       onScreenSlices['unified'])
     : undefined
   // Volunteer is its own space, not a place — it keeps the forum alone, no Explore.
   const hasExplore = activeTab !== 'volunteer'
@@ -1688,29 +1835,29 @@ export default function AppShell() {
             Nothing in between.
 
             Once a place is named, `showShell` renders the real shell below and
-            this branch stands down — hence `!isVisitingPlace`. */}
-        {!authLoading && !isAuthenticated && !isVisitingPlace && (
+            this branch stands down — hence `!isVisiting`. */}
+        {!authLoading && !isAuthenticated && !isVisiting && (
           <WelcomeScreenV2 loginUrl={loginUrl} onResolved={enterPlace} />
         )}
 
         {/* The member-state screens all stand down while a place is on screen:
             the place is what the viewer asked for, and "Loading your slices…"
             above another city's banner describes nothing they can see. */}
-        {isAuthenticated && (isLoading || (wouldPromptForAddress && ownPlaceLoading)) && !isVisitingPlace && (
+        {isAuthenticated && (isLoading || (wouldPromptForAddress && ownPlaceLoading)) && !isVisiting && (
           <div className="flex flex-1 items-center justify-center text-gray-500 text-sm">
             Loading your slices&hellip;
           </div>
         )}
 
-        {isAuthenticated && !isLoading && isAssigning && !isVisitingPlace && (
+        {isAuthenticated && !isLoading && isAssigning && !isVisiting && (
           <div className="flex flex-1 items-center justify-center text-gray-500 dark:text-gray-500 text-sm">
             Setting up your civic spaces&hellip;
           </div>
         )}
 
         {/* Only a viewer with no place on their account reaches this now: one with a place
-            is shown it through `homePlace`, which makes `isVisitingPlace` true. */}
-        {wouldPromptForAddress && !ownPlaceLoading && !isVisitingPlace && (
+            is shown it through `homePlace`, which makes `isVisiting` true. */}
+        {wouldPromptForAddress && !ownPlaceLoading && !isVisiting && (
           <LocationPrompt />
         )}
 
@@ -1740,7 +1887,7 @@ export default function AppShell() {
                   showVolunteerTab={showVolunteerTab}
                   isModerator={!!isModerator}
                   isAuthenticated={isAuthenticated}
-                  isVisitingPlace={isVisitingPlace}
+                  isVisitingPlace={isVisiting}
                   activePanel={activePanel}
                   onTogglePanel={handleTogglePanel}
                   onOpenModQueue={() => setModQueueOpen(true)}
@@ -1813,7 +1960,7 @@ export default function AppShell() {
                         {hasExplore && (
                           <div className="hidden md:block w-px h-5 bg-gray-200 dark:bg-white/10 flex-shrink-0" aria-hidden="true" />
                         )}
-                        {/* 🔴 `!isVisitingPlace`, and this guard lives OUTSIDE the
+                        {/* 🔴 `!isVisiting`, and this guard lives OUTSIDE the
                             FEED_TABS map — so the feed guard below never reached
                             it. Two things go wrong without it. The control calls
                             useSiblingSlices, which is a live PostgREST query on
@@ -1825,7 +1972,7 @@ export default function AppShell() {
                             are different requirements, and shipping only the hook
                             bail is silent on the network and still wrong on
                             screen. */}
-                        {!isVisitingPlace && activeSlice && FEED_TABS.includes(activeTab as (typeof FEED_TABS)[number]) && (
+                        {!isVisiting && activeSlice && FEED_TABS.includes(activeTab as (typeof FEED_TABS)[number]) && (
                           <div className="order-3 md:order-none min-w-0">
                             <ActiveSliceSelector
                               slice={activeSlice}
@@ -1835,13 +1982,13 @@ export default function AppShell() {
                             />
                           </div>
                         )}
-                        {/* 🔴 `!isVisitingPlace` for the same reason as the search
+                        {/* 🔴 `!isVisiting` for the same reason as the search
                             beside it: New / Top sorts the posts a feed has
                             loaded, and while visiting a place there is no feed —
                             an honest empty state stands in its place. A sort
                             control over nothing is a control that works and
                             looks broken. */}
-                        {!isVisitingPlace && (
+                        {!isVisiting && (
                         <div className="order-2 md:order-none flex-1 md:flex-none min-w-0 overflow-x-auto md:overflow-visible">
                         <FeedTabs
                           mode={activeMode}
@@ -1855,12 +2002,12 @@ export default function AppShell() {
                         {/* Search lives with the feed it filters (it only searches the posts
                             loaded below), not in the global header. Beside the pill on phones;
                             inline before Post from md, sticking with the bar as you scroll. */}
-                        {/* 🔴 `!isVisitingPlace`, same bar, same outside-the-map
+                        {/* 🔴 `!isVisiting`, same bar, same outside-the-map
                             blind spot. It filters the posts a feed has loaded,
                             and while visiting a place the feed below renders no
                             posts at all — so it is a control that works
                             perfectly and looks broken. */}
-                        {!isVisitingPlace && activeSlice && (
+                        {!isVisiting && activeSlice && (
                           <ActiveFeedSearch
                             slice={activeSlice}
                             fallbackName={TAB_LABELS[activeTab]}
@@ -1941,7 +2088,7 @@ export default function AppShell() {
                             userId={userId}
                             isAuthenticated={isAuthenticated}
                             loginUrl={loginUrl}
-                            destinationEnabled={!isVisitingPlace}
+                            destinationEnabled={!isVisiting}
                             /* 🔴 AUDIT — FOLLOWS `onScreenSlices`. The featured
                                card borrows a credited place photo from another
                                of the slices on screen; borrowing the MEMBER's
@@ -1973,7 +2120,7 @@ export default function AppShell() {
                                named) holds none: the control would name spaces it has not
                                got, and leaving the home place lands on the same place. Same
                                rule as `offersReturnToOwnSpaces` in writeAccess.ts. */
-                            onReturnToOwnSlice={isVisitingPlace ? (hasOwnSpaces ? leavePlace : undefined) : () =>
+                            onReturnToOwnSlice={isVisiting ? (hasOwnSpaces ? leavePlace : undefined) : () =>
                               handleViewSlice(activeTab, { id: activeSlice.id, siblingIndex: activeSlice.siblingIndex, memberCount: activeSlice.memberCount ?? 0 }, activeSlice.id)
                             }
                             onStartConversation={handleStartConversation}
@@ -2019,7 +2166,7 @@ export default function AppShell() {
                       className={effectiveView === 'conversations' ? 'flex flex-col gap-3' : 'hidden'}
                     >
                     {/* 🔴 ONE MAP, AND THE DECISION IS PER TAB, NOT PER VISIT.
-                        It used to be `isVisitingPlace ? honestCard : feeds`, which
+                        It used to be `isVisiting ? honestCard : feeds`, which
                         gated the whole surface on a NAVIGATION state — and so told
                         a member looking at their own county that the conversations
                         there belong to someone else. The question is per slice:
@@ -2160,7 +2307,7 @@ export default function AppShell() {
                          make a viewed id from one place and a geoid from another.
                          The viewer sees their own shard of their own jurisdiction,
                          which is what they came back to. */
-                      const viewing = isVisitingPlace ? undefined : viewingSlices[tabKey]
+                      const viewing = isVisiting ? undefined : viewingSlices[tabKey]
                       /* 🔴 The SAME function the active tab asks, asked again per tab —
                          not a second expression that can drift from the first. This was
                          `!!viewing && viewing.id !== slice.id`, a copy of the fail-open
@@ -2201,7 +2348,7 @@ export default function AppShell() {
                     })}
 
                     {/* Volunteer feed — conditionally rendered for users with volunteer slice */}
-                    {!isVisitingPlace && showVolunteerTab && slices['volunteer'] && (
+                    {!isVisiting && showVolunteerTab && slices['volunteer'] && (
                       <div className={activeTab === 'volunteer' ? 'flex flex-col gap-3' : 'hidden'}>
                         {/* The team's quick starts. Hidden while a thread is open, like
                             the feed itself, so a conversation gets the whole column. */}
@@ -2273,7 +2420,7 @@ export default function AppShell() {
               showVolunteerTab={showVolunteerTab}
               isModerator={!!isModerator}
               isAuthenticated={isAuthenticated}
-              isVisitingPlace={isVisitingPlace}
+              isVisitingPlace={isVisiting}
               activePanel={activePanel}
               onTogglePanel={handleTogglePanel}
               onOpenModQueue={() => {

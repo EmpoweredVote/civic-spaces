@@ -219,3 +219,123 @@ export function placeForPublicPost(sliceType: string, geoid: string): ResolvedPl
   }
   return null
 }
+
+/**
+ * The two public slice types that name no place — the NATIONAL SPACE.
+ *
+ * 🔴 Its own constant, deliberately not derived from `PUBLIC_SLICE_TYPES` minus
+ * the geographic three. It is the complement of a *geography* question ("does
+ * this slice type name somewhere a `ResolvedPlace` can hold?"), not of a
+ * *visibility* one, and the two are equal today by coincidence: a future public
+ * slice type that names no place would have to be added here on purpose, and a
+ * derived set would have swept it in silently. `splitting` makes the same
+ * argument for its own list in 19-01.
+ *
+ * 🔴 `volunteer` is absent and must stay absent. It is members-only to read at
+ * all (D-28), so it never reaches this module through the public path — and if
+ * it ever did, admitting it here would open a members-only conversation to a
+ * signed-out visitor. Unknown types are not national either; both fall through
+ * to `unavailable`, which is the fail-closed direction.
+ */
+export const PLACELESS_PUBLIC_SLICE_TYPES = ['federal', 'unified'] as const
+
+export type PlacelessSliceType = (typeof PLACELESS_PUBLIC_SLICE_TYPES)[number]
+
+/** Is this a PUBLIC slice type that names no place? Unknown types are not. */
+export function isPlacelessPublicSliceType(t: string): t is PlacelessSliceType {
+  return (PLACELESS_PUBLIC_SLICE_TYPES as readonly string[]).includes(t)
+}
+
+/**
+ * Where a signed-out visitor following a public `/post/:postId` link should be
+ * taken — the whole decision, as one pure function.
+ *
+ * 🔴 It exists because the caller's two outcomes were a place or a DEAD END, and
+ * the dead end was wrong. `placeForPublicPost` correctly refuses to invent a
+ * state for `federal|US` and `unified|`; the shell then read that null as "you
+ * cannot read this" and sent the visitor away with *"sign in to read it"* — a
+ * door in front of an open room, about a post `get_public_post` had already
+ * handed them. `federal` and `unified` are two of the five public slice types
+ * (`PUBLIC_SLICE_TYPES`), so anon may read them; what they lack is a PLACE, and
+ * the national space does not need one. `placeSlices` has always emitted a
+ * federal and a unified sentinel for every place, so the shell could already
+ * render this view — it simply had no way to reach it without a place first.
+ *
+ * 🔴 Three outcomes, never two, and `unavailable` is the default. A slice type
+ * this does not recognise — a members-only one, or one that does not exist yet —
+ * must not fall into `national` by being "not a place". That is the same
+ * allowlist-not-denylist rule `anon-read` 3d states about author ids, in the
+ * direction where a mistake is readable by anybody.
+ */
+export type PublicPostDestination =
+  | { kind: 'place'; place: ResolvedPlace }
+  | { kind: 'national'; sliceType: PlacelessSliceType }
+  | { kind: 'unavailable' }
+
+export function destinationForPublicPost(sliceType: string, geoid: string): PublicPostDestination {
+  const place = placeForPublicPost(sliceType, geoid)
+  if (place) return { kind: 'place', place }
+  if (isPlacelessPublicSliceType(sliceType)) return { kind: 'national', sliceType }
+  return { kind: 'unavailable' }
+}
+
+// ── The national space, remembered for the window ────────────────────────────
+
+const NATIONAL_SPACE_KEY = 'cs_viewed_national'
+
+/**
+ * The national space is remembered for exactly the reason a visited place is,
+ * and in the same storage with the same scope: **wouter drops the query string
+ * the moment it navigates to `/post/:postId`**, and a visitor who arrives on a
+ * national thread and then walks out to the National feed is on `/`, where
+ * nothing in the URL says where they are. Without this a reload drops them back
+ * on the welcome screen mid-read.
+ *
+ * 🔴 It holds a SLICE TYPE and nothing else — one of two literals, re-checked on
+ * the way out. There is no geoid here and nothing derived from anything the
+ * visitor typed, so D-13 has nothing to bite on; the validation is for the same
+ * reason `parseViewedPlace` has it, which is that a stale or hand-edited entry
+ * must cost nothing rather than reach a consumer as if it named something.
+ *
+ * 🔴 It is MUTUALLY EXCLUSIVE with `cs_viewed_place`, and AppShell is what keeps
+ * it so — every entry point clears the other. Two scopes set at once would make
+ * `onScreenSlices` answer from whichever branch was read first, which is the
+ * "two states, two meanings" hazard `viewedPlace`'s own header raises about
+ * `viewingSlices`.
+ */
+export function readViewedNationalSpace(): PlacelessSliceType | null {
+  const store = storage()
+  if (!store) return null
+
+  let raw: string | null = null
+  try {
+    raw = store.getItem(NATIONAL_SPACE_KEY)
+  } catch {
+    return null
+  }
+  if (raw === null) return null
+  if (isPlacelessPublicSliceType(raw)) return raw
+
+  try {
+    store.removeItem(NATIONAL_SPACE_KEY)
+  } catch {
+    /* blocked — the bad entry stays and keeps reading as null */
+  }
+  return null
+}
+
+/** Remember the national space for this window, or forget it. */
+export function writeViewedNationalSpace(sliceType: PlacelessSliceType | null): void {
+  const store = storage()
+  if (!store) return
+
+  try {
+    if (sliceType === null) store.removeItem(NATIONAL_SPACE_KEY)
+    else store.setItem(NATIONAL_SPACE_KEY, sliceType)
+  } catch {
+    /* private window, or quota — the scope just does not survive navigation */
+  }
+}
+
+/** Exported for the check, so the key it asserts on cannot drift from this one. */
+export const NATIONAL_SPACE_STORAGE_KEY = NATIONAL_SPACE_KEY

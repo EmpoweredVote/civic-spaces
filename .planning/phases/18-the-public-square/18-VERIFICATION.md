@@ -195,9 +195,19 @@ D-50 block filter (18-02) · the frontend read path, the per-author projection a
 - **The Empowered cross-shard reply (D-21, D-40).** The seam is reserved in `whyNoWrite` and
   `replyClosedCopy` has the sentence; nothing else exists. → a future phase.
 - **The per-author sharing store (D-45).** → a future phase.
-- **A federal or unified public post has no working deep link for a signed-out visitor.**
-  `ResolvedPlace.state` is not nullable and a placeless slice names no state, so
-  `placeForPublicPost` returns null rather than inventing one. City, county and state work.
+- ~~**A federal or unified public post has no working deep link for a signed-out visitor.**~~
+  **CLOSED 2026-12-16.** The diagnosis above was right about `ResolvedPlace` and wrong about the
+  remedy: it reads as though the fix needed a place, and a national post needs none.
+  `placeSlices` has always emitted a federal and a unified sentinel for *every* visited place,
+  so the shell could already render these two tabs — there was simply no way to reach them
+  without naming a place first. The fix is a second scope (`nationalSpace`, mutually exclusive
+  with `viewedPlace`) and a pure `destinationForPublicPost` with three outcomes instead of two.
+  `placeForPublicPost` is unchanged and still refuses to invent a state.
+  🔴 **Why no guard could have caught it:** `fetchPublicPost`'s no-Supabase branch answered
+  `slice_type: 'city'` for every fixture post, so on a fresh clone and in CI the placeless
+  branch was **unreachable**. A fixture that answers one value for a field the code branches on
+  does not test the branch, it hides it. Pinned now by `check:composition` 84a–84h and
+  `check:place-entry` 14.
 - **The tier model has two disagreeing definitions** — the primer's additive child records
   versus `connected_profiles.tier`. Recorded in `AccountsExplainer.tsx`, deliberately not
   resolved here; it belongs to ev-accounts.

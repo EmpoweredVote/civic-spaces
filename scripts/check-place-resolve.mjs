@@ -114,9 +114,14 @@ function makeStorageStub() {
 const stub = makeStorageStub()
 globalThis.window = { sessionStorage: stub.store }
 
-const { readViewedPlace, writeViewedPlace, VIEWED_PLACE_STORAGE_KEY } = await import(
-  '../src/lib/viewedPlace.ts'
-)
+const {
+  readViewedPlace,
+  writeViewedPlace,
+  VIEWED_PLACE_STORAGE_KEY,
+  readViewedNationalSpace,
+  writeViewedNationalSpace,
+  NATIONAL_SPACE_STORAGE_KEY,
+} = await import('../src/lib/viewedPlace.ts')
 
 // ── Harness ──────────────────────────────────────────────────────────────────
 
@@ -591,6 +596,70 @@ const FORBIDDEN_KEYS = ['name', 'label', 'address', 'matchedAddress', 'query', '
     back === null && corruptJson === null && clearedKey && gone,
     `parsed-but-invalid -> ${JSON.stringify(back)}, unparseable -> ${JSON.stringify(corruptJson)},\n` +
       `          key removed: ${clearedKey}, key gone: ${gone}`,
+  )
+}
+
+// ── 42a–42d  the national space ──────────────────────────────────────────────
+/*
+ * The second scope, added when a shared link to a federal or unified post turned
+ * out to dead-end for signed-out visitors. It is stored for the same reason the
+ * place is — wouter drops the query string on /post/:postId — and it holds a
+ * SLICE TYPE, so D-13 has nothing to bite on. These pin that it stays that way.
+ */
+
+{
+  writeViewedNationalSpace('federal')
+  const back = readViewedNationalSpace()
+  const stored = stub.store.getItem(NATIONAL_SPACE_STORAGE_KEY)
+  check(
+    '42a',
+    'national space round trip: write then read returns the same slice type',
+    back === 'federal' && stored === 'federal',
+    `wrote 'federal', read ${JSON.stringify(back)}, stored ${JSON.stringify(stored)}`,
+  )
+}
+
+{
+  const stored = stub.store.getItem(NATIONAL_SPACE_STORAGE_KEY) ?? ''
+  check(
+    '42b',
+    '🔴 what is stored is a slice type and NOTHING else — no geoid, no typed string',
+    stored === 'federal' || stored === 'unified',
+    `stored: ${JSON.stringify(stored)}. It must stay one of two literals. A geoid here would\n` +
+      '          put D-13 back in play for a scope that has no geography in it at all.',
+  )
+}
+
+{
+  stub.log.removed.length = 0
+  stub.store.setItem(NATIONAL_SPACE_STORAGE_KEY, 'volunteer')
+  const volunteer = readViewedNationalSpace()
+  const clearedKey = stub.log.removed.includes(NATIONAL_SPACE_STORAGE_KEY)
+
+  stub.store.setItem(NATIONAL_SPACE_STORAGE_KEY, 'city')
+  const city = readViewedNationalSpace()
+
+  check(
+    '42c',
+    '🔴 a stored value outside the two literals reads as null and is removed',
+    volunteer === null && city === null && clearedKey,
+    `'volunteer' -> ${JSON.stringify(volunteer)}, 'city' -> ${JSON.stringify(city)}, removed:\n` +
+      `          ${clearedKey}. A hand-edited or stale entry must cost nothing. 'volunteer' is the\n` +
+      '          one that matters: it is members-only to read, and honouring it here would open the\n' +
+      '          Volunteer tab to a visitor with no account.',
+  )
+}
+
+{
+  writeViewedNationalSpace('unified')
+  writeViewedNationalSpace(null)
+  check(
+    '42d',
+    'writing null forgets the scope',
+    readViewedNationalSpace() === null &&
+      stub.store.getItem(NATIONAL_SPACE_STORAGE_KEY) === null,
+    'leavePlace clears both scopes; a surviving entry would put a visitor back in the\n' +
+      '          national space on the next load, after they pressed "Back to the welcome screen".',
   )
 }
 
