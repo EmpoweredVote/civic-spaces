@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Screenshots the two nav-rail panels — Friends and the Member Directory —
- * 11 states x light/dark x desktop/mobile.
+ * 12 states x light/dark x desktop/mobile.
  *
  * 🔴 WHY A HARNESS AND NOT THE APP. AppShell gates both on `isAuthenticated`,
  * and the directory additionally on the member's OWN slices. They read
@@ -69,7 +69,7 @@ if (!chromium) {
 /** Keep in step with CASES in src/dev/PanelHarness.tsx. */
 const CASES = [
   'friends-requests', 'friends-only', 'friends-empty', 'friends-loading', 'friends-error',
-  'directory-list', 'directory-search', 'directory-no-results', 'directory-empty',
+  'directory-list', 'directory-search', 'directory-settling', 'directory-no-results', 'directory-empty',
   'directory-loading', 'directory-error',
 ]
 const VIEWPORTS = [

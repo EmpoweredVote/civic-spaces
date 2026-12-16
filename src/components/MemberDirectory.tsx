@@ -18,7 +18,7 @@
 import { useState } from 'react'
 import { useLocation } from 'wouter'
 import { useMemberDirectory } from '../hooks/useMemberDirectory'
-import { useMemberSearch } from '../hooks/useMemberSearch'
+import { MIN_SEARCH_LENGTH, useMemberSearch } from '../hooks/useMemberSearch'
 import PanelShell from './PanelShell'
 import {
   MemberListSkeleton,
@@ -28,9 +28,6 @@ import {
   PanelError,
 } from './panelParts'
 import type { MemberProfile } from '../hooks/useMemberDirectory'
-
-/** Matches `useMemberSearch`'s own `enabled`, so the UI and the query agree. */
-const MIN_SEARCH = 2
 
 function DirectoryIcon({ className = 'h-5 w-5' }: { className?: string }) {
   return (
@@ -58,8 +55,14 @@ interface DirectoryPanelProps {
   members: MemberProfile[]
   isLoading: boolean
   error: Error | null
-  /** Set while a search term is active; the list then shows results. */
+  /** What is in the box right now. Drives the input and search mode. */
   searchTerm: string
+  /**
+   * The term `members` actually describes, from `useMemberSearch`. While the
+   * debounce is settling this trails `searchTerm`, and every message about the
+   * results has to use THIS one — see `resultsAreCurrent` below.
+   */
+  settledTerm: string
   onSearchTermChange: (term: string) => void
   crossSlice: boolean
   onCrossSliceChange: (value: boolean) => void
@@ -78,6 +81,7 @@ export function DirectoryPanel({
   isLoading,
   error,
   searchTerm,
+  settledTerm,
   onSearchTermChange,
   crossSlice,
   onCrossSliceChange,
@@ -89,8 +93,18 @@ export function DirectoryPanel({
   onClose,
   onSelect,
 }: DirectoryPanelProps) {
-  const showingSearch = searchTerm.trim().length >= MIN_SEARCH
-  const busy = showingSearch ? isSearching : isLoading
+  const typed = searchTerm.trim()
+  const showingSearch = typed.length >= MIN_SEARCH_LENGTH
+
+  /**
+   * 🔴 The gate on rendering ANY search result. React Query is idle during the
+   * debounce window — `isSearching` is false and `members` is the previous
+   * term's list — so without this the panel would show results for a term the
+   * member has already typed over, and say so by name in the empty state. Hold
+   * the skeleton until the list and the box agree.
+   */
+  const resultsAreCurrent = settledTerm === typed
+  const busy = showingSearch ? isSearching || !resultsAreCurrent : isLoading
   const failed = showingSearch ? searchError : error
 
   const subtitle = failed
@@ -165,8 +179,8 @@ export function DirectoryPanel({
             title="No one by that name"
             body={
               crossSlice
-                ? `Nobody on Civic Spaces matches “${searchTerm.trim()}”.`
-                : `Nobody in this slice matches “${searchTerm.trim()}”. Try searching everywhere.`
+                ? `Nobody on Civic Spaces matches “${settledTerm}”.`
+                : `Nobody in this slice matches “${settledTerm}”. Try searching everywhere.`
             }
           />
         ) : (
@@ -229,7 +243,7 @@ export default function MemberDirectory({
   const directory = useMemberDirectory(sliceId)
   const search = useMemberSearch(searchTerm, crossSlice, sliceId)
 
-  const showingSearch = searchTerm.trim().length >= MIN_SEARCH
+  const showingSearch = searchTerm.trim().length >= MIN_SEARCH_LENGTH
   const listed = directory.data?.pages.flatMap((page) => page.members) ?? []
 
   return (
@@ -239,6 +253,7 @@ export default function MemberDirectory({
       isLoading={directory.isLoading}
       error={directory.error}
       searchTerm={searchTerm}
+      settledTerm={search.settledTerm}
       onSearchTermChange={setSearchTerm}
       crossSlice={crossSlice}
       onCrossSliceChange={setCrossSlice}
