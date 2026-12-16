@@ -76,7 +76,7 @@
  * A FAIL is a bug in the shipped module. There is nothing else here for it to be.
  */
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import {
   canReadConversationsIn,
   canWriteIn,
@@ -1318,6 +1318,109 @@ check(
     noteWriteError({ code: '23505' }) === false && isWriteRefused() === true)
 
   resetWriteRefused()
+}
+
+// ── 82–86: suspension is also a VISIBILITY question, and the answer is a SPLIT ─
+//
+// 64–81 above are about what a suspended member may WRITE. This is what other members
+// may SEE of them, which accounts note 13 §2 found was nothing at all: suspension
+// stopped them posting and left them in the add-a-friend search, so the people who
+// reported someone could still find and add them.
+//
+// 🔴 The fix is a SPLIT and not a filter, which is the whole reason it needs pinning.
+// Our client reads connected_profiles for two different purposes:
+//
+//   DISCOVERY   "can I add this person" — member search, member directory. A suspended
+//               member is HIDDEN. This is the gap note 13 found.
+//   ATTRIBUTION "whose post is this" — the feeds and the thread. A suspended member is
+//               SHOWN, because suspension is not deletion: their posts stay in the feed,
+//               and dropping the join takes their NAME off their own past posts while
+//               leaving the words there. On a public slice that is visible to people with
+//               no account. An unattributed post is a worse artefact than the one we are
+//               fixing, which is why this must never be pushed down into a view or an RLS
+//               policy either: a row-level hide cannot tell the two purposes apart.
+//
+// So the danger is in BOTH directions, and 83 and 84 are not the same assertion twice.
+// 83 fails if a discovery read loses the filter (the original gap returns). 84 fails if a
+// later pass "finishes the job" by copying it onto the feeds — the tidier-looking change,
+// and the one that breaks attribution in public.
+//
+// 82 is the one that matters most over time: the readers are ENUMERATED from src/hooks
+// and every one must be classified below. A hand list of files to check is a denylist in
+// disguise (3b's lesson in check-anon-read), and it is silent about the hook added next
+// year. 🔴 Accounts note 14 §2 enumerated this surface BY HAND as "seven reads" and missed
+// useThread's two — the file that renders a thread's author. That is exactly the miss 82
+// exists to make impossible.
+{
+  const HOOKS = new URL('../src/hooks/', import.meta.url)
+  const READ = /\.from\(\s*'connected_profiles'\s*\)/g
+  const FILTER = /\.not\(\s*'is_suspended'\s*,\s*'is'\s*,\s*true\s*\)/g
+
+  // The classification. A file here and not on disk, or on disk and not here, is a FAIL.
+  const ROLE = {
+    'useMemberSearch.ts': 'discovery',
+    'useMemberDirectory.ts': 'discovery',
+    'useFeed.ts': 'attribution',
+    'useBoostedFeed.ts': 'attribution',
+    'useThread.ts': 'attribution',
+    // Neither, and deliberately so. These are open product questions that accounts note 14
+    // §3 explicitly did NOT treat note 13 as having decided, so they are not asserted in
+    // either direction — only that they are known to exist.
+    'useFriends.ts': 'undecided: two members already connected',
+    'useProfileById.ts': 'undecided: a deep link to one profile',
+    'useProfile.ts': 'exempt: the viewer reading THEMSELVES — writeGate\'s third input',
+  }
+
+  const found = new Map()
+  for (const name of readdirSync(HOOKS)) {
+    if (!name.endsWith('.ts')) continue
+    const src = readFileSync(new URL(name, HOOKS), 'utf8')
+    const reads = (src.match(READ) ?? []).length
+    if (reads === 0) continue
+    found.set(name, { reads, filters: (src.match(FILTER) ?? []).length })
+  }
+
+  const unclassified = [...found.keys()].filter((f) => !(f in ROLE))
+  const vanished = Object.keys(ROLE).filter((f) => !found.has(f))
+  check(82, `every connected_profiles reader in src/hooks is classified discovery or attribution (${found.size} file(s) found by enumeration)`,
+    found.size > 0 && unclassified.length === 0 && vanished.length === 0,
+    `${unclassified.length ? `NOT CLASSIFIED: ${unclassified.join(', ')}\n          A new reader of this table has to answer one question before it ships: is it asking\n          "can I add them" (hide the suspended) or "whose post is this" (show them)? Add it to\n          ROLE in this file with the answer.\n          ` : ''}${vanished.length ? `CLASSIFIED BUT NOT FOUND: ${vanished.join(', ')} — renamed, moved, or the read was dropped. This assertion was going vacuous.\n          ` : ''}${found.size === 0 ? 'ZERO readers found: the enumeration or the regex is broken, and 83/84 below prove nothing.' : ''}`)
+
+  const discovery = [...found].filter(([f]) => ROLE[f] === 'discovery')
+  const attribution = [...found].filter(([f]) => ROLE[f] === 'attribution')
+
+  // 🔴 Per READ, not per file. useMemberSearch asks the same question twice — a cross-slice
+  // branch and a one-slice branch — and a filter on one of them leaves the gap open in the
+  // other, which is precisely the shape of bug this repo keeps finding.
+  const unfiltered = discovery.filter(([, v]) => v.filters !== v.reads)
+  check(83, `every DISCOVERY read hides suspended members (${discovery.reduce((n, [, v]) => n + v.reads, 0)} read(s) across ${discovery.length} file(s))`,
+    discovery.length > 0 && unfiltered.length === 0,
+    discovery.length === 0
+      ? 'no discovery reader was found at all — see 82; this assertion proved nothing.'
+      : `${unfiltered.map(([f, v]) => `${f}: ${v.reads} read(s), ${v.filters} filtered`).join('\n          ')}\n          A suspended member is back in the add-a-friend list. Every read in the file needs\n          .not('is_suspended', 'is', true), not just the first one.`)
+
+  const overFiltered = attribution.filter(([, v]) => v.filters > 0)
+  check(84, `no ATTRIBUTION read hides them (${attribution.reduce((n, [, v]) => n + v.reads, 0)} read(s) across ${attribution.length} file(s))`,
+    attribution.length > 0 && overFiltered.length === 0,
+    attribution.length === 0
+      ? 'no attribution reader was found at all — see 82; this assertion proved nothing.'
+      : `${overFiltered.map(([f, v]) => `${f}: ${v.filters} suspension filter(s)`).join('\n          ')}\n          This takes a suspended member's NAME off their own past posts, which stay in the\n          feed because suspension is not deletion — in public, to readers with no account.\n          The words remain and the author disappears. Revert it: the split is deliberate.`)
+
+  // 🔴 The pagination the filter would otherwise break, silently. useMemberDirectory pages
+  // on slice_members and filters the profiles AFTERWARDS, so a full page of 50 memberships
+  // can return 49 people — and "a short page is the last page" then stops the list at the
+  // first suspended member in user_id order, hiding every member after them. Paginate on
+  // what the paged query READ, never on what survived a filter applied after it.
+  {
+    const src = readFileSync(new URL('useMemberDirectory.ts', HOOKS), 'utf8')
+    check(85, 'useMemberDirectory pages on what step 1 READ (lastPage.fetched), not on what survived the filter',
+      /lastPage\.fetched\s*<\s*PAGE_LIMIT/.test(src) && !/lastPage\.length/.test(src),
+      `fetched-rule ${/lastPage\.fetched\s*<\s*PAGE_LIMIT/.test(src)}, length-rule still present ${/lastPage\.length/.test(src)}\n          With the suspension filter in place, lastPage.length < PAGE_LIMIT ends the list early.`)
+    check(86, 'CONTROL: the file this reads really is the directory hook (a renamed file would pass 85 on an empty string)',
+      // A fresh, NON-GLOBAL regex: `.test` on a /g regex carries lastIndex between calls.
+      /useInfiniteQuery/.test(src) && /\.from\(\s*'connected_profiles'\s*\)/.test(src),
+      'useMemberDirectory.ts no longer contains useInfiniteQuery and a connected_profiles read. 85 is asserting about the wrong file.')
+  }
 }
 
 // ── Result ───────────────────────────────────────────────────────────────────

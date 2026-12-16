@@ -84,6 +84,19 @@
  *        🔴 A FAIL here is not always a fixture: a WorkOS id (`user_01...`) means identity
  *        resolution broke for a real member and their rows are keyed to the wrong id. The
  *        detail says which shape it saw. Neither is a thing to leave public.
+ *     e  Every author of anon-visible content RESOLVES to a connected_profiles row. 🔴 An
+ *        id's SHAPE is not proof it exists, and 3d only ever read the shape: on 2026-12-14
+ *        this guard was green on a live federal:US post whose UUID-shaped author had no
+ *        profile row, no slice membership, and a created_at inside the same March seed batch
+ *        as the `fake-author-N` personas beside it. The seed simply used a UUID where the
+ *        others used a readable prefix, and 3d's allowlist cannot tell those apart — it
+ *        answers "is this id well-formed" when the question is "is there anybody there".
+ *        🔴 A FAIL has two readings repaired in OPPOSITE directions — seeded content (remove
+ *        it) and a member who deleted their account (ev-accounts CA_0464 keeps the content
+ *        and erases the profile; migration 20261204000000 renders it 'Deleted member', and
+ *        the row must stay). Nothing in the schema separates them, so 3e reports the
+ *        evidence and a human adjudicates once into ACKNOWLEDGED_ORPHAN_AUTHORS, an
+ *        allowlist of ids and never a rule. A control keeps it from passing on a blind read.
  *
  *   4 AUTHENTICATED VIEWERS (optional)  The plan asks for five viewers: anon, Inform,
  *                        Connected non-member, Connected member, Connected friend. Four
@@ -309,6 +322,17 @@ SELECT json_build_object(
                               -- The allowlist. Case-insensitive so a correctly-formed uppercase
                               -- UUID is not reported as a fake.
                               c.user_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' AS uuid_shaped,
+                              -- 3e. SHAPE IS NOT EXISTENCE: the LEFT JOINs above keep an author
+                              -- whose profile row is missing (NULL IS NOT TRUE passes the
+                              -- suspension filter), so an id that looks like a UUID and resolves
+                              -- to nobody reaches a reader. This says whether anyone is there.
+                              EXISTS (SELECT 1 FROM civic_spaces.connected_profiles cpx
+                                       WHERE cpx.user_id = c.user_id) AS has_profile,
+                              -- Not a gate, evidence: a seeded id has never joined a slice, and a
+                              -- member who deleted their account had memberships that went with it.
+                              -- Both read 0 today, which is why 3e cannot tell them apart alone.
+                              (SELECT count(*) FROM civic_spaces.slice_members smx
+                                WHERE smx.user_id = c.user_id) AS memberships,
                               count(*) FILTER (WHERE c.kind = 'post')  AS posts,
                               count(*) FILTER (WHERE c.kind = 'reply') AS replies,
                               min(c.display_name) AS display_name,
@@ -594,8 +618,55 @@ people walked through it.`)
     authors.length === 0
       ? 'the query returned zero authors. Either no public slice has an undeleted post, or the catalog read is blind. 3d asserts nothing.'
       : 'every publicly visible author is non-UUID. 3d has already failed; this says the database holds no real public content at all, so do not read 3d as "the fixtures leaked into a live feed".')
+
+  // 3e: the OTHER half of "who is talking", and the half 3d cannot see. 3d asserts the
+  // SHAPE of the id; an id can be perfectly UUID-shaped and resolve to nobody. That is not
+  // hypothetical: on 2026-12-14 federal:US served anon one undeleted post whose author
+  // 948304d9-… has no connected_profiles row, no slice membership, and a created_at inside
+  // the same March seed batch as the two `fake-author-N` personas beside it. 3d passed it
+  // every run, because the seed used a UUID where the others used a readable prefix. A
+  // guard that only catches the failure we already thought of is the kind we have been
+  // burned by before: 3d was itself written after 3a-3c were found to be content-blind.
+  //
+  // 🔴 Two readings, and they are repaired in OPPOSITE directions, so the guard must not
+  // guess between them — it reports the evidence and a human adjudicates once:
+  //   * SEEDED CONTENT with a UUID-shaped id. Remove it. Same remedy as 3d's first arm.
+  //   * A MEMBER WHO DELETED THEIR ACCOUNT. ev-accounts CA_0464 erases the
+  //     connected_profiles row and KEEPS the posts, which migration 20261204000000 renders
+  //     as 'Deleted member'. That is the designed outcome and the row must stay.
+  // Nothing in this schema distinguishes them — a deletion takes the memberships with it,
+  // so `memberships: 0` is true of both — which is why the acknowledgement below is a
+  // written-down decision and not a predicate. It is an ALLOWLIST OF IDS, never a rule: a
+  // rule ("0 memberships and old enough") would readmit the next seed batch silently.
+  const ACKNOWLEDGED_ORPHAN_AUTHORS = new Map([
+    // user_id -> why this author legitimately has no profile row. Deleted accounts ONLY.
+    // Empty is the healthy state. Adding a seeded id here records that we gave up on
+    // removing it, with the content still public; that is not what this list is for.
+  ])
+  const orphans = authors.filter((a) => a.has_profile === false && !ACKNOWLEDGED_ORPHAN_AUTHORS.has(a.user_id))
+  check(`3e  every author of anon-visible content RESOLVES to a profile row (${authors.length} author(s), ${ACKNOWLEDGED_ORPHAN_AUTHORS.size} acknowledged deletion(s))`,
+    authors.length > 0 && orphans.length === 0,
+    authors.length === 0
+      ? 'no authors at all — see 3d\'s control; this assertion proved nothing.'
+      : `${orphans.map((a) => `${JSON.stringify(a.user_id)}: ${a.posts} post(s), ${a.replies} reply(ies), e.g. in ${a.place}; ${a.memberships} slice membership(s); display_name ${JSON.stringify(a.display_name)}`).join('\n')}
+A reader is being served content by someone who is not in connected_profiles. Decide WHICH of
+the two this is before touching anything — they are repaired in opposite directions:
+  * SEEDED CONTENT. Check created_at against the real profiles' created_at: a seed predates
+    every account. Soft-delete the post AND the replies underneath it, then reconcile
+    reply_count by hand (trg_reply_count fires on INSERT/DELETE, not on an is_deleted flip).
+  * A DELETED ACCOUNT (ev-accounts CA_0464). The row is MEANT to outlive the profile and the
+    feed renders it 'Deleted member'. Do NOT delete it. Add the id to
+    ACKNOWLEDGED_ORPHAN_AUTHORS above with the date and the reason, and this goes green.
+'memberships' is evidence for that call and not proof: a deletion removes the memberships too,
+so 0 is consistent with both. Shape is no evidence at all, which is why 3d passed this.`)
+
+  check('3e  CONTROL: at least one anon-visible author DOES resolve to a profile row (a blind read or an empty feed would pass 3e vacuously)',
+    authors.some((a) => a.has_profile === true),
+    authors.length === 0
+      ? 'the query returned zero authors. Either no public slice has an undeleted post, or the catalog read is blind. 3e asserts nothing.'
+      : 'not one publicly visible author resolves to a profile row. 3e has already failed; this says the join itself is broken (wrong column, wrong schema), so do not read 3e as "one stray seeded author".')
 } else {
-  skip('3a 3b 3c 3d (catalog half: DEFINER set, table privileges, default ACL, public authors)', catalogSkip)
+  skip('3a 3b 3c 3d 3e (catalog half: DEFINER set, table privileges, default ACL, public authors)', catalogSkip)
 }
 
 // ── 4: the authenticated viewers ─────────────────────────────────────────────

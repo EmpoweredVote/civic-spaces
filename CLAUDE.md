@@ -58,7 +58,13 @@ several minutes.
 Three of them did, one at a time, and each red was real every time and meant nothing every
 time — which is how reading them became a ritual, and a ritual is how the first honest red
 gets waved through. `check:place-entry` 3 was fixed by ef19569 (2026-11-18); `check:explore-gate`
-`member-own-place` 7 and `check:auth-session` 11 on 2026-12-13, the same way. The cause is
+`member-own-place` 7 and `check:auth-session` 11 were fixed on 2026-12-13, the same way —
+⚠ **but in PR #219, which is still OPEN and is NOT in `main`** (checked 2026-12-14, the day
+after this paragraph was written as though it had landed). So on a checkout of `main` today,
+**`npm run guards:browser` is red twice in the `.env.local` arm**: `explore-gate` 7 on
+`hasPosts: false` and `auth-session` 11 on `signedIn: 0`, both green in the fresh-clone arm.
+Those two reds are that open PR and nothing else — confirm against this list before you spend
+an hour on them, and delete these two sentences when #219 merges. The cause is
 always the same: `import.meta.env.VITE_SUPABASE_URL` is unset on a fresh clone and in CI, so
 the hooks answer from their own fixtures, and set here, so the real thing runs against
 **production**. Route-stub the call, or drive the other arm of the branch. 🔴 **Prove it both
@@ -113,6 +119,24 @@ UUID-shaped `user_id`, because every `civic_spaces` row is keyed on the internal
 allowlist on shape, deliberately not a denylist of known fake prefixes. A failure is either
 seeded content a visitor can read, or a WorkOS id meaning identity resolution broke for a real
 member — the two are repaired differently and the guard says which it saw.
+
+🔴 **An id's SHAPE is not proof it resolves, and 3d only ever read the shape — that is what
+3e is for (2026-12-14).** The guard was green on a live `federal:US` post whose UUID-shaped
+author has **no `connected_profiles` row**: a seed from the same March batch as the
+`fake-author-N` personas beside it, which simply used a UUID where the others used a readable
+prefix. It was served to signed-out visitors as **"Deleted member"** — migration
+`20261204000000`'s label for an author with no profile row — so the product affirmatively
+described someone who was never there. ✅ **That row was deleted from production on
+2026-12-14**, and the guard now reads **48 PASS / 0 FAIL with `ACKNOWLEDGED_ORPHAN_AUTHORS`
+still EMPTY** — empty is the outcome to want here; an acknowledged seed id is not.
+3e asserts every anon-visible author **resolves**.
+🔴 **It cannot tell you WHY one does not, and that is not a gap to close.** A seeded id and a
+member who deleted their account (ev-accounts CA_0464 erases the profile, keeps the content,
+and the memberships go too) are the same row here; they are repaired in **opposite**
+directions — remove the content, or leave it alone forever. So a FAIL is adjudicated once by
+a human into `ACKNOWLEDGED_ORPHAN_AUTHORS`, an **allowlist of ids and never a rule**: a rule
+("no memberships and old enough") readmits the next seed batch silently. Never put a seeded
+id in that list — that records giving up with the content still public.
 
 🔴 **Any SECURITY DEFINER function added to `civic_spaces` from now on is anon-callable the
 moment it is created**, because Postgres grants EXECUTE to PUBLIC by default and `anon` now
@@ -369,6 +393,38 @@ The two inputs are complementary, not alternatives: the mirror is **sound when t
 and false-when-suspended is exactly what the `42501` latch catches. Unlike the latch, this
 term is a live read and reopens if the mirror clears.
 
+🔴 **Suspension is also a VISIBILITY question, and the answer is a SPLIT — never a filter
+(2026-12-14).** Until accounts note 13 §2 found it, suspension stopped a member writing and
+left them in the add-a-friend search, so the people who reported someone could still find and
+add them. The client reads `connected_profiles` **nine times across eight hooks**, for two
+different purposes, and they want opposite answers:
+
+| purpose | hooks | a suspended member |
+|---|---|---|
+| **discovery** — "can I add them" | `useMemberSearch` (×2), `useMemberDirectory` | **hidden** |
+| **attribution** — "whose post is this" | `useFeed`, `useBoostedFeed`, `useThread` (×2) | **shown** |
+
+⛔ **Do not "finish the job" by copying the filter onto the feeds, and do not push it down into
+a view or an RLS policy.** Suspension is not deletion: the posts stay in the feed, so a
+row-level hide takes a suspended member's **name** off their own past posts and leaves the
+words there — in public, to readers with no account. A row-level gate cannot tell the two
+purposes apart, which is the whole reason this lives in the client. `useFriends` and
+`useProfileById` are **undecided** product calls and are asserted in neither direction;
+`useProfile` is the viewer reading themselves (`writeGate`'s third input, above).
+
+The filter is `.not('is_suspended', 'is', true)` — `IS NOT TRUE`, matching every public RPC,
+and the form that fails **open**. Hiding an active member cannot happen: `connect` is written
+before our mirror in a `try/catch` that never rethrows, so `true` implies genuinely suspended.
+🔴 **`check:write-access` 82–86 pins all of it, and 82 is the one that matters**: it
+**enumerates** the readers from `src/hooks` and fails on any file it has not been told about —
+our own note 14 first counted this surface by hand, said seven, and missed `useThread`'s two.
+83 fails if a discovery read loses the filter, 84 if an attribution read gains one, and
+🔴 **85 guards the pagination the filter would otherwise break silently**: `useMemberDirectory`
+pages on `slice_members` and filters profiles **afterwards**, so "a short page is the last
+page" would stop the directory at the first suspended member in `user_id` order and hide
+everyone after them. Page on what the paged query **read** (`lastPage.fetched`), never on what
+survived the filter.
+
 🔴 **The null-reason sentence is SURFACE-AWARE**: `replyClosedFallbackSentence()` in
 `writeAccess.ts` — "Posting is not available here." on the feed, "Replying is not available
 here." in a thread. It was `'Replying…'` on both, inlined in `ReplyClosedNotice`'s JSX, so
@@ -420,7 +476,7 @@ replying, no thread label may name posting.
   driven on a fresh clone. It drives the **error path**. `is_suspended` is false for every
   row in production and the gate's input is another team's table, so **nothing in this
   repo is evidence that an end-to-end suspension renders correctly** — do not let a green
-  run be written down as one. `check:write-access` 64–81 and 77a–77g cover the pure half
+  run be written down as one. `check:write-access` 64–81, 77a–77g and 82–86 cover the pure half
   (the gate's arithmetic and the two fallback sentences), and `check:write-refusal`
   **section 4** covers the wire: it route-intercepts our own `connected_profiles` request,
   hands the shell a true `is_suspended`, and reads the feed and the thread, with an

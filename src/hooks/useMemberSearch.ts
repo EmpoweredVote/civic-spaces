@@ -25,6 +25,9 @@ export function useMemberSearch(
           .from('connected_profiles')
           .select('user_id, display_name, avatar_url, tier')
           .ilike('display_name', `%${term}%`)
+          // 🔴 DISCOVERY, so suspended members are hidden. See useMemberDirectory for why
+          // this is `IS NOT TRUE` and why it belongs here and NOT on the feed's author join.
+          .not('is_suspended', 'is', true)
           .limit(50)
 
         if (error) throw error
@@ -54,6 +57,9 @@ export function useMemberSearch(
           .select('user_id, display_name, avatar_url, tier')
           .ilike('display_name', `%${term}%`)
           .in('user_id', memberIds)
+          // 🔴 Both branches, or the gap survives in whichever one was missed — the
+          // cross-slice arm and the one-slice arm are the same question asked twice.
+          .not('is_suspended', 'is', true)
           .limit(50)
 
         if (error) throw error
