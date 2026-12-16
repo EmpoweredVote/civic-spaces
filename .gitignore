@@ -47,7 +47,7 @@ app-shots/
 explore-shots*/
 
 # local Friends panel visual check output (scripts/shoot-friends.mjs)
-friends-shots*/
+panel-shots*/
 
 # local four-way signed-out arrival output (scripts/shoot-welcome.mjs)
 welcome-shots*/

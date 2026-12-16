@@ -1,179 +1,257 @@
+/**
+ * The Member Directory panel, opened from the nav rail (AppShell
+ * `activePanel === 'directory'`).
+ *
+ * 🔴 AppShell gates this on the session AND on the member's OWN slices, because
+ * it reads civic_spaces.slice_members — who lives in which jurisdiction. None
+ * of the styling here touches that; see the comment at its mount site.
+ *
+ * The chrome is `PanelShell` and the rows are `panelParts`, both shared with
+ * the Friends panel. Before this, the two were near-copies — same sheet, same
+ * close button, same row, same bare "Loading..." — and restyling one left the
+ * other reading as broken beside it.
+ *
+ * Split in two on purpose: `DirectoryPanel` is presentational and takes its
+ * data as props, so `/panel-harness.html` can mount it on mock profiles for the
+ * light/dark x desktop/mobile check. The default export is the wired one.
+ */
 import { useState } from 'react'
 import { useLocation } from 'wouter'
 import { useMemberDirectory } from '../hooks/useMemberDirectory'
 import { useMemberSearch } from '../hooks/useMemberSearch'
-import EmpoweredBadge from './EmpoweredBadge'
+import PanelShell from './PanelShell'
+import {
+  MemberListSkeleton,
+  MemberRow,
+  PANEL_INPUT,
+  PanelEmpty,
+  PanelError,
+} from './panelParts'
 import type { MemberProfile } from '../hooks/useMemberDirectory'
+
+/** Matches `useMemberSearch`'s own `enabled`, so the UI and the query agree. */
+const MIN_SEARCH = 2
+
+function DirectoryIcon({ className = 'h-5 w-5' }: { className?: string }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      aria-hidden="true"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M12 21a9 9 0 100-18 9 9 0 000 18zm0 0a8.949 8.949 0 004.951-1.488A3.987 3.987 0 0013 16h-2a3.987 3.987 0 00-3.951 3.512A8.949 8.949 0 0012 21zm3-11a3 3 0 11-6 0 3 3 0 016 0z"
+      />
+    </svg>
+  )
+}
+
+interface DirectoryPanelProps {
+  /** For the header line, e.g. "City". Null while no slice is resolved. */
+  sliceLabel: string | null
+  members: MemberProfile[]
+  isLoading: boolean
+  error: Error | null
+  /** Set while a search term is active; the list then shows results. */
+  searchTerm: string
+  onSearchTermChange: (term: string) => void
+  crossSlice: boolean
+  onCrossSliceChange: (value: boolean) => void
+  isSearching: boolean
+  searchError: Error | null
+  hasNextPage: boolean
+  isFetchingNextPage: boolean
+  onLoadMore: () => void
+  onClose: () => void
+  onSelect: (userId: string) => void
+}
+
+export function DirectoryPanel({
+  sliceLabel,
+  members,
+  isLoading,
+  error,
+  searchTerm,
+  onSearchTermChange,
+  crossSlice,
+  onCrossSliceChange,
+  isSearching,
+  searchError,
+  hasNextPage,
+  isFetchingNextPage,
+  onLoadMore,
+  onClose,
+  onSelect,
+}: DirectoryPanelProps) {
+  const showingSearch = searchTerm.trim().length >= MIN_SEARCH
+  const busy = showingSearch ? isSearching : isLoading
+  const failed = showingSearch ? searchError : error
+
+  const subtitle = failed
+    ? 'Could not be loaded'
+    : busy
+      ? showingSearch
+        ? 'Searching…'
+        : 'Loading members…'
+      : showingSearch
+        ? `${members.length}${members.length === 50 ? '+' : ''} ${members.length === 1 ? 'result' : 'results'}` +
+          (crossSlice ? ' · everywhere' : sliceLabel ? ` in ${sliceLabel}` : '')
+        : `${members.length}${hasNextPage ? '+' : ''} ${members.length === 1 ? 'member' : 'members'}` +
+          (sliceLabel ? ` in your ${sliceLabel} slice` : '')
+
+  const toolbar = (
+    <div className="space-y-2">
+      <input
+        type="search"
+        value={searchTerm}
+        onChange={(e) => onSearchTermChange(e.target.value)}
+        placeholder="Search members by name"
+        aria-label="Search members by name"
+        className={PANEL_INPUT}
+      />
+      {/* A scope switch, not a checkbox buried under a field. It changes WHICH
+          people the panel can see, which is worth being able to read at a
+          glance. */}
+      <div className="flex items-center gap-1 rounded-lg bg-gray-100 p-0.5 dark:bg-gray-800">
+        {[
+          { value: false, label: sliceLabel ? `Your ${sliceLabel}` : 'Your slice' },
+          { value: true, label: 'Everywhere' },
+        ].map((opt) => (
+          <button
+            key={String(opt.value)}
+            type="button"
+            onClick={() => onCrossSliceChange(opt.value)}
+            aria-pressed={crossSlice === opt.value}
+            /* 🔴 The selected tab keeps NEUTRAL text and signals with the
+               raised surface, never by colouring the label. */
+            className={`flex-1 rounded-md px-2 py-1 text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand dark:focus-visible:ring-brand-light ${
+              crossSlice === opt.value
+                ? 'bg-white text-gray-900 shadow-sm dark:bg-gray-700 dark:text-gray-100'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+            }`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+
+  return (
+    <PanelShell
+      title="Member Directory"
+      subtitle={subtitle}
+      icon={<DirectoryIcon />}
+      onClose={onClose}
+      closeLabel="Close member directory"
+      toolbar={toolbar}
+    >
+      {failed ? (
+        <PanelError
+          title={showingSearch ? 'That search could not be run' : 'The directory could not be loaded'}
+        />
+      ) : busy ? (
+        <MemberListSkeleton rows={8} />
+      ) : members.length === 0 ? (
+        showingSearch ? (
+          <PanelEmpty
+            icon={<DirectoryIcon className="h-8 w-8" />}
+            title="No one by that name"
+            body={
+              crossSlice
+                ? `Nobody on Civic Spaces matches “${searchTerm.trim()}”.`
+                : `Nobody in this slice matches “${searchTerm.trim()}”. Try searching everywhere.`
+            }
+          />
+        ) : (
+          <PanelEmpty
+            icon={<DirectoryIcon className="h-8 w-8" />}
+            title="No members here yet"
+            body="This slice has nobody in it to show. You are early — that is not a bad place to be."
+          />
+        )
+      ) : (
+        <div className="py-3">
+          <div className="flex flex-col gap-0.5 px-2">
+            {members.map((m) => (
+              <MemberRow key={m.user_id} profile={m} onSelect={onSelect} />
+            ))}
+          </div>
+          {/* Search is capped at 50 by the hook and does not page. Saying so
+              beats a list that silently stops. */}
+          {showingSearch && members.length === 50 && (
+            <p className="px-4 pt-3 text-center text-xs text-gray-600 dark:text-gray-400">
+              Showing the first 50 matches. Narrow the name to see fewer.
+            </p>
+          )}
+          {!showingSearch && hasNextPage && (
+            <div className="flex justify-center px-2 pt-3">
+              <button
+                type="button"
+                onClick={onLoadMore}
+                disabled={isFetchingNextPage}
+                className="rounded-lg border border-gray-300 px-4 py-1.5 text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-800 dark:focus-visible:ring-brand-light"
+              >
+                {isFetchingNextPage ? 'Loading…' : 'Load more'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </PanelShell>
+  )
+}
+
+/* ---------------------------------------------------------------- wired -- */
 
 interface MemberDirectoryProps {
   sliceId: string | null
+  /** The active tab's label, e.g. "City". Shown in the header and the scope switch. */
+  sliceLabel?: string | null
   onClose: () => void
 }
 
-function MemberRow({
-  member,
-  onTap,
-}: {
-  member: MemberProfile
-  onTap: (userId: string) => void
-}) {
-  return (
-    <button
-      onClick={() => onTap(member.user_id)}
-      className="w-full flex items-center gap-3 py-3 text-left"
-    >
-      {member.avatar_url ? (
-        <img
-          src={member.avatar_url}
-          alt={member.display_name}
-          className="w-10 h-10 rounded-full object-cover flex-shrink-0"
-        />
-      ) : (
-        <div className="w-10 h-10 rounded-full bg-gray-300 dark:bg-gray-600 flex items-center justify-center flex-shrink-0">
-          <span className="text-sm font-medium text-gray-600 dark:text-gray-300">
-            {member.display_name.charAt(0).toUpperCase()}
-          </span>
-        </div>
-      )}
-      <div className="flex items-center gap-1 min-w-0">
-        <span className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">{member.display_name}</span>
-        {member.tier === 'empowered' && <EmpoweredBadge />}
-      </div>
-    </button>
-  )
-}
-
-function DirectoryList({
+export default function MemberDirectory({
   sliceId,
-  onTap,
-}: {
-  sliceId: string | null
-  onTap: (userId: string) => void
-}) {
-  const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } =
-    useMemberDirectory(sliceId)
-  const members = data?.pages.flatMap((page) => page.members) ?? []
-
-  if (isLoading) return <p className="text-sm text-gray-500 text-center py-6">Loading...</p>
-  if (members.length === 0)
-    return <p className="text-sm text-gray-500 text-center py-6">No members found.</p>
-
-  return (
-    <>
-      <div className="divide-y divide-gray-100 dark:divide-gray-800">
-        {members.map((m) => (
-          <MemberRow key={m.user_id} member={m} onTap={onTap} />
-        ))}
-      </div>
-      {hasNextPage && (
-        <div className="flex justify-center py-4">
-          <button
-            onClick={() => fetchNextPage()}
-            disabled={isFetchingNextPage}
-            className="text-sm text-brand hover:underline disabled:opacity-50"
-          >
-            {isFetchingNextPage ? 'Loading...' : 'Load more'}
-          </button>
-        </div>
-      )}
-    </>
-  )
-}
-
-function SearchResults({
-  term,
-  crossSlice,
-  sliceId,
-  onTap,
-}: {
-  term: string
-  crossSlice: boolean
-  sliceId: string | null
-  onTap: (userId: string) => void
-}) {
-  const { data, isLoading } = useMemberSearch(term, crossSlice, sliceId)
-
-  if (isLoading) return <p className="text-sm text-gray-500 text-center py-6">Searching...</p>
-  if (!data || data.length === 0)
-    return <p className="text-sm text-gray-500 text-center py-6">No results for "{term}".</p>
-
-  return (
-    <div className="divide-y divide-gray-100 dark:divide-gray-800">
-      {data.map((m) => (
-        <MemberRow key={m.user_id} member={m} onTap={onTap} />
-      ))}
-    </div>
-  )
-}
-
-export default function MemberDirectory({ sliceId, onClose }: MemberDirectoryProps) {
+  sliceLabel = null,
+  onClose,
+}: MemberDirectoryProps) {
   const [searchTerm, setSearchTerm] = useState('')
   const [crossSlice, setCrossSlice] = useState(false)
   const [, navigate] = useLocation()
 
-  const showSearch = searchTerm.length >= 2
+  const directory = useMemberDirectory(sliceId)
+  const search = useMemberSearch(searchTerm, crossSlice, sliceId)
 
-  function handleMemberTap(userId: string) {
-    navigate('/profile/' + userId)
-  }
+  const showingSearch = searchTerm.trim().length >= MIN_SEARCH
+  const listed = directory.data?.pages.flatMap((page) => page.members) ?? []
 
   return (
-    <div className="fixed inset-0 z-50 bg-white dark:bg-gray-900 flex flex-col">
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex-shrink-0">
-        <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">Member Directory</h2>
-        <button
-          onClick={onClose}
-          aria-label="Close member directory"
-          className="p-1 rounded-full text-gray-600 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            className="h-6 w-6"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2}
-            aria-hidden="true"
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
-
-      {/* Search controls */}
-      <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 flex-shrink-0 space-y-2">
-        <input
-          type="text"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Search members..."
-          className="w-full rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent"
-        />
-        <label className="flex items-center gap-2 cursor-pointer select-none">
-          <input
-            type="checkbox"
-            checked={crossSlice}
-            onChange={(e) => setCrossSlice(e.target.checked)}
-            className="rounded border-gray-300 dark:border-gray-600 text-brand focus:ring-brand"
-          />
-          <span className="text-sm text-gray-600 dark:text-gray-300">Search beyond your slice</span>
-        </label>
-      </div>
-
-      {/* Member list */}
-      <div className="flex-1 overflow-y-auto px-4">
-        {showSearch ? (
-          <SearchResults
-            term={searchTerm}
-            crossSlice={crossSlice}
-            sliceId={sliceId}
-            onTap={handleMemberTap}
-          />
-        ) : (
-          <DirectoryList sliceId={sliceId} onTap={handleMemberTap} />
-        )}
-      </div>
-    </div>
+    <DirectoryPanel
+      sliceLabel={sliceLabel}
+      members={showingSearch ? (search.data ?? []) : listed}
+      isLoading={directory.isLoading}
+      error={directory.error}
+      searchTerm={searchTerm}
+      onSearchTermChange={setSearchTerm}
+      crossSlice={crossSlice}
+      onCrossSliceChange={setCrossSlice}
+      isSearching={search.isLoading}
+      searchError={search.error}
+      hasNextPage={!!directory.hasNextPage}
+      isFetchingNextPage={directory.isFetchingNextPage}
+      onLoadMore={() => directory.fetchNextPage()}
+      onClose={onClose}
+      onSelect={(userId) => {
+        navigate('/profile/' + userId)
+        onClose()
+      }}
+    />
   )
 }
