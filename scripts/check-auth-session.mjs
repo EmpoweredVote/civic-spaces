@@ -39,9 +39,17 @@
  * the fail-before proof in the F6-04 commit message).
  *
  * Every auth and member endpoint is answered by Playwright routes, so the result
- * never depends on a live session. It expects a fresh-clone dev server (no
- * `.env.local`, as in CI): Supabase is then the placeholder host, and the
- * dev-guest fallback is on.
+ * never depends on a live session — the Supabase route glob matches the placeholder
+ * host and a real project alike, so which one is configured does not matter.
+ *
+ * 🔴 It used to need a fresh-clone dev server as well (no `.env.local`, as in CI),
+ * and section 5 was the one part that did. That made this check's COLOUR depend on
+ * an untracked file: #11 was red on every local run here and green in CI from the
+ * same commit, which is the shape `check:place-entry` was fixed for on 2026-11-18
+ * (ef19569) and the same argument applies — a red that is real every time and
+ * means nothing every time becomes a ritual, and a ritual is how the first honest
+ * red gets waved through. See section 5 for what changed and what pins the half it
+ * no longer drives.
  *
  * Run: npm run with-dev -- "npm run check:auth-session -- --port {port}"
  */
@@ -301,17 +309,61 @@ async function settle(page) {
 }
 
 // ── 5. Dev-guest is memory-only too ──────────────────────────────────────────
+/**
+ * 🔴 REACHED BY `?dev=1`, NOT BY AN ABSENT `.env.local`, AND THE SWAP IS THE
+ * POINT OF THIS COMMENT.
+ *
+ * `wantsDevGuest()` (src/lib/auth.ts) is one OR with two arms — `?dev=1` in the
+ * query, or no `VITE_SUPABASE_URL` at all — and both arms fall into the SAME two
+ * lines, `session.set(createDevFallbackToken())` then `publish(DEV_GUEST_ID)`,
+ * after the cookie has already lost. Same token, same holder, same storage
+ * claim; the arms differ only in which operand was true.
+ *
+ * This case used to take the second arm, by navigating to a bare `/`. That made
+ * it the one assertion in this file whose answer depended on whether the person
+ * running it had a `.env.local`: with one, `VITE_SUPABASE_URL` is set, the arm is
+ * false, a 401 from the session check signs the visitor out, and #11 reads
+ * `signedIn: 0` and goes red. Measured 2026-12-13 by running this tree twice,
+ * once with the variable blanked: 26 PASS / 0 FAIL against 25 PASS / 1 FAIL.
+ *
+ * 🔴 WHAT THE SWAP COSTS, AND WHAT PAYS IT BACK. In CI the old navigation proved
+ * something this one does not: that the fresh-clone arm itself still works, which
+ * is the whole of local dev on a clone with no `.env`. Driving `?dev=1` cannot see
+ * that arm being deleted. So it is pinned by TEXT instead, in #11b below — the
+ * same device `check:place-resolve` 53 uses for the three-leg county order, and
+ * for the same reason: the predicate is not importable into a guard that drives a
+ * browser, and the claim is worth more than the inconvenience.
+ */
 {
   const run = 'dev-guest'
-  console.log(`\n── 5. NO SESSION ON A FRESH CLONE: DEV-GUEST, IN MEMORY ONLY ${'─'.repeat(8)}`)
+  console.log(`\n── 5. NO SESSION: DEV-GUEST, IN MEMORY ONLY ${'─'.repeat(25)}`)
   const { ctx, page } = await freshPage({ sessionReply: () => ({ status: 401, body: { error: 'no session' } }) })
-  await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' })
+  await page.goto(`${ORIGIN}/?dev=1`, { waitUntil: 'domcontentloaded' })
   await settle(page)
   const scan = await page.evaluate(scanStorage)
-  check(run, 11, 'signed in as dev-guest, and no storage value holds its token',
+  check(run, 11, 'signed in as dev-guest after a 401 from the cookie, and no storage value holds its token',
     (await signedIn(page).count()) === 1 && scan.hits.length === 0 && scan.csToken.local === null,
     `hits=${JSON.stringify(scan.hits)} csToken=${JSON.stringify(scan.csToken)}`)
   await ctx.close()
+
+  // ── 11b  The arm this case no longer drives ────────────────────────────────
+  //
+  // A source-text assertion, and a deliberately narrow one: it says the
+  // fresh-clone arm is still IN `wantsDevGuest`, not that it works. What it
+  // catches is the arm being dropped — after which a clone with no `.env` stops
+  // signing anyone in, every fixture surface goes dark, and nothing else in this
+  // repo would notice, because every guard that could is driven with `?dev=1`.
+  const { readFile } = await import('node:fs/promises')
+  const authSrc = await readFile(new URL('../src/lib/auth.ts', import.meta.url), 'utf8')
+  const from = authSrc.indexOf('function wantsDevGuest')
+  const body = from === -1 ? '' : authSrc.slice(from, authSrc.indexOf('\n}', from) + 2)
+  check(run, '11b', 'wantsDevGuest still has BOTH arms: `?dev=1` and an absent VITE_SUPABASE_URL',
+    /\.get\('dev'\)\s*===\s*'1'/.test(body) && /!import\.meta\.env\.VITE_SUPABASE_URL/.test(body),
+    `wantsDevGuest=${JSON.stringify(body)}` +
+      '\n            #11 above drives the `?dev=1` arm only, so this is the only thing watching the' +
+      '\n            other one. If the predicate moved or was renamed, fix this assertion — do not' +
+      '\n            delete it: a fresh clone with no `.env` signs in through that arm and nothing' +
+      '\n            else here would go red if it stopped.')
 }
 
 // ── 6. No signed-out flash ───────────────────────────────────────────────────
