@@ -164,10 +164,13 @@ jobs:
       # guard quietly becomes decorative. A new check belongs in BOTH.
       #
       # It measures that a burst of typing collapses to ONE settled value, so
-      # the member search stops firing a query per keystroke. Timing-based, with
-      # ~350ms of slack past the 250ms debounce; if it ever flakes on a slow
-      # runner, take it out rather than widening the window, because a guard
-      # whose margin keeps growing stops measuring anything.
+      # the member search stops firing a query per keystroke. It does NOT sleep a
+      # fixed span and read what landed: it polls for the first settle (10s
+      # ceiling), then holds a quiet window of DEBOUNCE_MS + 150ms to catch a
+      # second one. Neither wait can turn a red green -- they cannot suppress a
+      # settle that fired, only stop a slow runner inventing a failure. If it
+      # ever flakes anyway, take it out rather than widening the window, because
+      # a guard whose margin keeps growing stops measuring anything.
       - name: check:debounce
         run: npm run check:debounce
 
