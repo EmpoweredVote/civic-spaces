@@ -73,7 +73,11 @@
  * never from `prefers-color-scheme` (src/lib/colorScheme.ts). The cookie is set
  * and `documentElement.classList` is ASSERTED to match.
  *
- * 19 assertions. Exit non-zero on any failure. A SKIP is NOT a pass.
+ * 19 assertions plus 9b, and two controls. Exit non-zero on any failure.
+ * A SKIP is NOT a pass — and as of 2026-12-15 this script emits none: 9 and 20
+ * used to skip whenever Bloomington's newest agenda fell outside the 45-day
+ * freshness window, which by then was every run. Both arms are served from the
+ * frozen fixture now. See the Bloomington section.
  */
 
 const arg = (flag, fallback) => {
@@ -465,7 +469,7 @@ const errors = { page: [], console: [], noise: [] }
  * whichever tab the last run left behind, and every assertion below is about a
  * page nobody asked for.
  */
-async function open({ tab, place }) {
+async function open({ tab, place, routes }) {
   const ctx = await browser.newContext({ viewport: DESKTOP })
   await ctx.addCookies([{ name: 'ev_theme', value: 'dark', domain: 'localhost', path: '/' }])
   const page = await ctx.newPage()
@@ -482,6 +486,9 @@ async function open({ tab, place }) {
     for (const k of ['cs_explore_ui', 'cs_explore_drafts_v2', 'cs_explore_resume_v2']) localStorage.removeItem(k)
   }, tab)
 
+  // 🔴 Routes BEFORE the navigation, or the first request races past the handler
+  // and the arm becomes a statement about a page that asked the real API.
+  if (routes) await routes(page)
   await page.goto(`${ORIGIN}/?dev=1${place ? `&place=${place}` : ''}`, { waitUntil: 'domcontentloaded' })
   // The rail is `hidden lg:flex`, so wait for it ATTACHED rather than visible.
   await page.waitForSelector('nav[aria-label="Civic space navigation"]', { timeout: 25000, state: 'attached' })
@@ -641,47 +648,159 @@ console.log(`\n── ASHEVILLE · CITY · unseeded ${'─'.repeat(28)}`)
   }
 }
 
-// ── Bloomington (seeded, usually), City ──────────────────────────────────────
+// ── Bloomington, City ────────────────────────────────────────────────────────
 
-console.log(`\n── BLOOMINGTON · CITY · seeded while the agenda is fresh ${'─'.repeat(5)}`)
+/**
+ * 🔴 Assertions 9 and 20 used to ROT INTO A SKIP, and by 2026-12-15 they had.
+ *
+ * Both describe a place whose agenda module is RENDERING. That module is fed by
+ * ev-accounts' live meetings API through `useAgendaItems`, gated on
+ * AGENDA_FRESHNESS_DAYS (45). Bloomington's Common Council is the only city
+ * covered nationally; its newest published agenda is 2026-10-14; measured
+ * against the live API on 2026-12-15 that is 61 days old under every `status`
+ * the endpoint answers to. So the module renders NOWHERE, the invitation
+ * correctly appears, and both assertions skipped on every run — including both
+ * arms of the 2026-12-15 two-arm run that was otherwise 131 PASS / 0 FAIL.
+ *
+ * The original note defended the skip as the lesser evil against a flat
+ * assertion that "cries wolf on a calendar", and that reasoning is right. It
+ * left a third option unconsidered: take the calendar out of the guard. CLAUDE.md
+ * states the rule for exactly this shape — "route-stub the call, or drive the
+ * other arm of the branch" — and PR #219 applied it to the three browser guards
+ * that had been reading `.env.local`. A guard whose colour depends on a third
+ * party's ingestion pipeline is that same defect wearing a different hat, and it
+ * fails in the quieter direction: not a red that means nothing, but a silence
+ * that looks like coverage.
+ *
+ * So BOTH arms are driven here and neither is waited for:
+ *
+ *   fresh agenda served → the module renders    → C9, 9 and 20
+ *   stale agenda served → it does not           → C9b and 9b
+ *
+ * 9b is new, and it is the half that was never checked at all: the old else-arm
+ * only muttered "absent, which is odd — look at it" into a skip message that no
+ * exit code could see.
+ *
+ * 🔴 The fixture is served VERBATIM and is never edited on disk. Its `_README`
+ * says it is frozen and that nothing in it was reflowed or paraphrased: it holds
+ * the council's own words, and check:agenda-topics asserts every rendered title
+ * appears in it character for character. The ONLY synthesized value is the
+ * meeting-list row's `date`, built in memory at serve time, because the date is
+ * the single variable under test. 🔴 Never write a synthesized date back into
+ * that file — it would leave this repo holding a civic record the council never
+ * published on that day, which is the invented-civic-record anti-goal with a
+ * timestamp on it.
+ */
+const { readFile } = await import('node:fs/promises')
+const AGENDA_FIXTURE = JSON.parse(
+  await readFile(new URL('./fixtures/bloomington-agenda.json', import.meta.url), 'utf8'),
+)
+
+/** A date-only string `days` ago, in the local zone `isAgendaFresh` parses in. */
+function daysAgo(days) {
+  const d = new Date()
+  d.setDate(d.getDate() - days)
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+/**
+ * Intercepts BOTH requests `useAgendaItems` makes, in the order it makes them.
+ *
+ * 🔴 Matched on `pathname`, never on a glob. `?` is a single-character wildcard
+ * in Playwright's glob syntax and `/api/meetings?city=` is precisely where that
+ * would bite — a pattern that looks like it pins the query string and does not.
+ */
+function agendaRoutes(ageDays, hits) {
+  const date = daysAgo(ageDays)
+  const json = (body) => ({
+    status: 200,
+    contentType: 'application/json',
+    headers: { 'access-control-allow-origin': '*' },
+    body: JSON.stringify(body),
+  })
+  return async (page) => {
+    await page.route(
+      (url) => url.pathname === '/api/meetings',
+      (route) => {
+        hits.list += 1
+        return route.fulfill(json([{ ...AGENDA_FIXTURE.meeting, date }]))
+      },
+    )
+    await page.route(
+      (url) => /^\/api\/meetings\/[^/]+\/agenda-items$/.test(url.pathname),
+      (route) => {
+        hits.items += 1
+        return route.fulfill(json(AGENDA_FIXTURE.items))
+      },
+    )
+  }
+}
+
+/**
+ * 🔴 Non-gating, and deliberately so. Stubbing the two routes above is what makes
+ * 9, 9b and 20 run every day; it also means this script would no longer notice
+ * that the live agenda feature is dark. So the live answer is still read, and
+ * still printed, and it changes no colour: a council that has not met is not a
+ * defect in this repo, and the day it becomes one the number below is the
+ * evidence somebody will want.
+ */
+try {
+  const res = await fetch(`${ORIGIN}/api/meetings?city=Bloomington&state=IN&status=scheduled`)
+  const rows = res.ok ? await res.json() : []
+  const newest = Array.isArray(rows) && rows.length
+    ? [...rows].sort((a, b) => b.date.localeCompare(a.date))[0].date
+    : null
+  const age = newest ? Math.floor((Date.now() - Date.parse(`${newest}T23:59:59`)) / 86400000) : null
+  console.log(
+    `\n  (live) newest Bloomington agenda: ${newest ?? 'none'}` +
+      (age === null ? '' : ` — ${age} day(s) old, ${age <= 45 ? 'INSIDE' : 'outside'} the 45-day window`) +
+      `\n         Not an assertion. The arms below are served from the frozen fixture.`,
+  )
+} catch (e) {
+  console.log(`\n  (live) agenda probe failed: ${String(e).slice(0, 120)} — not an assertion.`)
+}
+
+console.log(`\n── BLOOMINGTON · CITY · agenda served FRESH ${'─'.repeat(17)}`)
 {
-  const { ctx, page } = await open({ tab: 'city', place: 'bloomington' })
+  const hits = { list: 0, items: 0 }
+  const { ctx, page } = await open({
+    tab: 'city',
+    place: 'bloomington',
+    routes: agendaRoutes(2, hits),
+  })
   const modules = await modulesOn(page)
   const room = await readRoomOn(page, INVITATION)
   const agendaRendered = modules.includes('agenda')
 
   /**
-   * 🔴 This assertion ROTS, and it must rot into a SKIP rather than a failure.
-   *
-   * Bloomington is "seeded" only while its most recent agenda is inside 16-06's
-   * 45-day freshness window. The Common Council meets every few weeks so most
-   * of the time it is — but between sessions, or if the pipeline pauses, the
-   * agenda module falls back to its reserved room, `isUnseeded` flips to true,
-   * and the invitation CORRECTLY appears. A flat "the invitation is absent on
-   * Bloomington" would then fail while the app behaves exactly as designed, and
-   * a check that cries wolf on a calendar gets switched off.
+   * 🔴 The control, and it FAILS rather than skips. 9 and 20 are both "the bad
+   * thing is absent" shapes, so a page that never rendered an agenda passes both
+   * while proving nothing — the vacuous shape assertion 1 exists to stop for the
+   * invitation and 18 for the other rooms. This is that guard for this arm.
    */
-  if (agendaRendered) {
-    check(
-      9,
-      'on seeded Bloomington the invitation is ABSENT while the agenda section renders',
-      room.present === false,
-      `modules: ${modules.join(', ')}\n            text: ${(room.text ?? '').slice(0, 160)}` +
-        '\n            The invitation leaked onto a place that has content. isUnseeded is computed' +
-        '\n            from the bespoke topics that SURVIVED resolveComposition\'s geoid check, so a' +
-        '\n            red line here means the agenda rendered from somewhere the composition did' +
-        '\n            not keep.',
-    )
-  } else {
-    skip(
-      9,
-      'on seeded Bloomington the invitation is absent',
-      'Bloomington has no agenda inside the freshness window today; the invitation is\n' +
-        '              expected and this assertion cannot run. Not a pass — and not a bug either:\n' +
-        `              modules on screen were [${modules.join(', ')}], and the invitation was ` +
-        `${room.present ? 'present, which is correct' : 'absent, which is odd — look at it'}.`,
-    )
-  }
+  check(
+    'C9',
+    'control: both agenda routes were served and the agenda module rendered',
+    hits.list > 0 && hits.items > 0 && agendaRendered,
+    `routes served: list=${hits.list} items=${hits.items}` +
+      `\n            modules on screen: ${modules.join(', ') || 'NONE'}` +
+      '\n            list=0 means the app never asked — the interception pattern or the place is' +
+      '\n            wrong. items=0 means the freshness gate rejected the served date before the' +
+      '\n            second request. Both served and no agenda module means resolveComposition' +
+      "\n            dropped it on the geoid check, and 9 and 20 below are vacuous either way.",
+  )
+
+  check(
+    9,
+    'on a seeded place the invitation is ABSENT while the agenda section renders',
+    room.present === false,
+    `modules: ${modules.join(', ')}\n            text: ${(room.text ?? '').slice(0, 160)}` +
+      '\n            The invitation leaked onto a place that has content. isUnseeded is computed' +
+      '\n            from the bespoke topics that SURVIVED resolveComposition\'s geoid check, so a' +
+      '\n            red line here means the agenda rendered from somewhere the composition did' +
+      '\n            not keep.',
+  )
 
   /**
    * ── 20  The honesty label is ON THE CARD, and the card's own link with it ───
@@ -706,64 +825,95 @@ console.log(`\n── BLOOMINGTON · CITY · seeded while the agenda is fresh ${
    * And one negative: the per-card date sentence must be GONE, or the change did
    * not take and the page still says one date nine times.
    */
-  if (agendaRendered) {
-    const cards = await page.evaluate((panel) => {
-      const sec = document.querySelector(`${panel} [data-explore-module="agenda"]`)
-      if (!sec) return null
-      // 🔴 Not `sec.querySelector('p')` — SectionHeader's eyebrow ("In their own
-      // words") is a <p> and comes first. The lead is the paragraph OUTSIDE the
-      // cards that names the body and the date.
-      const lead = [...sec.querySelectorAll('p')]
-        .filter((p) => !p.closest('article'))
-        .map((p) => (p.textContent || '').trim().replace(/\s+/g, ' '))
-        .find((t) => /agenda of |agenda\./.test(t)) ?? ''
-      return {
-        lead,
-        cards: [...sec.querySelectorAll('article')].map((a) => {
-          const links = [...a.querySelectorAll('a[href]')]
-          return {
-            text: (a.innerText || '').replace(/\s+/g, ' '),
-            itemLinks: links.filter((l) => /agenda item/i.test(l.textContent || '')).length,
-          }
-        }),
-      }
-    }, PANEL)
+  const cards = await page.evaluate((panel) => {
+    const sec = document.querySelector(`${panel} [data-explore-module="agenda"]`)
+    if (!sec) return null
+    // 🔴 Not `sec.querySelector('p')` — SectionHeader's eyebrow ("In their own
+    // words") is a <p> and comes first. The lead is the paragraph OUTSIDE the
+    // cards that names the body and the date.
+    const lead = [...sec.querySelectorAll('p')]
+      .filter((p) => !p.closest('article'))
+      .map((p) => (p.textContent || '').trim().replace(/\s+/g, ' '))
+      .find((t) => /agenda of |agenda\./.test(t)) ?? ''
+    return {
+      lead,
+      cards: [...sec.querySelectorAll('article')].map((a) => {
+        const links = [...a.querySelectorAll('a[href]')]
+        return {
+          text: (a.innerText || '').replace(/\s+/g, ' '),
+          itemLinks: links.filter((l) => /agenda item/i.test(l.textContent || '')).length,
+        }
+      }),
+    }
+  }, PANEL)
 
-    const SAYS_GENERATED = /summary was written automatically|Summary written automatically/
-    // The sentence the card must no longer carry: the section lead already has it.
-    const RESTATES_THE_LEAD = /From the .* agenda\./
+  const SAYS_GENERATED = /summary was written automatically|Summary written automatically/
+  // The sentence the card must no longer carry: the section lead already has it.
+  const RESTATES_THE_LEAD = /From the .* agenda\./
 
-    const bad = (cards?.cards ?? []).filter(
-      (c) => !SAYS_GENERATED.test(c.text) || c.itemLinks !== 1 || RESTATES_THE_LEAD.test(c.text),
-    )
-    const leadNamesTheDate = /agenda of \w+ \d{1,2}, \d{4}/.test(cards?.lead ?? '')
+  const bad = (cards?.cards ?? []).filter(
+    (c) => !SAYS_GENERATED.test(c.text) || c.itemLinks !== 1 || RESTATES_THE_LEAD.test(c.text),
+  )
+  const leadNamesTheDate = /agenda of \w+ \d{1,2}, \d{4}/.test(cards?.lead ?? '')
 
-    check(
-      20,
-      `every agenda card says its summary was machine-written, links its own item, and does ` +
-        `not restate the section lead — ${cards?.cards.length ?? 0} card(s)`,
-      !!cards && cards.cards.length > 0 && bad.length === 0 && leadNamesTheDate,
-      `lead: "${(cards?.lead ?? '(none)').slice(0, 110)}"\n            ` +
-        `leadNamesTheDate=${leadNamesTheDate} offenders=${bad.length}\n            ` +
-        JSON.stringify(bad.slice(0, 2)).slice(0, 320) +
-        '\n            A card with no honesty label presents a machine\'s reading of an ordinance as' +
-        '\n            the ordinance — the quietest form of the invented-civic-record anti-goal, and' +
-        '\n            the one a reader cannot detect. A card with no item link lost the half of the' +
-        '\n            footer that was per-item and worth keeping. A card that still says "From the' +
-        '\n            <date> agenda." means the compact form is not being used and the date is back' +
-        '\n            on the page nine times. And a lead that no longer names the date means the' +
-        '\n            cards were right to drop it and now NOBODY says it.',
-    )
-  } else {
-    skip(
-      20,
-      'every agenda card carries its machine-written-summary label and its own item link',
-      'no agenda section on screen today — there is no card to assert about. Same\n' +
-        '              45-day freshness window as 9 above.',
-    )
-  }
+  check(
+    20,
+    `every agenda card says its summary was machine-written, links its own item, and does ` +
+      `not restate the section lead — ${cards?.cards.length ?? 0} card(s)`,
+    !!cards && cards.cards.length > 0 && bad.length === 0 && leadNamesTheDate,
+    `lead: "${(cards?.lead ?? '(none)').slice(0, 110)}"\n            ` +
+      `leadNamesTheDate=${leadNamesTheDate} offenders=${bad.length}\n            ` +
+      JSON.stringify(bad.slice(0, 2)).slice(0, 320) +
+      '\n            A card with no honesty label presents a machine\'s reading of an ordinance as' +
+      '\n            the ordinance — the quietest form of the invented-civic-record anti-goal, and' +
+      '\n            the one a reader cannot detect. A card with no item link lost the half of the' +
+      '\n            footer that was per-item and worth keeping. A card that still says "From the' +
+      '\n            <date> agenda." means the compact form is not being used and the date is back' +
+      '\n            on the page nine times. And a lead that no longer names the date means the' +
+      '\n            cards were right to drop it and now NOBODY says it.',
+  )
   await ctx.close()
 }
+
+console.log(`\n── BLOOMINGTON · CITY · agenda served STALE ${'─'.repeat(17)}`)
+{
+  // 🔴 One day past the window, not a year. The boundary is where an off-by-one
+  // lives, and a fixture dated 2019 would pass a gate that compares the wrong way.
+  const hits = { list: 0, items: 0 }
+  const { ctx, page } = await open({
+    tab: 'city',
+    place: 'bloomington',
+    routes: agendaRoutes(46, hits),
+  })
+  const modules = await modulesOn(page)
+  const room = await readRoomOn(page, INVITATION)
+  const agendaRendered = modules.includes('agenda')
+
+  check(
+    'C9b',
+    'control: the meetings route was served and the agenda module did NOT render',
+    hits.list > 0 && !agendaRendered,
+    `routes served: list=${hits.list} items=${hits.items}` +
+      `\n            modules on screen: ${modules.join(', ') || 'NONE'}` +
+      '\n            An agenda module here means a 46-day-old agenda passed a 45-day window:' +
+      '\n            check isAgendaFresh\'s comparison and AGENDA_FRESHNESS_DAYS together. items>0' +
+      '\n            is the same finding one request later.',
+  )
+
+  check(
+    '9b',
+    'when the newest agenda ages out, the seed invitation COMES BACK',
+    room.present === true,
+    `modules: ${modules.join(', ') || 'NONE'}  invitation present=${room.present}` +
+      '\n            This is the arm that ran for 17 days in production and was never checked:' +
+      '\n            with no fresh agenda the place is unseeded, and an unseeded place is exactly' +
+      '\n            what the invitation is for. If this is red the invitation has been gated on' +
+      '\n            something other than isUnseeded, and a place with no content now offers the' +
+      '\n            reader nothing at all.',
+  )
+  await ctx.close()
+}
+
 
 // ── Federal and Unified ──────────────────────────────────────────────────────
 //
