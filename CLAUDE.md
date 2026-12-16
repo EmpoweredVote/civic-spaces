@@ -244,6 +244,18 @@ since 2026-11-25) and takes it anyway, which is the only warning you get and rea
 commit went there. Check `git branch --show-current` before `git commit`, not before the
 push; by push time the commit exists and undoing it means force-pushing a shared branch.
 
+🔴 **Retargeting a PR's base runs NOTHING, and the silence reads as green (2026-12-16).**
+`pull_request` defaults to the activity types `opened`, `synchronize` and `reopened`; changing
+a PR's base fires `edited`, which is in none of them. `guards.yml` and `build-check.yml`
+declare no `types:` at all, and `docs-auto-approve.yml` lists four that do not include it — so
+all three skip a retarget. This bites on a stacked PR: #230 was based on #229's branch, where
+`branches: [main]` meant **zero** check runs rather than skipped ones (`total_count: 0`, while
+`mergeStateStatus` still said `CLEAN`, because a feature branch carries no protection).
+Pointing it at `main` afterwards started nothing; the six runs that appeared came from an
+unrelated rebase — a `synchronize`. **Close and reopen the PR** to fire `reopened`, or push to
+it; and read `total_count` on the head SHA rather than the colour of the checks area, because
+no job at all and every job passing look identical there.
+
 `Guards (browser)` was promoted from advisory on 2026-11-05, after #133. The case was that
 #133 deleted the `<PlaceStrip>` mount with `tsc -b` and `build` both green, and nothing
 required could see it; `check:place-entry` found it by hand days later. Measured before the
