@@ -58,8 +58,13 @@ import {
   GENERIC_TOPICS,
   IMAGINE_TOPICS,
 } from '../src/mocks/civicSpacesExplore.ts'
-import { MOCK_COMPASS_ANSWERS, MOCK_COMPASS_TOPICS } from '../src/lib/devMockData.ts'
-import { placeForPublicPost } from '../src/lib/viewedPlace.ts'
+import { MOCK_COMPASS_ANSWERS, MOCK_COMPASS_TOPICS, allMockPosts, mockSliceForPost } from '../src/lib/devMockData.ts'
+import {
+  placeForPublicPost,
+  destinationForPublicPost,
+  PLACELESS_PUBLIC_SLICE_TYPES,
+} from '../src/lib/viewedPlace.ts'
+import { PUBLIC_SLICE_TYPES } from '../src/lib/writeAccess.ts'
 import { readFileSync } from 'node:fs'
 import {
   PUBLIC_FEED_COLUMNS,
@@ -1061,6 +1066,115 @@ const narrowRow = { ...wideRow, id: 'p2', author_user_id: null, author_avatar_ur
       `          is "US", which is not a state FIPS — it would seat a visitor nowhere real and the\n` +
       `          shell would render a place that does not exist. Null is the honest answer and the\n` +
       `          caller handles it.`,
+  )
+
+  // ── 84a–84f  …and what the caller does with it ─────────────────────────────
+  //
+  // 84 pins the REFUSAL to invent a state. These pin what the refusal MEANS,
+  // which is the half that was wrong: the shell read "no place" as "cannot
+  // read" and turned a public post into a sign-in prompt.
+
+  for (const [type, geoid] of [['city', '3702140'], ['county', '37021'], ['state', '37']]) {
+    const got = destinationForPublicPost(type, geoid)
+    check(
+      '84a',
+      `a public ${type} post is still a PLACE, and the same one placeForPublicPost derives`,
+      got.kind === 'place' &&
+        JSON.stringify(got.place) === JSON.stringify(placeForPublicPost(type, geoid)),
+      `got ${JSON.stringify(got)}. The two must not drift: this function exists to widen the\n` +
+        `          OUTCOME for placeless types, not to re-derive geography a second way.`,
+    )
+  }
+
+  for (const [type, geoid] of [['federal', 'US'], ['unified', '']]) {
+    const got = destinationForPublicPost(type, geoid)
+    check(
+      '84b',
+      `🔴 a public ${type} post is READABLE — the national space, not a dead end`,
+      got.kind === 'national' && got.sliceType === type,
+      `got ${JSON.stringify(got)}, want { kind: 'national', sliceType: '${type}' }.\n` +
+        `          THIS IS THE BUG THIS FUNCTION EXISTS FOR. ${type} is one of the five public slice\n` +
+        `          types, so get_public_post already served the row; the shell then told the reader\n` +
+        `          to sign in to read what it had just handed them. A null place means NO PLACE, and\n` +
+        `          the national space does not need one — placeSlices has always emitted a federal\n` +
+        `          and a unified sentinel for every visited place.`,
+    )
+  }
+
+  check(
+    '84c',
+    '🔴 volunteer is NOT national — a members-only slice type fails closed here',
+    destinationForPublicPost('volunteer', 'vol-1').kind === 'unavailable',
+    `got ${JSON.stringify(destinationForPublicPost('volunteer', 'vol-1'))}. Volunteer is\n` +
+      `          members-only to READ (D-28). It cannot reach this function today — get_public_post\n` +
+      `          serves the allowlist and nothing else — and if it ever did, "not a place" must not\n` +
+      `          mean "national", or a members-only conversation opens to a signed-out visitor.`,
+  )
+
+  check(
+    '84d',
+    'an unknown slice type is unavailable, not national',
+    destinationForPublicPost('parish', '22071').kind === 'unavailable' &&
+      destinationForPublicPost('', '').kind === 'unavailable',
+    `an allowlist, never a denylist: a slice type invented after this line was written must\n` +
+      `          arrive as unavailable rather than inheriting the public path by default.`,
+  )
+
+  {
+    const classified = new Set([...PLACELESS_PUBLIC_SLICE_TYPES, 'city', 'county', 'state'])
+    const unclassified = PUBLIC_SLICE_TYPES.filter((t) => !classified.has(t))
+    check(
+      '84e',
+      '🔴 every PUBLIC slice type is classified as a place or as placeless',
+      unclassified.length === 0,
+      `unclassified: ${JSON.stringify(unclassified)}. A sixth public slice type must be DECIDED\n` +
+        `          about — placeForPublicPost would answer null for it and destinationForPublicPost\n` +
+        `          would call it unavailable, so a readable conversation would silently become a dead\n` +
+        `          end exactly as federal and unified did. That is why PLACELESS_PUBLIC_SLICE_TYPES is\n` +
+        `          its own constant rather than PUBLIC_SLICE_TYPES minus the geographic three: a\n` +
+        `          derived set would have swept the new type in without anyone looking at it.`,
+    )
+  }
+
+  {
+    const unresolved = allMockPosts()
+      .filter((p) => mockSliceForPost(p.slice_id) === null)
+      .map((p) => `${p.id} (${p.slice_id})`)
+    check(
+      '84g',
+      '🔴 every fixture post resolves to a slice type — the fresh-clone arm of the public path',
+      unresolved.length === 0,
+      `unresolved: ${JSON.stringify(unresolved)}\n` +
+        `          fetchPublicPost's no-Supabase branch derives slice_type and geoid from this, and\n` +
+        `          answers NULL when it cannot — so an unclassified fixture post is a public deep\n` +
+        `          link that dead-ends on a fresh clone and in CI, and nowhere else. That branch used\n` +
+        `          to hardcode 'city' for every post, which is why the federal case could not be\n` +
+        `          driven by any guard however carefully written: the arm did not exist to drive.`,
+    )
+  }
+
+  {
+    const federalPost = allMockPosts().find((p) => mockSliceForPost(p.slice_id)?.sliceType === 'federal')
+    const slice = federalPost ? mockSliceForPost(federalPost.slice_id) : null
+    check(
+      '84h',
+      '🔴 a FEDERAL fixture post exists and reaches the national space — the arm the gap lived in',
+      !!federalPost && !!slice && destinationForPublicPost(slice.sliceType, slice.geoid).kind === 'national',
+      `federal fixture post: ${federalPost?.id ?? '(none)'}, slice: ${JSON.stringify(slice)}.\n` +
+        `          Without one, 84b asserts a pure function nothing exercises end to end and the\n` +
+        `          browser guards have no federal post to open. 🔴 Note the geoid is '3711' and\n` +
+        `          deliberately WRONG relative to production ('US') — placeless types ignore it, and\n` +
+        `          that this still answers 'national' is the point rather than an oversight.`,
+    )
+  }
+
+  check(
+    '84f',
+    'the placeless set is exactly federal and unified',
+    JSON.stringify([...PLACELESS_PUBLIC_SLICE_TYPES].sort()) === '["federal","unified"]',
+    `got ${JSON.stringify(PLACELESS_PUBLIC_SLICE_TYPES)}. Growing this set opens a slice type to\n` +
+      `          signed-out readers through the deep-link path; it is a visibility decision and it\n` +
+      `          should cost a red check first.`,
   )
 }
 

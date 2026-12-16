@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import type { PostWithAuthor, ReplyWithAuthor } from '../types/database'
 import type { PublicPostRow, PublicReplyRow } from '../lib/publicProjection'
 import { mapPublicPostRow, mapPublicReplyRow, publicQueryKey } from '../lib/publicProjection'
-import { getMockPostById, getMockReplies } from '../lib/devMockData'
+import { getMockPostById, getMockReplies, mockSliceForPost } from '../lib/devMockData'
 
 interface ReplyCursor {
   created_at: string
@@ -28,7 +28,13 @@ const REPLY_PAGE_SIZE = 20
 export async function fetchPublicPost(postId: string): Promise<PostWithAuthor & { slice_type: string; geoid: string } | null> {
   if (!import.meta.env.VITE_SUPABASE_URL) {
     const mock = getMockPostById(postId)
-    return mock ? { ...mock, slice_type: 'city', geoid: '3702140' } : null
+    if (!mock) return null
+    // 🔴 Derived, not hardcoded. This used to answer `slice_type: 'city'` for
+    // every fixture post, which made the placeless branch of the caller
+    // unreachable on a fresh clone and in CI — see mockSliceForPost.
+    const slice = mockSliceForPost(mock.slice_id)
+    if (!slice) return null
+    return { ...mock, slice_type: slice.sliceType, geoid: slice.geoid }
   }
 
   const { data, error } = await supabase.schema('civic_spaces').rpc('get_public_post', {

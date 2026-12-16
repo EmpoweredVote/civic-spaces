@@ -418,10 +418,15 @@ public RPCs** do, as an allowlist, with a positive half asserting the public pat
 (`data-read-only-notice="other-place"`, zero write affordances). In each case the claim survived
 and only the evidence changed.
 
-**A named gap.** A shared `/post/:postId` link to a **federal or unified** public post does not
-open for a signed-out visitor. `ResolvedPlace.state` is not nullable and a placeless slice names
-no state, so `placeForPublicPost` returns null rather than inventing one. Every city, county and
-state link works. Closing it needs a geoid→place path that does not exist signed-out yet.
+**A named gap — CLOSED 2026-12-16.** A shared `/post/:postId` link to a **federal or unified**
+public post did not open for a signed-out visitor: `placeForPublicPost` correctly refuses to
+invent a state for a placeless slice, and the shell read that refusal as "you cannot read this",
+answering *"sign in to read it"* about a post `get_public_post` had already served. This note
+used to say closing it "needs a geoid→place path that does not exist signed-out yet"; that was
+the wrong diagnosis. **A national post needs no place at all.** It is now the *national space* —
+a second scope beside `viewedPlace`, carrying the federal and unified sentinels `placeSlices`
+has always built for every visited place. See 18-VERIFICATION §6 for why no guard could have
+caught it (the fresh-clone fixture hardcoded `slice_type: 'city'`).
 
 **The display-name question is answered.** Measured in production 2026-10-26, aggregates only:
 11 connected profiles, **0** matching a real-name shape, **0** with an avatar, 12 live posts

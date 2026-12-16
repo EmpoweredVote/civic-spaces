@@ -630,18 +630,75 @@ export function getMockPublicFeedPage(sliceType: string): PostWithAuthor[] {
  * in all THREE places: MOCK_SIBLINGS, MOCK_FEEDS and here.
  */
 export function getMockPostById(postId: string): PostWithAuthor | null {
-  const all = [
+  // 🔴 ONE list, shared with allMockPosts() below, so the check asserting that
+  // every fixture post's slice resolves cannot be reading a shorter list than
+  // this one. MOCK_PUBLIC_POSTS is in it for the reason the note above gives:
+  // a public post whose thread cannot open is a public feed you cannot read.
+  return allMockPosts().find((p) => p.id === postId) ?? null
+}
+
+/**
+ * Where a fixture post lives — its slice type and geoid — for the fresh-clone
+ * arm of the PUBLIC read path.
+ *
+ * 🔴 It exists because that arm used to answer `slice_type: 'city'` for every
+ * post, hardcoded. That is why a federal public deep link could dead-end in
+ * production for two months with every guard green: on a fresh clone the
+ * federal branch was NOT REACHABLE, so no check could have driven it however
+ * carefully it was written. A fixture that answers one value for a field the
+ * code branches on does not test the branch — it hides it. (This is the
+ * `.env.local` lesson in a second costume: the arm that cannot run is the arm
+ * that breaks.)
+ *
+ * 🔴 Volunteer answers NULL, mirroring production. `get_public_post` serves the
+ * five public slice types and volunteer is members-only to read (D-28), so a
+ * fixture that handed a volunteer post to the public path would make the fresh
+ * clone's behaviour differ from production in the one direction that matters.
+ *
+ * A sibling shard shares its parent's `(slice_type, geoid)` — `mock-slice-city`
+ * and `mock-slice-city-2` are the same jurisdiction — so a prefix match is the
+ * right join here, exactly as `locateForMember` does it above.
+ */
+export function mockSliceForPost(
+  sliceId: string,
+): { sliceType: SliceType; geoid: string } | null {
+  /**
+   * 🔴 `mock-public-slice` is the GENERIC stand-in and keeps the city it always
+   * had. `usePublicSlice` hands that same id back for whatever (sliceType,
+   * geoid) it is asked about, so the id itself names no place — it is the one
+   * fixture slice whose level is not recoverable from its id, and the literal
+   * below is what this path answered for every post before it derived anything.
+   */
+  if (sliceId === 'mock-public-slice') return { sliceType: 'city', geoid: '3702140' }
+
+  for (const info of Object.values(MOCK_SLICES)) {
+    if (!info) continue
+    if (info.sliceType === 'volunteer') continue
+    if (sliceId === info.id || sliceId.startsWith(`${info.id}-`)) {
+      return { sliceType: info.sliceType, geoid: info.geoid }
+    }
+  }
+  return null
+}
+
+/**
+ * Every fixture post, for the check that asserts each one's slice resolves.
+ *
+ * 🔴 Exported for `check:composition` and for nothing else. A fixture post whose
+ * `slice_id` this module cannot classify becomes an UNAVAILABLE public deep link
+ * — silently, and only on the fresh-clone arm — which is the same shape of blind
+ * spot the hardcoded `'city'` was.
+ */
+export function allMockPosts(): PostWithAuthor[] {
+  return [
     ...MOCK_FEDERAL_POSTS,
     ...MOCK_FEDERAL_SIBLING_POSTS,
     ...MOCK_STATE_POSTS,
     ...MOCK_COUNTY_POSTS,
     ...MOCK_CITY_POSTS,
     ...MOCK_CITY_SIBLING_POSTS,
-    // Registered here as well as in getMockPublicFeedPage, per the note above:
-    // a public post whose thread cannot open is a public feed you cannot read.
     ...MOCK_PUBLIC_POSTS,
   ]
-  return all.find((p) => p.id === postId) ?? null
 }
 
 const titledReply = (n: number, name: string, parent: number | null, body: string, at: string): ReplyWithAuthor => ({
