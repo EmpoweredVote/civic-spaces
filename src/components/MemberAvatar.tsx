@@ -20,11 +20,22 @@ export interface AvatarProfile {
   tier?: ConnectedProfile['tier']
 }
 
-/** background + initial colour, in both schemes. Index is stable per user id. */
+/**
+ * Background + initial colour, in both schemes. Index is stable per user id.
+ *
+ * 🔴 WEIGHTED, not four equal slices: two thirds of the table is the teal
+ * family, and coral and yellow are one sixth each. Even weighting looked lively
+ * across the eight rows of a friends list and turned the Member Directory —
+ * which pages at 50 — into alternating confetti, with yellow (the highest
+ * luminance of the four) pulling the eye down the column at every third row.
+ * Accents stay accents.
+ */
 const TINTS = [
   'bg-brand text-white',
   'bg-brand-light text-brand-hover',
   'bg-brand-coral text-gray-900',
+  'bg-brand text-white',
+  'bg-brand-light text-brand-hover',
   'bg-brand-yellow text-gray-900',
 ] as const
 

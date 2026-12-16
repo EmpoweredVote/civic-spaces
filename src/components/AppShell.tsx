@@ -2305,6 +2305,7 @@ export default function AppShell() {
       {isAuthenticated && activePanel === 'directory' && (
         <MemberDirectory
           sliceId={slices[activeTab as SliceType]?.id ?? null}
+          sliceLabel={TAB_LABELS[activeTab] ?? null}
           onClose={() => setActivePanel(null)}
         />
       )}

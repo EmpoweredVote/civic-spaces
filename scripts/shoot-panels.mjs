@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 /**
- * Screenshots the Friends panel harness: 5 states x light/dark x desktop/mobile.
+ * Screenshots the two nav-rail panels — Friends and the Member Directory —
+ * 11 states x light/dark x desktop/mobile.
  *
- * 🔴 WHY A HARNESS AND NOT THE APP. AppShell gates the panel on `isAuthenticated`
- * and it reads civic_spaces.friendships, so on localhost its states need a real
- * account with real friends, real requests and a real failure. /friends-harness.html
- * mounts the presentational `FriendsPanel` on src/mocks/friends.ts instead, so the
- * design check runs with no credentials and touches no member data.
+ * 🔴 WHY A HARNESS AND NOT THE APP. AppShell gates both on `isAuthenticated`,
+ * and the directory additionally on the member's OWN slices. They read
+ * civic_spaces.friendships and slice_members, so on localhost their states need
+ * a real account with real friends, real requests, real slice membership and a
+ * real failure. /panel-harness.html mounts the presentational `FriendsPanel`
+ * and `DirectoryPanel` on src/mocks/panelMembers.ts instead, so the design
+ * check runs with no credentials and touches no member data.
  *
  *   npm run dev                      # note the port it prints
- *   node scripts/shoot-friends.mjs [--port 5173] [--out friends-shots]
+ *   node scripts/shoot-panels.mjs [--port 5173] [--out panel-shots]
  *
  * Requires Playwright (global install is fine — see shoot-banners.mjs).
  *
@@ -27,8 +30,8 @@ const arg = (flag, fallback) => {
 }
 
 const PORT = arg('--port', '5173')
-const OUT = arg('--out', 'friends-shots')
-const BASE = `http://localhost:${PORT}/friends-harness.html`
+const OUT = arg('--out', 'panel-shots')
+const BASE = `http://localhost:${PORT}/panel-harness.html`
 
 async function loadChromium() {
   for (const spec of ['playwright', await globalSpec()]) {
@@ -63,8 +66,12 @@ if (!chromium) {
   process.exit(1)
 }
 
-/** Keep in step with CASES in src/dev/FriendsHarness.tsx. */
-const CASES = ['requests', 'friends', 'empty', 'loading', 'error']
+/** Keep in step with CASES in src/dev/PanelHarness.tsx. */
+const CASES = [
+  'friends-requests', 'friends-only', 'friends-empty', 'friends-loading', 'friends-error',
+  'directory-list', 'directory-search', 'directory-no-results', 'directory-empty',
+  'directory-loading', 'directory-error',
+]
 const VIEWPORTS = [
   { name: 'desktop', width: 1440, height: 900 },
   { name: 'mobile', width: 390, height: 844 },
@@ -200,6 +207,28 @@ for (const theme of ['light', 'dark']) {
       const name = `${theme}-${vp.name}-${c}`
       await page.screenshot({ path: `${OUT}/${name}.png` })
       shots++
+
+      /**
+       * 🔴 A viewport shot of a scrolling panel never contains its own end. The
+       * "Showing the first 50 matches" line and the Load more button live below
+       * the fold of every long case, so without this pass they were shipped
+       * unlooked-at. Only taken when the list actually scrolls.
+       */
+      const scrolled = await page.evaluate(() => {
+        const dialog = document.querySelector('[role="dialog"]')
+        if (!dialog) return false
+        const area = [...dialog.querySelectorAll('div')].find(
+          (d) => d.scrollHeight > d.clientHeight + 8 && getComputedStyle(d).overflowY === 'auto'
+        )
+        if (!area) return false
+        area.scrollTop = area.scrollHeight
+        return true
+      })
+      if (scrolled) {
+        await page.waitForTimeout(150)
+        await page.screenshot({ path: `${OUT}/${name}-end.png` })
+        shots++
+      }
 
       const probes = await page.evaluate(CONTRAST_PROBE)
       const fails = probes.filter((p) => !p.pass)
