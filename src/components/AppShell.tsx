@@ -2288,7 +2288,10 @@ export default function AppShell() {
 
       {/* Friends panel overlay — a session's, never a visitor's. */}
       {isAuthenticated && activePanel === 'friends' && (
-        <FriendsList onClose={() => setActivePanel(null)} />
+        <FriendsList
+          onClose={() => setActivePanel(null)}
+          onOpenDirectory={() => setActivePanel('directory')}
+        />
       )}
 
       {/* Member Directory panel overlay.
