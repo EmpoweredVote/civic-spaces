@@ -171,7 +171,36 @@ jobs:
       # settle that fired, only stop a slow runner inventing a failure. If it
       # ever flakes anyway, take it out rather than widening the window, because
       # a guard whose margin keeps growing stops measuring anything.
+      #
+      # 🔴 ADVISORY — `continue-on-error: true`, decided 2026-12-16. Not because
+      # the check is suspected of being wrong: it is here because it acquired
+      # REQUIRED-CHECK POWER without the decision that normally precedes one.
+      # `Guards (browser)` is a required context, so a step inside it fails a
+      # required job and blocks the merge — but it has no context of its own, so
+      # the contexts endpoint cannot demote it and only this line can.
+      #
+      # The bar this repo has already set, and what this had:
+      #   Guards (browser)  promoted on 40 runs (28 success / 0 fail / 5 cancelled)
+      #   Guards (welcome)  promoted on  5 runs — and that was called thin at the time
+      #   check:debounce             3 runs, all from one day
+      # Worse, those three are of the SECOND version of the step. The first
+      # shipped with a fixed sleep that would have flaked on a loaded runner and
+      # read as "the debounce is broken"; it was found after it had already
+      # merged. That makes the count younger than it looks, not more trustworthy.
+      #
+      # 🔴 THE COST, stated rather than discovered later: a failing-but-green step
+      # is easy to stop looking at. That is the trade being accepted here, not an
+      # oversight — the alternative was a separate job, which would earn a real
+      # context you could demote through the API but pay the whole browser setup
+      # a second time for one check.
+      #
+      # TO PROMOTE IT: clear a comparable bar — on the order of 20+ runs across
+      # more than a few days, zero failures that were not a real regression — then
+      # delete this line. Write the number down here when you do, the way the two
+      # promotions above are written down, so the next person inherits the
+      # evidence and not just the decision.
       - name: check:debounce
+        continue-on-error: true
         run: npm run check:debounce
 
       # Only on failure, and only then: the Vite log is where a 500 on a route
