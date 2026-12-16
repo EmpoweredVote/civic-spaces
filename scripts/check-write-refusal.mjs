@@ -219,8 +219,16 @@ for (const { scheme, device, viewport, tag } of WAYS) {
  * AppShell and shuts the same generic door on the feed and on the thread. It is
  * NOT evidence of an end-to-end suspension. The real chain is ev-accounts writing
  * `connect.connected_profiles`, our mirror being written after it, and RLS
- * refusing the write; this intercepts our own profile request and hands the shell
- * a `true`. The rest of that chain is another team's and is covered in
+ * refusing the write; this intercepts our own profile requests and hands the shell
+ * a `true`.
+ *
+ * 🔴 TWO requests since 2026-12-16 (audit D4-06, ev-accounts CA_0749 / CA_0750):
+ * `useProfile` reads the row's public columns from `connected_profiles` and the
+ * viewer's standing from the `my_profile_standing` RPC, because a signed-in member
+ * may no longer read `is_suspended` from the table, own row included. The standing
+ * is intercepted on the RPC, and the arm asserts BOTH were requested: an intercept
+ * on the table alone would now hand the shell nothing it reads, and the suspended
+ * arm would fail for a reason that says nothing about the gate. The rest of that chain is another team's and is covered in
  * docs/HANDOFF-suspension-gate-2026-12-13.md. Do not let a green here be written
  * down as "suspension works".
  *
@@ -250,6 +258,8 @@ for (const { scheme, device, viewport, tag } of WAYS.filter((w) => w.tag === 'da
     await ctx.addCookies([{ name: 'ev_theme', value: scheme, domain: 'localhost', path: '/' }])
     const page = await ctx.newPage()
     let profileHits = 0
+    let standingHits = 0
+    // The table read: the four columns useProfile selects, and nothing CA_0750 refuses.
     await page.route('**/rest/v1/connected_profiles*', (route) => {
       profileHits += 1
       return route.fulfill({
@@ -261,6 +271,17 @@ for (const { scheme, device, viewport, tag } of WAYS.filter((w) => w.tag === 'da
           display_name: 'Dev Guest',
           avatar_url: null,
           tier: 'connected',
+        }),
+      })
+    })
+    // The standing: one object, the shape PostgREST returns to `.maybeSingle()` on an RPC.
+    await page.route('**/rest/v1/rpc/my_profile_standing*', (route) => {
+      standingHits += 1
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify({
           account_standing: suspended ? 'suspended' : 'active',
           is_suspended: suspended,
         }),
@@ -274,6 +295,7 @@ for (const { scheme, device, viewport, tag } of WAYS.filter((w) => w.tag === 'da
     const opener = posters(page, device)
     // 🔴 Without this the whole arm is a statement about a page that never asked.
     ok(`[${tag}] ${arm}: the intercepted profile was actually requested`, profileHits > 0, `hits=${profileHits}`)
+    ok(`[${tag}] ${arm}: the intercepted standing (my_profile_standing) was actually requested`, standingHits > 0, `hits=${standingHits}`)
 
     if (!suspended) {
       ok(`[${tag}] CONTROL active: the Post control is offered`, (await opener.count()) > 0)

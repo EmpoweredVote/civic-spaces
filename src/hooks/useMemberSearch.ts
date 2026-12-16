@@ -34,17 +34,16 @@ export function useMemberSearch(
           // account would 403 and break its panel. The DEFAULT is "does not run" — if
           // one of them turns out to need public data that is a new RPC and a new
           // decision, never a new grant.
-          // DOES NOT RUN. Same panel, same gate as useMemberDirectory.
-          .from('connected_profiles')
-          .select('user_id, display_name, avatar_url, tier')
-          .ilike('display_name', `%${settled}%`)
-          // 🔴 DISCOVERY, so suspended members are hidden. See useMemberDirectory for why
-          // this is `IS NOT TRUE` and why it belongs here and NOT on the feed's author join.
-          .not('is_suspended', 'is', true)
-          .limit(50)
+          // DOES NOT RUN. Same panel, same gate as useMemberDirectory; anon holds no
+          // EXECUTE on discoverable_members.
+          // 🔴 DISCOVERY, so suspended members are hidden — by the function, on the
+          // server, because the client may no longer read is_suspended (ev-accounts
+          // CA_0750). See useMemberDirectory for why this belongs here and NOT on the
+          // feed's author join. The name fragment is matched literally (% and _ too).
+          .rpc('discoverable_members', { p_term: settled, p_limit: 50 })
 
         if (error) throw error
-        return (data ?? []).map((p) => ({
+        return ((data ?? []) as MemberProfile[]).map((p) => ({
           user_id: p.user_id,
           display_name: p.display_name,
           avatar_url: p.avatar_url,
@@ -66,17 +65,13 @@ export function useMemberSearch(
         const { data, error } = await supabase
           .schema('civic_spaces')
           // DOES NOT RUN. Same panel, same gate as useMemberDirectory.
-          .from('connected_profiles')
-          .select('user_id, display_name, avatar_url, tier')
-          .ilike('display_name', `%${settled}%`)
-          .in('user_id', memberIds)
-          // 🔴 Both branches, or the gap survives in whichever one was missed — the
-          // cross-slice arm and the one-slice arm are the same question asked twice.
-          .not('is_suspended', 'is', true)
-          .limit(50)
+          // 🔴 Both branches go through discoverable_members, or the gap survives in
+          // whichever one was missed — the cross-slice arm and the one-slice arm are the
+          // same question asked twice.
+          .rpc('discoverable_members', { p_term: settled, p_user_ids: memberIds, p_limit: 50 })
 
         if (error) throw error
-        return (data ?? []).map((p) => ({
+        return ((data ?? []) as MemberProfile[]).map((p) => ({
           user_id: p.user_id,
           display_name: p.display_name,
           avatar_url: p.avatar_url,

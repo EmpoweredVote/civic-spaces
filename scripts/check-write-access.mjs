@@ -1340,10 +1340,20 @@ check(
 //               fixing, which is why this must never be pushed down into a view or an RLS
 //               policy either: a row-level hide cannot tell the two purposes apart.
 //
+// 🔴 WHERE the discovery filter runs moved on 2026-12-16 (audit D4-06, ev-accounts CA_0749 /
+// CA_0750). A signed-in member may now read only five columns of this table — user_id,
+// display_name, avatar_url, tier, created_at — and Postgres needs read permission on a
+// column to FILTER on it, not only to return it. So a client-side
+// `.not('is_suspended', 'is', true)` would fail every discovery request with 42501. Discovery
+// now goes through the RPC `discoverable_members`, which filters on the server; attribution
+// still reads the table directly. The split is unchanged — only the mechanism of the hide is.
+// (The RPC's own filter is pinned by CA_0749's post-verify, against planted rows, in
+// ev-accounts: this guard cannot see SQL that lives in another repo.)
+//
 // So the danger is in BOTH directions, and 83 and 84 are not the same assertion twice.
-// 83 fails if a discovery read loses the filter (the original gap returns). 84 fails if a
-// later pass "finishes the job" by copying it onto the feeds — the tidier-looking change,
-// and the one that breaks attribution in public.
+// 83 fails if a discovery read stops going through the RPC (the original gap returns, or the
+// request 42501s). 84 fails if a later pass "finishes the job" by sending the feeds through
+// it — the tidier-looking change, and the one that breaks attribution in public.
 //
 // 82 is the one that matters most over time: the readers are ENUMERATED from src/hooks
 // and every one must be classified below. A hand list of files to check is a denylist in
@@ -1354,6 +1364,7 @@ check(
 {
   const HOOKS = new URL('../src/hooks/', import.meta.url)
   const READ = /\.from\(\s*'connected_profiles'\s*\)/g
+  const DISCOVER = /\.rpc\(\s*'discoverable_members'/g
   const FILTER = /\.not\(\s*'is_suspended'\s*,\s*'is'\s*,\s*true\s*\)/g
 
   // The classification. A file here and not on disk, or on disk and not here, is a FAIL.
@@ -1370,14 +1381,18 @@ check(
     'useProfileById.ts': 'undecided: a deep link to one profile',
     'useProfile.ts': 'exempt: the viewer reading THEMSELVES — writeGate\'s third input',
   }
+  // 🔴 Per CALL, not per file. useMemberSearch asks the same question twice — a cross-slice
+  // branch and a one-slice branch — and routing one of them leaves the gap open in the other.
+  const DISCOVERY_CALLS = { 'useMemberSearch.ts': 2, 'useMemberDirectory.ts': 1 }
 
   const found = new Map()
   for (const name of readdirSync(HOOKS)) {
     if (!name.endsWith('.ts')) continue
     const src = readFileSync(new URL(name, HOOKS), 'utf8')
     const reads = (src.match(READ) ?? []).length
-    if (reads === 0) continue
-    found.set(name, { reads, filters: (src.match(FILTER) ?? []).length })
+    const rpcs = (src.match(DISCOVER) ?? []).length
+    if (reads === 0 && rpcs === 0) continue
+    found.set(name, { reads, rpcs, filters: (src.match(FILTER) ?? []).length })
   }
 
   const unclassified = [...found.keys()].filter((f) => !(f in ROLE))
@@ -1389,24 +1404,21 @@ check(
   const discovery = [...found].filter(([f]) => ROLE[f] === 'discovery')
   const attribution = [...found].filter(([f]) => ROLE[f] === 'attribution')
 
-  // 🔴 Per READ, not per file. useMemberSearch asks the same question twice — a cross-slice
-  // branch and a one-slice branch — and a filter on one of them leaves the gap open in the
-  // other, which is precisely the shape of bug this repo keeps finding.
-  const unfiltered = discovery.filter(([, v]) => v.filters !== v.reads)
-  check(83, `every DISCOVERY read hides suspended members (${discovery.reduce((n, [, v]) => n + v.reads, 0)} read(s) across ${discovery.length} file(s))`,
-    discovery.length > 0 && unfiltered.length === 0,
+  const offRoute = discovery.filter(([f, v]) => v.reads !== 0 || v.rpcs !== DISCOVERY_CALLS[f])
+  check(83, `every DISCOVERY read goes through discoverable_members, which hides suspended members (${discovery.reduce((n, [, v]) => n + v.rpcs, 0)} call(s) across ${discovery.length} file(s))`,
+    discovery.length > 0 && offRoute.length === 0,
     discovery.length === 0
       ? 'no discovery reader was found at all — see 82; this assertion proved nothing.'
-      : `${unfiltered.map(([f, v]) => `${f}: ${v.reads} read(s), ${v.filters} filtered`).join('\n          ')}\n          A suspended member is back in the add-a-friend list. Every read in the file needs\n          .not('is_suspended', 'is', true), not just the first one.`)
+      : `${offRoute.map(([f, v]) => `${f}: ${v.rpcs} discoverable_members call(s) (want ${DISCOVERY_CALLS[f]}), ${v.reads} direct table read(s) (want 0)`).join('\n          ')}\n          A direct read here either shows suspended members again or, with a client-side\n          is_suspended filter, fails with 42501 since CA_0750. Every branch needs the RPC.`)
 
-  const overFiltered = attribution.filter(([, v]) => v.filters > 0)
+  const overFiltered = attribution.filter(([, v]) => v.filters > 0 || v.rpcs > 0)
   check(84, `no ATTRIBUTION read hides them (${attribution.reduce((n, [, v]) => n + v.reads, 0)} read(s) across ${attribution.length} file(s))`,
     attribution.length > 0 && overFiltered.length === 0,
     attribution.length === 0
       ? 'no attribution reader was found at all — see 82; this assertion proved nothing.'
-      : `${overFiltered.map(([f, v]) => `${f}: ${v.filters} suspension filter(s)`).join('\n          ')}\n          This takes a suspended member's NAME off their own past posts, which stay in the\n          feed because suspension is not deletion — in public, to readers with no account.\n          The words remain and the author disappears. Revert it: the split is deliberate.`)
+      : `${overFiltered.map(([f, v]) => `${f}: ${v.filters} suspension filter(s), ${v.rpcs} discoverable_members call(s)`).join('\n          ')}\n          This takes a suspended member's NAME off their own past posts, which stay in the\n          feed because suspension is not deletion — in public, to readers with no account.\n          The words remain and the author disappears. Revert it: the split is deliberate.`)
 
-  // 🔴 The pagination the filter would otherwise break, silently. useMemberDirectory pages
+  // 🔴 The pagination a filter would otherwise break, silently. useMemberDirectory pages
   // on slice_members and filters the profiles AFTERWARDS, so a full page of 50 memberships
   // can return 49 people — and "a short page is the last page" then stops the list at the
   // first suspended member in user_id order, hiding every member after them. Paginate on
@@ -1418,8 +1430,54 @@ check(
       `fetched-rule ${/lastPage\.fetched\s*<\s*PAGE_LIMIT/.test(src)}, length-rule still present ${/lastPage\.length/.test(src)}\n          With the suspension filter in place, lastPage.length < PAGE_LIMIT ends the list early.`)
     check(86, 'CONTROL: the file this reads really is the directory hook (a renamed file would pass 85 on an empty string)',
       // A fresh, NON-GLOBAL regex: `.test` on a /g regex carries lastIndex between calls.
-      /useInfiniteQuery/.test(src) && /\.from\(\s*'connected_profiles'\s*\)/.test(src),
-      'useMemberDirectory.ts no longer contains useInfiniteQuery and a connected_profiles read. 85 is asserting about the wrong file.')
+      /useInfiniteQuery/.test(src) && /\.rpc\(\s*'discoverable_members'/.test(src),
+      'useMemberDirectory.ts no longer contains useInfiniteQuery and a discoverable_members call. 85 is asserting about the wrong file.')
+  }
+
+  // 87 — what CA_0750 refuses. A direct read of connected_profiles that selects or filters
+  // account_standing, is_suspended, updated_at or ui_theme — or selects `*` — fails with
+  // 42501 for every signed-in member, own row included. Nothing at build time sees that: the
+  // client is untyped and the request is a string. So scan each direct read's chain.
+  // The chain is the text from `.from('connected_profiles')` to the end of the statement
+  // (the next blank line, `if (`, `return`, or `const `), with `//` comments removed.
+  const REFUSED = /\b(account_standing|is_suspended|updated_at|ui_theme)\b|select\(\s*'\*'/
+  function refusedReads(src) {
+    const hits = []
+    for (const m of src.matchAll(READ)) {
+      const rest = src.slice(m.index)
+      const end = rest.search(/\n\s*\n|\n\s*(if \(|return\b|const )/)
+      const chain = (end === -1 ? rest : rest.slice(0, end)).replace(/\/\/[^\n]*/g, '')
+      const bad = chain.match(REFUSED)
+      if (bad) hits.push(bad[0])
+    }
+    return hits
+  }
+  // The control first: the scanner must fail on the shape it exists to catch, and on the
+  // old useProfile line verbatim. A scanner that never matches would pass 87 forever.
+  const planted = [
+    ".from('connected_profiles')\n  .select('user_id, display_name, avatar_url, tier, is_suspended, account_standing')\n  .eq('user_id', id)",
+    ".from('connected_profiles')\n  // a comment naming is_suspended is fine\n  .select('user_id')\n  .not('is_suspended', 'is', true)",
+    ".from('connected_profiles').select('*')",
+  ]
+  const clean = ".from('connected_profiles')\n  // is_suspended named only in a comment\n  .select('user_id, display_name, avatar_url, tier, created_at')\n\nconst x = 'is_suspended'"
+  const controlOk = planted.every((p) => refusedReads(p).length === 1) && refusedReads(clean).length === 0
+  const offenders = []
+  for (const name of readdirSync(new URL('../src/', import.meta.url), { recursive: true })) {
+    if (!/\.(ts|tsx)$/.test(name)) continue
+    const hits = refusedReads(readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8'))
+    if (hits.length) offenders.push(`${name}: ${hits.join(', ')}`)
+  }
+  check(87, 'no direct connected_profiles read in src selects or filters a column CA_0750 refuses (account_standing, is_suspended, updated_at, ui_theme, *)',
+    controlOk && offenders.length === 0,
+    controlOk
+      ? `${offenders.join('\n          ')}\n          Each of these is a 42501 for every signed-in member. Own standing comes from the\n          my_profile_standing RPC; another member's from nowhere.`
+      : 'CONTROL FAILED: the scanner missed a planted refused read, or flagged a clean one. 87 proves nothing until it is fixed.')
+
+  {
+    const src = readFileSync(new URL('useProfile.ts', HOOKS), 'utf8')
+    check(88, "useProfile reads the viewer's own standing through my_profile_standing (writeGate's third input)",
+      /\.rpc\(\s*'my_profile_standing'\s*\)/.test(src) && /is_suspended:/.test(src),
+      'useProfile.ts no longer calls my_profile_standing, or no longer sets is_suspended on the profile it returns.\n          AppShell reads viewerProfile.is_suspended; without it a suspended member meets the generic notice.')
   }
 }
 
