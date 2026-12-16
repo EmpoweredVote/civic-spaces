@@ -381,7 +381,8 @@ active tab (`SliceSelector` does this) or wrap it so the hook still runs uncondi
 (`ActiveHeroBanner`, `SliceNewsWidget`).
 
 🔴 **A `42501` from a write is not just an error to display — it closes the door.**
-`profile.is_suspended` is read from our `civic_spaces.connected_profiles` mirror, which
+`profile.is_suspended` is read from our `civic_spaces.connected_profiles` mirror (through the
+`my_profile_standing` RPC since 2026-12-16 — see "Five columns" below), which
 is **not** the suspension: `connect.connected_profiles.account_standing` is, and ours is
 written after it inside a `try/catch` that logs and never rethrows (ev-accounts reply 12
 §1, measured). So a suspended member can hold a page whose every control says they may
@@ -424,18 +425,39 @@ purposes apart, which is the whole reason this lives in the client. `useFriends`
 `useProfileById` are **undecided** product calls and are asserted in neither direction;
 `useProfile` is the viewer reading themselves (`writeGate`'s third input, above).
 
-The filter is `.not('is_suspended', 'is', true)` — `IS NOT TRUE`, matching every public RPC,
-and the form that fails **open**. Hiding an active member cannot happen: `connect` is written
-before our mirror in a `try/catch` that never rethrows, so `true` implies genuinely suspended.
-🔴 **`check:write-access` 82–86 pins all of it, and 82 is the one that matters**: it
+The filter is `is_suspended IS NOT TRUE`, matching every public RPC, and the form that fails
+**open**. Hiding an active member cannot happen: `connect` is written before our mirror in a
+`try/catch` that never rethrows, so `true` implies genuinely suspended. Since 2026-12-16 it runs
+**on the server**, inside the `discoverable_members` RPC (ev-accounts `CA_0749`), not as a
+client `.not(…)` — see "Five columns" below for why the client cannot apply it any more.
+🔴 **`check:write-access` 82–88 pins all of it, and 82 is the one that matters**: it
 **enumerates** the readers from `src/hooks` and fails on any file it has not been told about —
 our own note 14 first counted this surface by hand, said seven, and missed `useThread`'s two.
-83 fails if a discovery read loses the filter, 84 if an attribution read gains one, and
+83 fails if a discovery read stops going through the RPC, 84 if an attribution read gains a
+filter or the RPC, and
 🔴 **85 guards the pagination the filter would otherwise break silently**: `useMemberDirectory`
 pages on `slice_members` and filters profiles **afterwards**, so "a short page is the last
 page" would stop the directory at the first suspended member in `user_id` order and hide
 everyone after them. Page on what the paged query **read** (`lastPage.fetched`), never on what
 survived the filter.
+
+🔴 **Five columns: a signed-in member reads only `user_id`, `display_name`, `avatar_url`, `tier`
+and `created_at` of `connected_profiles` (audit D4-06, ev-accounts `CA_0749` + `CA_0750`,
+2026-12-16).** `account_standing`, `is_suspended`, `updated_at` and `ui_theme` are refused to
+`authenticated` for **every** row, the member's own included — a column grant cannot say "your
+own row only". Two consequences, both easy to reintroduce:
+- **Selecting OR filtering a refused column is a `42501` for the whole request.** Postgres needs
+  read permission on a column to use it in a `WHERE`, not only to return it, which is why the
+  discovery filter had to move into `discoverable_members`. `select('*')` fails too.
+- **The viewer's own standing comes from `my_profile_standing()`** (no argument; it reads the
+  caller's row by the JWT). `useProfile` merges it into the profile; `writeGate` is unchanged.
+  `check:write-access` **87** scans every direct read in `src` for a refused column (with a
+  planted control that must fail first) and **88** pins `useProfile`'s RPC.
+- The `public.connected_profiles` view is `security_invoker` and names the refused columns, so it
+  is now **wholly** unreadable to `authenticated`, granted columns included — Postgres checks every
+  column a view names. Nothing reads it as a member; read the `civic_spaces` table.
+Both RPCs are `SECURITY DEFINER`, revoked from `PUBLIC` and `anon`, granted to `authenticated`
+only, so `check:anon-read` 3a's four-RPC set is unchanged.
 
 🔴 **The null-reason sentence is SURFACE-AWARE**: `replyClosedFallbackSentence()` in
 `writeAccess.ts` — "Posting is not available here." on the feed, "Replying is not available
@@ -488,9 +510,10 @@ replying, no thread label may name posting.
   driven on a fresh clone. It drives the **error path**. `is_suspended` is false for every
   row in production and the gate's input is another team's table, so **nothing in this
   repo is evidence that an end-to-end suspension renders correctly** — do not let a green
-  run be written down as one. `check:write-access` 64–81, 77a–77g and 82–86 cover the pure half
+  run be written down as one. `check:write-access` 64–81, 77a–77g and 82–88 cover the pure half
   (the gate's arithmetic and the two fallback sentences), and `check:write-refusal`
-  **section 4** covers the wire: it route-intercepts our own `connected_profiles` request,
+  **section 4** covers the wire: it route-intercepts our own `connected_profiles` request and
+  the `my_profile_standing` RPC (which carries the standing since 2026-12-16),
   hands the shell a true `is_suspended`, and reads the feed and the thread, with an
   active-arm control first. 🔴 That is evidence the INPUT PATH renders right, and still not
   evidence of an end-to-end suspension — the rest of that chain is ev-accounts'.

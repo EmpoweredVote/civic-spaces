@@ -62,10 +62,18 @@ export function useMemberDirectory(sliceId: string | null) {
         // decision, never a new grant.
         // DOES NOT RUN. AppShell gates the whole panel on isAuthenticated AND on the
         // member's own slices. It reads slice_members — who lives where — which D-34
-        // withholds from readers with no account outright, counts included.
-        .from('connected_profiles')
-        .select('user_id, display_name, avatar_url, tier')
-        .in('user_id', userIds)
+        // withholds from readers with no account outright, counts included. anon holds
+        // no EXECUTE on discoverable_members either.
+        //
+        // 🔴 discoverable_members (ev-accounts CA_0749) applies the suspension filter on
+        // the SERVER, ordered by display_name, at most 50 rows (= PAGE_LIMIT, so a page
+        // of ids is never cut short). It moved there from a client-side
+        // `.not('is_suspended', …)` because since CA_0750 (audit D4-06) a signed-in
+        // member may not read another member's is_suspended at all — and Postgres
+        // needs read permission on a column to FILTER on it, not only to return it.
+        // Everything below about WHERE the filter belongs still holds; only the place
+        // it runs changed.
+        .rpc('discoverable_members', { p_user_ids: userIds, p_limit: PAGE_LIMIT })
         // 🔴 DISCOVERY SURFACE, so a suspended member is hidden here. Suspension stops a
         // member writing; until 2026-12-14 it did not take them off the add-a-friend list,
         // so the people who reported someone could still find and add them (accounts note
@@ -84,13 +92,11 @@ export function useMemberDirectory(sliceId: string | null) {
         // in a try/catch that never rethrows, so `true` implies genuinely suspended. The
         // residual false negatives leave a suspended member visible, which is exactly
         // today's behaviour — strictly an improvement, and it can strand nobody.
-        .not('is_suspended', 'is', true)
-        .order('display_name', { ascending: true })
 
       if (profilesError) throw profilesError
 
       return {
-        members: (profiles ?? []).map((p) => ({
+        members: ((profiles ?? []) as MemberProfile[]).map((p) => ({
           user_id: p.user_id,
           display_name: p.display_name,
           avatar_url: p.avatar_url,
