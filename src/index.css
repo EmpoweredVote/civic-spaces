@@ -16,6 +16,10 @@
      gray-900) and for non-text decoration. */
   --color-brand-coral:      #FF5740;
   --color-brand-coral-text: #CC4633;
+  /* Coral background tint, the coral analogue of brand-muted. Light surfaces
+     only: it has no dark pair, and the one surface using it has no dark variants
+     at all (see UserProfileCard). */
+  --color-brand-coral-muted: #FFF0EE;
 
   /* EV yellow (not Tailwind's yellow-400, #FACC15). 1.46:1 on white, so a yellow
      control needs its own edge in light mode. */

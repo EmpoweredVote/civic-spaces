@@ -55,7 +55,9 @@ export default function UserProfileCard({ isOpen, onClose, userId }: UserProfile
     )
   }
 
-  const containerStyle = isEmpowered ? { backgroundColor: '#FFF0EE' } : undefined
+  const containerStyle = isEmpowered
+    ? { backgroundColor: 'var(--color-brand-coral-muted)' }
+    : undefined
 
   return (
     <Sheet isOpen={isOpen} onClose={onClose} snapPoints={[0.45]} initialSnap={0}>
