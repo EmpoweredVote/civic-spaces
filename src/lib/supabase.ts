@@ -6,7 +6,7 @@ import { freshAccessToken, refreshingFetch } from './auth'
 // populated dashboard with no backend at all. Any real deployment sets both;
 // the warning makes a missing var loud rather than silent.
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://placeholder.supabase.co'
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'placeholder-anon-key'
+export const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'placeholder-anon-key'
 
 if (!import.meta.env.VITE_SUPABASE_URL || !import.meta.env.VITE_SUPABASE_ANON_KEY) {
   console.warn(
@@ -33,6 +33,13 @@ if (!import.meta.env.VITE_SUPABASE_URL || !import.meta.env.VITE_SUPABASE_ANON_KE
 // production. The anon key is the token PostgREST maps to the `anon` role, which is
 // exactly what holds EXECUTE on those four and nothing else. check:anon-read missed
 // it because it calls PostgREST directly with the anon key, not through this client.
+//
+// 🔴 Realtime does NOT follow this callback on its own. createClient calls it once, at
+// module load, and passes the answer to `realtime.setAuth(token)` as a fixed ("manual")
+// token that realtime-js never refreshes — the anon key, whenever the session arrived
+// later. `startNotificationWatch` (src/lib/realtimeNotifications.ts) calls
+// `realtime.setAuth()` with no argument before it subscribes, which puts the socket back
+// on this callback. Any future Realtime subscription must go through it, or do the same.
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   accessToken: async () => (await freshAccessToken()) || supabaseAnonKey,
   global: { fetch: refreshingFetch },

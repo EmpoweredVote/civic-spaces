@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect } from 'react'
 import { supabase } from '../lib/supabase'
+import { useMemberChannel } from './useMemberChannel'
 import type { BoostedPostWithAuthor } from '../types/database'
 import type { BoostedFeedCursor } from '../lib/cursors'
 import { isMockSliceId, getMockBoostedFeedPage } from '../lib/devMockData'
@@ -64,28 +64,16 @@ export function useBoostedFeed(sliceId: string | null) {
   const queryClient = useQueryClient()
 
   // Realtime invalidation — invalidate on any post change in this slice
-  useEffect(() => {
-    // Fixture slices have no rows to watch, and their join fails the slice_id filter check.
-    if (!sliceId || isMockSliceId(sliceId)) return
-    const channel = supabase
-      .channel(`boosted-feed-${sliceId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'civic_spaces',
-          table: 'posts',
-          filter: `slice_id=eq.${sliceId}`,
-        },
-        () => {
-          queryClient.invalidateQueries({ queryKey: ['boosted-feed', sliceId] })
-        },
-      )
-      .subscribe()
-    return () => {
-      supabase.removeChannel(channel)
-    }
-  }, [sliceId, queryClient])
+  // Fixture slices have no rows to watch, and their join fails the slice_id filter check.
+  // useMemberChannel opens nothing without a member token (src/lib/realtimeAuth.ts).
+  useMemberChannel(
+    sliceId && !isMockSliceId(sliceId)
+      ? { name: `boosted-feed-${sliceId}`, table: 'posts', filter: `slice_id=eq.${sliceId}` }
+      : null,
+    () => {
+      queryClient.invalidateQueries({ queryKey: ['boosted-feed', sliceId] })
+    },
+  )
 
   return useInfiniteQuery<
     BoostedPostWithAuthor[],
