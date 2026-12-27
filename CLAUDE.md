@@ -681,6 +681,43 @@ two PostGIS views, left alone on purpose), while `authenticated` is unchanged at
 in `public` arrives anon-readable exactly as these did. `npm run check:grants` reads the catalog.
 `public.users_public` is deliberately left alone: it reads a `users` table this app does not own.
 
+🔴 **"Empowered badge" names two unrelated things, and confusing them nearly shipped a design
+decision (2026-12-16).** `EmpoweredBadge.tsx` is an **account-tier mark**. All nine of its call
+sites gate on `tier === 'empowered'` — the tier derived from an active `empower.empowered_profiles`
+row, under the live `CHECK (tier IN ('connected','inform','empowered'))` that
+`AccountsExplainer.tsx` already documents in this repo. The clearest proof is `ProfileHeader.tsx`,
+where the component **is one arm of a tier switch**: `TierBadge` returns it for `empowered` and a
+"Connected" pill for `connected`.
+
+⚠ **Eight of those nine call sites are live — `UserProfileCard.tsx` has NO importers** and is
+tree-shaken out of the bundle entirely; none of its strings reach `dist` (measured 2026-12-16). It
+is the most tempting file to cite, because it names the tier outright (`'Empowered Civic Leader'`
+against `'Connected'`, line 99) and because it holds the only raw hex in `src/`. Reason about live
+behaviour from the other eight, and run `grep -rn UserProfileCard src` before treating anything in
+it as evidence.
+
+It is **not** part of
+[`EmpoweredVote/empowered-badges`](https://github.com/EmpoweredVote/empowered-badges), which is a
+separate learning product: lessons with a `KnowledgeCheck`, and a merit badge earned by passing
+one (`BadgeHub`, `BadgeEarned`, a single module in `housingModuleData.ts`). **No badge has been
+created there**, and no human has committed to it since 2026-12-01 — everything newer is
+dependabot, so a recent push date on that repo means nothing.
+
+The confusion is cheap to fall into and was not cheap to hold: #233 argued a contrast fix to
+`EmpoweredBadge` on the premise that it would "set the visual language of an undesigned badge
+system." It would not have. The mark carries a fully specified tier, and the explainer
+documenting that tier sits in the same directory as the component. **Read the call sites before
+reasoning about what this component means**, and never treat the two products' badges as one
+system.
+
+🟢 **The fix landed anyway, on its own merits — #233 merged 2026-12-16 as `993acf7`** — and that
+is the part worth keeping: it holds contrast measurements for the star against every surface it
+paints on, resolved through a canvas against rendered pixels rather than assumed from the
+Tailwind scale. `text-red-500` measured **2.74:1 on `gray-700`**, under the 3:1 floor WCAG 1.4.11
+sets for a graphic that carries meaning. It is now `text-brand-coral-text dark:text-brand-coral`,
+whose worst surface is 3.78:1 in light and 3.28:1 in dark. A wrong premise sat on top of a real
+defect, which is why the premise had to be answered rather than the PR closed.
+
 ## Talking to the rest of the platform
 
 | Need | Source |
