@@ -703,17 +703,20 @@ one (`BadgeHub`, `BadgeEarned`, a single module in `housingModuleData.ts`). **No
 created there**, and no human has committed to it since 2026-12-01 — everything newer is
 dependabot, so a recent push date on that repo means nothing.
 
-The confusion is cheap to fall into and was not cheap to hold: #233 argued, and then parked, a
-contrast fix to `EmpoweredBadge` on the premise that it would "set the visual language of an
-undesigned badge system." It would not have. The mark carries a fully specified tier, and the
-explainer documenting that tier sits in the same directory as the component. **Read the call
-sites before reasoning about what this component means**, and never treat the two products'
-badges as one system.
+The confusion is cheap to fall into and was not cheap to hold: #233 argued a contrast fix to
+`EmpoweredBadge` on the premise that it would "set the visual language of an undesigned badge
+system." It would not have. The mark carries a fully specified tier, and the explainer
+documenting that tier sits in the same directory as the component. **Read the call sites before
+reasoning about what this component means**, and never treat the two products' badges as one
+system.
 
-What the parked PR is still good for: it holds contrast measurements for the star against every
-surface it paints on, sampled from rendered PNGs rather than assumed from the Tailwind scale.
-`text-red-500` measures **2.74:1 on `gray-700`**, under the 3:1 floor for a graphic that carries
-meaning. That defect is real and independent of the naming question.
+🟢 **The fix landed anyway, on its own merits — #233 merged 2026-12-16 as `993acf7`** — and that
+is the part worth keeping: it holds contrast measurements for the star against every surface it
+paints on, resolved through a canvas against rendered pixels rather than assumed from the
+Tailwind scale. `text-red-500` measured **2.74:1 on `gray-700`**, under the 3:1 floor WCAG 1.4.11
+sets for a graphic that carries meaning. It is now `text-brand-coral-text dark:text-brand-coral`,
+whose worst surface is 3.78:1 in light and 3.28:1 in dark. A wrong premise sat on top of a real
+defect, which is why the premise had to be answered rather than the PR closed.
 
 ## Talking to the rest of the platform
 
