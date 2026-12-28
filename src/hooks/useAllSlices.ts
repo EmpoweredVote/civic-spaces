@@ -2,10 +2,12 @@ import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import type { SliceType, SliceInfo } from '../types/database'
 import { buildSliceRecord } from '../lib/sliceRecord'
-import { isSyntheticUserId, MOCK_SLICES } from '../lib/devMockData'
+import { isSyntheticUserId, MOCK_SLICES, MOCK_SLICES_BY_ID } from '../lib/devMockData'
 
 interface UseAllSlicesResult {
   slices: Partial<Record<SliceType, SliceInfo>>
+  /** Every slice the member holds, keyed by id — the only way to reach a community's. */
+  slicesById: Partial<Record<string, SliceInfo>>
   hasJurisdiction: boolean
   isLoading: boolean
   /** The slices query FAILED, as distinct from "this member holds none". */
@@ -14,6 +16,7 @@ interface UseAllSlicesResult {
 
 async function fetchAllSlicesData(userId: string): Promise<{
   slices: Partial<Record<SliceType, SliceInfo>>
+  slicesById: Partial<Record<string, SliceInfo>>
   hasJurisdiction: boolean
 }> {
   try {
@@ -28,8 +31,8 @@ async function fetchAllSlicesData(userId: string): Promise<{
 
     if (!memberships || memberships.length === 0) {
       return isSyntheticUserId(userId)
-        ? { slices: MOCK_SLICES, hasJurisdiction: true }
-        : { slices: {}, hasJurisdiction: false }
+        ? { slices: MOCK_SLICES, slicesById: MOCK_SLICES_BY_ID, hasJurisdiction: true }
+        : { slices: {}, slicesById: {}, hasJurisdiction: false }
     }
 
     const sliceIds = memberships.map((m) => m.slice_id)
@@ -59,7 +62,7 @@ async function fetchAllSlicesData(userId: string): Promise<{
     // collide with these reserved strings, so this is safe in production
     // too, and never overrides a real user's real data.
     if (isSyntheticUserId(userId)) {
-      return { slices: MOCK_SLICES, hasJurisdiction: true }
+      return { slices: MOCK_SLICES, slicesById: MOCK_SLICES_BY_ID, hasJurisdiction: true }
     }
     throw err
   }
@@ -74,6 +77,7 @@ export function useAllSlices(userId: string | null): UseAllSlicesResult {
 
   return {
     slices: data?.slices ?? {},
+    slicesById: data?.slicesById ?? {},
     hasJurisdiction: data?.hasJurisdiction ?? false,
     isLoading,
     /**

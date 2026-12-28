@@ -1504,6 +1504,42 @@ check(
     'A community must never be anon-readable (D-28) and must never split.')
 }
 
+// 92 — the rename, held where it can be held. "Volunteer team" was six hardcoded
+// strings across AppShell, NavSidebar, SliceTabBar, useJurisdictionName, geoidToWiki
+// and sliceCopy; a community's name is now a column, and the rename to "EV Volunteer
+// Team" is a row value. A literal here is that bug coming back — and coming back
+// quietly, since nothing else in the build can see a string.
+{
+  const src = []
+  for (const name of readdirSync(new URL('../src/', import.meta.url), { recursive: true })) {
+    if (!/\.(ts|tsx)$/.test(name)) continue
+    src.push([name, readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8')])
+  }
+  // Comments are stripped first: half the files here explain this very rule, and a
+  // guard that cannot tell a rule from a violation teaches people to delete the rule.
+  const stripComments = (text) =>
+    text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
+  // Not devMockData: its MOCK_COMMUNITIES fixture is the dev copy of the ROW, which is
+  // where the name belongs. Everything else must read it.
+  const NAME = /['"`](Volunteer team|EV Volunteer Team)['"`]/
+  const offenders = src
+    .filter(([name]) => !/devMockData\.ts$/.test(name))
+    .filter(([, text]) => NAME.test(stripComments(text)))
+    .map(([name]) => name)
+
+  // Two controls, because a scanner that matches nothing passes this forever: the
+  // literal must be caught in code, and must NOT be caught in a comment about it.
+  const controlOk =
+    NAME.test(stripComments("const x = { label: 'Volunteer team' }")) &&
+    !NAME.test(stripComments("/* the 'EV Volunteer Team' rename */\n// was 'Volunteer team'\n"))
+
+  check(92, 'no community display name is hardcoded in src (it comes from communities.name)',
+    controlOk && offenders.length === 0,
+    controlOk
+      ? `${offenders.join(', ')}\n          A community's name is a column. A literal here is the rename bug returning.`
+      : 'CONTROL FAILED: the scanner no longer catches a planted literal, or now catches a comment. 92 proves nothing until it is fixed.')
+}
+
 // 93 — C10, the stranded community-only member. The slices RECORD is keyed by slice
 // type, and `hasAnySlices` (AppShell) is `Object.keys(slices).length > 0`, which is
 // what decides whether /assign is ever called. A community left in that record makes

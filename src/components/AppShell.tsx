@@ -65,7 +65,9 @@ import { ThemeToggle } from './ThemeToggle'
 import { ProfileMenu } from './ProfileMenu'
 import { SliceSelector } from './SliceSelector'
 import { CivicSpacesMark } from './CivicSpacesMark'
-import type { TabKey, SliceType, SliceInfo } from '../types/database'
+import type { TabKey, GeoTabKey, SliceType, SliceInfo, CommunityInfo } from '../types/database'
+import { parseCommunityTab, isCommunityTab } from '../lib/communityTabs'
+import { useCommunities } from '../hooks/useCommunities'
 import type { ExploreTopic } from '../types/explore'
 import type { ComponentProps } from 'react'
 
@@ -81,12 +83,15 @@ import type { ComponentProps } from 'react'
 function ActiveHeroBanner({
   slice,
   fallbackName,
+  communityIconUrl = null,
   viewingSliceId,
   nextElection,
   isSampleData,
 }: {
   slice: SliceInfo
   fallbackName: string
+  /** The open community's mark, where it has one. Null on every geographic tab. */
+  communityIconUrl?: string | null
   /** The shard on screen — the member's own, or a sibling they are browsing read-only. */
   viewingSliceId: string
   nextElection: NextElection | null | undefined
@@ -131,6 +136,7 @@ function ActiveHeroBanner({
       sliceType={slice.sliceType}
       geoid={slice.geoid}
       sliceName={displayName}
+      communityIconUrl={communityIconUrl}
       levelLabel={fallbackName}
       memberCount={memberCount}
       population={population}
@@ -219,8 +225,13 @@ function ActiveFeedSearch({
  * per-row shape NavSidebar's GeoNavItem uses — never inside the panel, which is
  * mounted six times. null while the name is still the generic tab label.
  */
-function NamedFeedPanel({ slice, ...props }: { slice: SliceInfo } & ComponentProps<typeof SliceFeedPanel>) {
-  const fallback = TAB_LABELS[slice.sliceType]
+function NamedFeedPanel({
+  slice,
+  fallbackName,
+  ...props
+}: { slice: SliceInfo; fallbackName?: string } & ComponentProps<typeof SliceFeedPanel>) {
+  // A community passes its own name; a geographic slice has a level label.
+  const fallback = fallbackName ?? levelLabelFor(slice.sliceType)
   const name = useSliceNavLabel(slice, fallback)
   return <SliceFeedPanel {...props} sliceType={slice.sliceType} placeName={name !== fallback ? name : null} />
 }
@@ -241,7 +252,7 @@ function ActiveEventsWidget({
   // The meetings API is keyed by city name + state, so only a city whose name resolved.
   const city = slice.sliceType === 'city' && name !== fallbackName ? name : null
   const { meetings, isLoading: meetingsLoading } = useUpcomingMeetings(city, city ? stateAbbrevFromGeoid(slice.geoid) : null)
-  if (slice.sliceType === 'volunteer') return null
+  if (slice.sliceType === 'volunteer' || slice.sliceType === 'community') return null
   return (
     <UpcomingEventsWidget
       placeName={name}
@@ -277,7 +288,9 @@ const PHOTO_SLICE_ORDER: SliceType[] = ['city', 'county', 'state', 'federal']
  * photograph from inside that state for a statewide question is a design call rather
  * than a mismatch — 16-04 said so and nothing here contradicts it.
  */
-const PLACELESS_TABS = new Set<TabKey>(['federal', 'unified', 'volunteer'])
+function isPlacelessTab(tab: TabKey): boolean {
+  return tab === 'federal' || tab === 'unified' || isCommunityTab(tab)
+}
 
 /**
  * The featured card borrows a credited place photo, but never the one `HeroBanner` is
@@ -294,7 +307,7 @@ function photoSliceFor(
   currentSlice: SliceInfo,
   activeTab: TabKey,
 ): SliceInfo | null {
-  if (PLACELESS_TABS.has(activeTab)) return null
+  if (isPlacelessTab(activeTab)) return null
   if (currentSlice.sliceType !== activeTab) return currentSlice
   for (const key of PHOTO_SLICE_ORDER) {
     const candidate = slices[key]
@@ -394,7 +407,7 @@ function ActiveExplore({
   /** False while the right sidebar is collapsed, so "What's new" shows inline instead. */
   whatsNewInSidebar: boolean
 }) {
-  const label = TAB_LABELS[activeSlice.sliceType]
+  const label = levelLabelFor(activeSlice.sliceType)
   const name = useJurisdictionName(activeSlice, label)
   // Meetings are a city API and nothing else: only a resolved city name is a query it
   // accepts, so every other tab passes null and the agenda module simply has no source.
@@ -446,14 +459,14 @@ function ActiveExplore({
   // only used when photoSlice says there is a photo worth borrowing.
   const photoSource = photoSlice ?? activeSlice
   const hero = useHeroBanner(photoSource)
-  const photoName = useJurisdictionName(photoSource, TAB_LABELS[photoSource.sliceType])
+  const photoName = useJurisdictionName(photoSource, levelLabelFor(photoSource.sliceType))
   const featuredPhoto = photoSlice && hero?.url && hero.credit && !photoSlice.photoUrl
     ? { url: hero.url, credit: hero.credit, alt: `${photoName}` }
     : null
   // Where a topic opened on THIS tab starts its conversation. The draft key carries the
   // same (sliceType, geoid), and AppShell re-checks it with canPostDraft before posting.
   const destination = useMemo(
-    () => (destinationEnabled ? { sliceId: activeSlice.id, tab: activeSlice.sliceType, name } : null),
+    () => (destinationEnabled ? { sliceId: activeSlice.id, tab: activeSlice.sliceType as TabKey, name } : null),
     [destinationEnabled, activeSlice.id, activeSlice.sliceType, name],
   )
   return (
@@ -624,7 +637,7 @@ function nationalSlices(
 }
 
 /** Most local first — a place's own tab, before the ones it sits inside. */
-const MOST_LOCAL_ORDER: TabKey[] = ['city', 'county', 'state', 'federal', 'unified']
+const MOST_LOCAL_ORDER: GeoTabKey[] = ['city', 'county', 'state', 'federal', 'unified']
 
 /**
  * The tab a newly named place should open on.
@@ -634,7 +647,7 @@ const MOST_LOCAL_ORDER: TabKey[] = ['city', 'county', 'state', 'federal', 'unifi
  * answer to "show me Asheville" is a banner reading "United States of America".
  * A true page about the wrong thing is still the wrong answer.
  */
-function mostLocalTab(slices: Partial<Record<SliceType, SliceInfo>>): TabKey | null {
+function mostLocalTab(slices: Partial<Record<SliceType, SliceInfo>>): GeoTabKey | null {
   for (const tab of MOST_LOCAL_ORDER) {
     if (slices[tab]) return tab
   }
@@ -645,60 +658,73 @@ type ActivePanel = 'friends' | 'directory' | null
 
 const FEED_TABS = ['city', 'county', 'state', 'federal', 'unified'] as const
 
-const TAB_LABELS: Record<TabKey, string> = {
+/**
+ * The generic label for each geographic level. 🔴 A COMMUNITY HAS NO ENTRY HERE and
+ * must never gain one: its label is `communities.name`, a row value, which is what
+ * makes "EV Volunteer Team" a rename rather than six edits. `check:write-access` 92
+ * fails on a community name written as a literal anywhere in `src/`.
+ */
+const TAB_LABELS: Record<GeoTabKey, string> = {
   city: 'City',
   county: 'County',
   state: 'State',
   federal: 'Federal',
   unified: 'Unified',
-  volunteer: 'Volunteer team',
 }
 
-const ALL_TAB_KEYS: TabKey[] = ['city', 'county', 'state', 'federal', 'unified', 'volunteer']
+/** The generic level label for a slice. '' for a community, which is named, not levelled. */
+function levelLabelFor(sliceType: SliceType): string {
+  return TAB_LABELS[sliceType as GeoTabKey] ?? ''
+}
+
+const GEO_TAB_KEYS: GeoTabKey[] = ['city', 'county', 'state', 'federal', 'unified']
+
+/**
+ * EV Volunteers' slug — the one community with a bespoke surface (`VolunteerHub`'s
+ * quick starts). 🔴 A SLUG, not a name: `communities.slug` is an identifier and
+ * `communities.name` is a display string the team may change. Nothing else in the
+ * shell knows one community from another, and nothing else should.
+ */
+const EV_VOLUNTEERS_SLUG = 'ev-volunteers'
+
+/** Is this tab key one the member can actually open? */
+function isKnownTabKey(key: string | null, communities: readonly CommunityInfo[]): key is TabKey {
+  if (!key) return false
+  const communityId = parseCommunityTab(key)
+  if (communityId) return communities.some((c) => c.id === communityId)
+  return (GEO_TAB_KEYS as string[]).includes(key)
+}
 
 /** A /post link followed while signed out, replayed once the session exists. */
 const PENDING_POST_KEY = 'cs_pending_post'
 
-const INITIAL_POST_IDS: Record<TabKey, string | null> = {
-  city: null,
-  county: null,
-  state: null,
-  federal: null,
-  unified: null,
-  volunteer: null,
-}
+/**
+ * 🔴 PARTIAL, and empty, since Phase 20. These were exhaustive records over a closed
+ * six-literal `TabKey`; a community key is an id, so no literal table can hold one.
+ * An absent entry means the default — which is what every one of these held anyway:
+ * no open thread, no sibling override, 'new', not scrolling to the latest. Read them
+ * with the default spelled out (`?? null`, `?? 'new'`, `?? false`), never bare.
+ */
+const INITIAL_POST_IDS: Partial<Record<TabKey, string | null>> = {}
 
-/** Which sibling each tab is currently showing; null means the member's own. */
-const INITIAL_VIEWING: Record<TabKey, SiblingSlice | null> = {
-  city: null,
-  county: null,
-  state: null,
-  federal: null,
-  unified: null,
-  volunteer: null,
-}
+/** Which sibling each tab is currently showing; absent/null means the member's own. */
+const INITIAL_VIEWING: Partial<Record<TabKey, SiblingSlice | null>> = {}
 
-const INITIAL_FEED_MODES: Record<TabKey, SortMode> = {
-  city: 'new',
-  county: 'new',
-  state: 'new',
-  federal: 'new',
-  unified: 'new',
-  volunteer: 'new',
-}
+const INITIAL_FEED_MODES: Partial<Record<TabKey, SortMode>> = {}
 
-const INITIAL_SCROLL_MAP: Record<TabKey, boolean> = {
-  city: false,
-  county: false,
-  state: false,
-  federal: false,
-  unified: false,
-  volunteer: false,
-}
+const INITIAL_SCROLL_MAP: Partial<Record<TabKey, boolean>> = {}
 
 export default function AppShell() {
   const { userId, isAuthenticated, isLoading: authLoading, loginUrl } = useAuth()
-  const { slices, hasJurisdiction, isLoading, isError: slicesError } = useAllSlices(userId)
+  const { slices, slicesById, hasJurisdiction, isLoading, isError: slicesError } = useAllSlices(userId)
+  /**
+   * 🔴 Hoisted here, like `useRepresentatives`, and NEVER called inside a feed panel:
+   * every panel is mounted at once, so a hook in one runs once per tab.
+   *
+   * An ARRAY. Communities are not in the `slices` record — it is keyed by slice type,
+   * so two of them would collapse into one slot and the second would vanish silently.
+   */
+  const { communities: ownCommunities, isLoading: communitiesLoading } = useCommunities(userId)
 
   // A signed-in member with no spaces is usually someone who set their address
   // after their session started, not someone without one. Ask the assigner again
@@ -878,19 +904,29 @@ export default function AppShell() {
   const [activePanel, setActivePanel] = useState<ActivePanel>(null)
   const [activeTab, setActiveTab] = useState<TabKey>(() => {
     const saved = localStorage.getItem('cs_active_tab')
-    const remembered = (ALL_TAB_KEYS.includes(saved as TabKey) ? saved : 'federal') as TabKey
+    /**
+     * 🔴 A COMMUNITY KEY IS ACCEPTED HERE WITHOUT CHECKING THE MEMBERSHIP, because
+     * the communities have not loaded on the first render and rejecting one would
+     * drop every member back to Federal on every reload. The effect below is what
+     * drops a community the member no longer holds — including a `cs_active_tab` of
+     * `'volunteer'` left by a session from before this phase, which parses as neither
+     * a geographic key nor a community and falls through to 'federal' right here.
+     */
+    const remembered = (
+      saved && (isCommunityTab(saved) || (GEO_TAB_KEYS as string[]).includes(saved)) ? saved : 'federal'
+    ) as TabKey
     // 🔴 A window rehydrating a visited place opens IN that place, not in the
     // tab a previous session left behind. `cs_active_tab` is the member's choice
     // for their OWN spaces and is never written while visiting, so without this
     // every reload of a visited place would land on 'federal'.
     return viewedPlace ? (mostLocalTab(placeSlices(viewedPlace)) ?? remembered) : remembered
   })
-  const [activePostIds, setActivePostIds] = useState<Record<TabKey, string | null>>(INITIAL_POST_IDS)
-  const [scrollToLatestMap, setScrollToLatestMap] = useState<Record<TabKey, boolean>>(INITIAL_SCROLL_MAP)
-  const [viewingSlices, setViewingSlices] = useState<Record<TabKey, SiblingSlice | null>>(INITIAL_VIEWING)
+  const [activePostIds, setActivePostIds] = useState<Partial<Record<TabKey, string | null>>>(INITIAL_POST_IDS)
+  const [scrollToLatestMap, setScrollToLatestMap] = useState<Partial<Record<TabKey, boolean>>>(INITIAL_SCROLL_MAP)
+  const [viewingSlices, setViewingSlices] = useState<Partial<Record<TabKey, SiblingSlice | null>>>(INITIAL_VIEWING)
   // The tab bar (New/Top) and search live above the panels now, so their state does
   // too: one sort per tab, one search box for whichever tab is showing.
-  const [feedModes, setFeedModes] = useState<Record<TabKey, SortMode>>(INITIAL_FEED_MODES)
+  const [feedModes, setFeedModes] = useState<Partial<Record<TabKey, SortMode>>>(INITIAL_FEED_MODES)
   const [searchQuery, setSearchQuery] = useState('')
   // Explore is the default for a plain visit — deliberately not persisted. A /post link,
   // a notification, or a draft being posted switches to Conversations.
@@ -903,7 +939,7 @@ export default function AppShell() {
    * new; left on `slices` it would caption another city's banner with the
    * member's own election.
    */
-  const nextElection = useNextElection(electionAreaFor(onScreenSlices[activeTab], onScreenSlices['state']), userId)
+  const nextElection = useNextElection(electionAreaFor(onScreenSlices[activeTab as GeoTabKey], onScreenSlices['state']), userId)
   const [modQueueOpen, setModQueueOpen] = useState(false)
   // The nav rail is pinned from lg up; below that it lives in this drawer.
   const [navDrawerOpen, setNavDrawerOpen] = useState(false)
@@ -927,9 +963,17 @@ export default function AppShell() {
   // Zero-height marker just above the sticky tab bar: where "the top of the content" is.
   // The bar itself cannot be measured for this — once stuck, it reports the header's edge.
   const contentTopRef = useRef<HTMLDivElement>(null)
-  const panelRefs = useRef<Record<string, React.RefObject<FeedPanelHandle | null>>>(
-    Object.fromEntries(ALL_TAB_KEYS.map((tab) => [tab, createRef<FeedPanelHandle>()]))
-  )
+  /**
+   * One handle per tab, created on first use. It used to be built eagerly from a
+   * fixed list of six; a community's key is an id, so the set is not known until the
+   * communities load. A ref map is a cache, not render output — making one on demand
+   * is the same work, done later.
+   */
+  const panelRefs = useRef<Record<string, React.RefObject<FeedPanelHandle | null>>>({})
+  const panelRefFor = useCallback((tab: TabKey) => {
+    panelRefs.current[tab] ??= createRef<FeedPanelHandle>()
+    return panelRefs.current[tab]
+  }, [])
 
   // Header + stuck tab bar, as --cs-sticky-offset: where content that sticks inside the
   // feed column (ThreadView's topic header) has to stop. The tab bar wraps to two rows
@@ -963,9 +1007,33 @@ export default function AppShell() {
     })
   }, [])
 
-  // 🔴 `onScreenSlices` — placeSlices never carries a volunteer entry, so the tab
-  // is absent while visiting. It is role-gated and is never a visitor's.
-  const showVolunteerTab = !!onScreenSlices['volunteer']
+  /**
+   * 🔴 THE COMMUNITY TABS DISAPPEAR WHILE VISITING A PLACE, and return on leaving.
+   *
+   * That used to fall out of `onScreenSlices` — `placeSlices` never carries a
+   * volunteer entry — and with communities in their own array it has to be said.
+   * The rule is the same one and for the same reason: a community is not a place,
+   * so it is not part of the place someone is looking at. `check:place-entry` 8
+   * reads exactly this pair.
+   */
+  const communities: CommunityInfo[] = isVisiting ? [] : ownCommunities
+
+  /** The community whose tab is open, or null on a geographic tab. */
+  const activeCommunity = useMemo(() => {
+    const id = parseCommunityTab(activeTab)
+    return id ? (communities.find((c) => c.id === id) ?? null) : null
+  }, [activeTab, communities])
+
+  /** A community tab's label is its name; a geographic tab's is its level. */
+  const activeTabLabel = activeCommunity?.name ?? TAB_LABELS[activeTab as GeoTabKey] ?? ''
+
+  /**
+   * The slices row behind the open community. Communities point at a slice by id, and
+   * `slices` is keyed by type — so this is the by-id map's reason for existing. Null
+   * while the membership query is still in flight, which renders nothing rather than
+   * an empty feed attributed to the community.
+   */
+  const activeCommunitySlice = activeCommunity ? (slicesById[activeCommunity.sliceId] ?? null) : null
 
   // The right sidebar is hidden entirely on Volunteer, and when the member collapses
   // it, so the content grid drops to a single column then — otherwise its track
@@ -977,7 +1045,7 @@ export default function AppShell() {
   // small laptops and reaches the cap only around 1440px, so the feed gets the rest —
   // and collapsing the nav rail widens both together. The percentage resolves against
   // the grid container, not the viewport.
-  const showSidebar = activeTab !== 'volunteer' && !sidebarCollapsed
+  const showSidebar = !isCommunityTab(activeTab) && !sidebarCollapsed
   const contentGridCols = showSidebar
     ? 'grid-cols-1 md:grid-cols-[minmax(0,1fr)_clamp(17rem,26%,20rem)]'
     : 'grid-cols-1'
@@ -1013,13 +1081,25 @@ export default function AppShell() {
     if (landing) setActiveTab(landing)
   }, [isOnHomePlace, homePlace])
   useEffect(() => {
-    if (isLoading || !hasAnyOnScreenSlices || onScreenSlices[activeTab]) return
-    const firstAvailable = ALL_TAB_KEYS.find((tab) => onScreenSlices[tab])
+    /**
+     * 🔴 A community tab is VALID even though `onScreenSlices` has no entry for it —
+     * communities are not in that record, by design. It is valid while the
+     * communities are still loading too, or this effect would bounce a member off
+     * their own community on every load, before the list arrives.
+     *
+     * When they have loaded and the key names a community the member does not hold —
+     * removed since, or a key from another account in the same browser — it falls
+     * through here and lands on a real tab. That is the stale-key case, and it is why
+     * the fallback must stay a GEOGRAPHIC tab: a community is never a safe default.
+     */
+    if (communitiesLoading || activeCommunity) return
+    if (isLoading || !hasAnyOnScreenSlices || onScreenSlices[activeTab as GeoTabKey]) return
+    const firstAvailable = GEO_TAB_KEYS.find((tab) => onScreenSlices[tab])
     if (firstAvailable) {
       setActiveTab(firstAvailable)
       if (!isVisiting) localStorage.setItem('cs_active_tab', firstAvailable)
     }
-  }, [isLoading, hasAnyOnScreenSlices, onScreenSlices, activeTab, isVisiting])
+  }, [isLoading, hasAnyOnScreenSlices, onScreenSlices, activeTab, isVisiting, communitiesLoading, activeCommunity])
 
   const handleViewSlice = useCallback((tab: TabKey, sibling: SiblingSlice, ownSliceId: string) => {
     setViewingSlices((prev) => ({ ...prev, [tab]: sibling.id === ownSliceId ? null : sibling }))
@@ -1052,8 +1132,8 @@ export default function AppShell() {
   const clearPlaceScopedState = useCallback(() => {
     setViewingSlices(INITIAL_VIEWING)
     setActivePostIds(INITIAL_POST_IDS)
-    if (ALL_TAB_KEYS.some((tab) => activePostIds[tab])) navigate('/')
-    for (const tab of ALL_TAB_KEYS) scrollPositions.current[tab] = 0
+    if (Object.values(activePostIds).some(Boolean)) navigate('/')
+    scrollPositions.current = {}
     scrollToContentTop()
   }, [activePostIds, navigate, scrollToContentTop])
 
@@ -1109,7 +1189,7 @@ export default function AppShell() {
     } catch {
       /* blocked — the tab they were on simply is not remembered */
     }
-    if (remembered && ALL_TAB_KEYS.includes(remembered as TabKey)) setActiveTab(remembered as TabKey)
+    if (isKnownTabKey(remembered, ownCommunities)) setActiveTab(remembered)
   }, [clearPlaceScopedState])
 
   const handleTogglePanel = useCallback((panel: 'friends' | 'directory') => {
@@ -1477,7 +1557,7 @@ export default function AppShell() {
    * and a block-scoped const cannot be named before it is declared. The feed reads
    * this same value (see the FEED_TABS map), so the two cannot disagree.
    */
-  const activeSlice = onScreenSlices[activeTab]
+  const activeSlice = activeCommunitySlice ?? onScreenSlices[activeTab as GeoTabKey]
   /**
    * 🔴 Ignored while visiting a place. `viewingSlices` is a shard index within
    * the MEMBER's own jurisdiction; combining it with another place's slice would
@@ -1617,7 +1697,7 @@ export default function AppShell() {
     }
     setForumView('conversations')
     scrollToContentTop()
-    panelRefs.current[tab]?.current?.compose({
+    panelRefFor(tab).current?.compose({
       title: draft.title,
       body: draft.body,
       topic,
@@ -1636,7 +1716,7 @@ export default function AppShell() {
     })
   }, [activeTab])
 
-  const activeMode = feedModes[activeTab]
+  const activeMode = feedModes[activeTab] ?? 'new'
   const showFeedForMember = isAuthenticated && !isLoading && !isAssigning && (hasJurisdiction || !!slices['unified'])
   /**
    * The real shell — tabs, rail, banner, Explore — for a member on their own
@@ -1685,7 +1765,7 @@ export default function AppShell() {
        onScreenSlices['unified'])
     : undefined
   // Volunteer is its own space, not a place — it keeps the forum alone, no Explore.
-  const hasExplore = activeTab !== 'volunteer'
+  const hasExplore = !isCommunityTab(activeTab)
   const effectiveView: ForumView = hasExplore ? forumView : 'conversations'
 
   return (
@@ -1869,7 +1949,7 @@ export default function AppShell() {
                 activeTab={activeTab}
                 onTabChange={handleTabChange}
                 slices={onScreenSlices}
-                showVolunteerTab={showVolunteerTab}
+                communities={communities}
               />
             </div>
 
@@ -1884,7 +1964,7 @@ export default function AppShell() {
                   activeTab={activeTab}
                   onTabChange={handleTabChange}
                   slices={onScreenSlices}
-                  showVolunteerTab={showVolunteerTab}
+                  communities={communities}
                   isModerator={!!isModerator}
                   isAuthenticated={isAuthenticated}
                   isVisitingPlace={isVisiting}
@@ -1903,7 +1983,8 @@ export default function AppShell() {
                   <div className="rounded-2xl border border-gray-200/60 dark:border-white/[0.06] shadow-sm">
                     <ActiveHeroBanner
                       slice={activeSlice}
-                      fallbackName={TAB_LABELS[activeTab]}
+                      fallbackName={activeTabLabel}
+                      communityIconUrl={activeCommunity?.iconUrl ?? null}
                       viewingSliceId={activeViewing?.id ?? activeSlice.id}
                       nextElection={nextElection}
                       isSampleData={isSyntheticUserId(userId)}
@@ -1929,9 +2010,9 @@ export default function AppShell() {
                 {hasExplore && (
                   <PlaceStrip
                     visitedSlice={visitedPlaceSlice}
-                    visitedFallback={visitedPlaceSlice ? TAB_LABELS[visitedPlaceSlice.sliceType] : ''}
+                    visitedFallback={visitedPlaceSlice ? levelLabelFor(visitedPlaceSlice.sliceType) : ''}
                     homeSlice={homeSlice}
-                    homeFallback={homeSlice ? TAB_LABELS[homeSlice.sliceType] : ''}
+                    homeFallback={homeSlice ? levelLabelFor(homeSlice.sliceType) : ''}
                     open={placePickerOpen}
                     onOpenChange={setPlacePickerOpen}
                     isAuthenticated={isAuthenticated}
@@ -1976,7 +2057,7 @@ export default function AppShell() {
                           <div className="order-3 md:order-none min-w-0">
                             <ActiveSliceSelector
                               slice={activeSlice}
-                              fallbackName={TAB_LABELS[activeTab]}
+                              fallbackName={activeTabLabel}
                               viewingSliceId={activeViewing?.id ?? activeSlice.id}
                               onSelect={(sib) => handleViewSlice(activeTab, sib, activeSlice.id)}
                             />
@@ -2010,7 +2091,7 @@ export default function AppShell() {
                         {!isVisiting && activeSlice && (
                           <ActiveFeedSearch
                             slice={activeSlice}
-                            fallbackName={TAB_LABELS[activeTab]}
+                            fallbackName={activeTabLabel}
                             value={searchQuery}
                             onChange={setSearchQuery}
                             className="order-4 md:order-none flex-1 min-w-[9rem] md:min-w-0 md:max-w-xs md:ml-auto"
@@ -2020,7 +2101,7 @@ export default function AppShell() {
                             slice the member is not in (CLAUDE.md). Phones keep the FAB. */}
                         {!activeIsViewOnly && (
                           <div className="hidden md:block flex-shrink-0">
-                            <PostButton onClick={() => panelRefs.current[activeTab]?.current?.compose()} />
+                            <PostButton onClick={() => panelRefFor(activeTab).current?.compose()} />
                           </div>
                         )}
                       </>
@@ -2040,14 +2121,14 @@ export default function AppShell() {
                       <div className={`hidden md:block flex-shrink-0 md:w-[calc(clamp(17rem,26%,20rem)-2.5rem)] ${effectiveView === 'conversations' ? '' : 'md:ml-auto'}`}>
                         <HomeLocationCard
                           slice={homeSlice}
-                          fallback={TAB_LABELS[homeSlice.sliceType]}
+                          fallback={levelLabelFor(homeSlice.sliceType)}
                           expanded={placePickerOpen}
                           onChange={() => setPlacePickerOpen((v) => !v)}
                           compact
                         />
                       </div>
                     )}
-                    {activeTab !== 'volunteer' && (
+                    {!isCommunityTab(activeTab) && (
                       <div className={`hidden md:block ${hasExplore && homeSlice ? '' : 'md:ml-auto'} flex-shrink-0`}>
                         <PanelToggle side="right" collapsed={sidebarCollapsed} onToggle={toggleSidebarCollapsed} label="sidebar" />
                       </div>
@@ -2062,7 +2143,7 @@ export default function AppShell() {
                       repsData={repsData}
                       activeTab={activeTab}
                       events={activeSlice && (
-                        <ActiveEventsWidget slice={activeSlice} fallbackName={TAB_LABELS[activeTab]} stateSlice={onScreenSlices['state']} userId={userId} />
+                        <ActiveEventsWidget slice={activeSlice} fallbackName={activeTabLabel} stateSlice={onScreenSlices['state']} userId={userId} />
                       )}
                     />
 
@@ -2241,12 +2322,12 @@ export default function AppShell() {
                                 isActive={isShown}
                                 isViewOnly
                                 noWriteReason={reason}
-                                activePostId={activePostIds[tabKey]}
+                                activePostId={activePostIds[tabKey] ?? null}
                                 onNavigateToThread={(postId) => handleNavigateToThread(tabKey, postId)}
-                                scrollToLatest={scrollToLatestMap[tabKey]}
-                                sort={feedModes[tabKey]}
+                                scrollToLatest={scrollToLatestMap[tabKey] ?? false}
+                                sort={feedModes[tabKey] ?? 'new'}
                                 searchQuery={activeTab === tabKey ? searchQuery : ''}
-                                panelRef={panelRefs.current[tabKey]}
+                                panelRef={panelRefFor(tabKey)}
                               />
                             </div>
                           )
@@ -2323,7 +2404,7 @@ export default function AppShell() {
                         writeRefused,
                         isSuspended,
                       )
-                      const mode = feedModes[tabKey]
+                      const mode = feedModes[tabKey] ?? 'new'
                       return (
                         <div key={tabKey} className={isShown ? 'flex flex-col' : 'hidden'}>
                           <NamedFeedPanel
@@ -2336,24 +2417,33 @@ export default function AppShell() {
                             onReturnToOwnSlice={() =>
                               handleViewSlice(tabKey, { id: slice.id, siblingIndex: slice.siblingIndex, memberCount: slice.memberCount ?? 0 }, slice.id)
                             }
-                            activePostId={activePostIds[tabKey]}
+                            activePostId={activePostIds[tabKey] ?? null}
                             onNavigateToThread={(postId) => handleNavigateToThread(tabKey, postId)}
-                            scrollToLatest={scrollToLatestMap[tabKey]}
+                            scrollToLatest={scrollToLatestMap[tabKey] ?? false}
                             sort={mode}
                             searchQuery={activeTab === tabKey ? searchQuery : ''}
-                            panelRef={panelRefs.current[tabKey]}
+                            panelRef={panelRefFor(tabKey)}
                           />
                         </div>
                       )
                     })}
 
-                    {/* Volunteer feed — conditionally rendered for users with volunteer slice */}
-                    {!isVisiting && showVolunteerTab && slices['volunteer'] && (
-                      <div className={activeTab === 'volunteer' ? 'flex flex-col gap-3' : 'hidden'}>
-                        {/* The team's quick starts. Hidden while a thread is open, like
-                            the feed itself, so a conversation gets the whole column. */}
-                        {!activePostIds['volunteer'] && (
-                          <VolunteerHub onCompose={(request) => panelRefs.current['volunteer']?.current?.compose(request)} />
+                    {/* The active community's feed.
+                        🔴 ONLY THE ACTIVE ONE IS MOUNTED, deliberately breaking the
+                        mount-everything pattern the five geographic tabs use above. That
+                        pattern preserves scroll position and the query cache across tab
+                        switches, and it costs one mounted panel per tab — fine at five,
+                        not at the thousands of communities this is being built for. The
+                        price is scroll position across community switches, which is the
+                        right thing to give up. See design §7.6. */}
+                    {!isVisiting && activeCommunity && activeCommunitySlice && (
+                      <div className="flex flex-col gap-3">
+                        {/* The team's quick starts — EV's own, keyed on the SLUG (an
+                            identifier) rather than the name (a row value that may change).
+                            Hidden while a thread is open, like the feed itself, so a
+                            conversation gets the whole column. */}
+                        {activeCommunity.slug === EV_VOLUNTEERS_SLUG && !activePostIds[activeTab] && (
+                          <VolunteerHub onCompose={(request) => panelRefFor(activeTab).current?.compose(request)} />
                         )}
                         {/* 🔴 The ONLY gate Volunteer has. A member is always a member of
                             their own volunteer slice, so whyNoWrite answers null here and this
@@ -2367,14 +2457,14 @@ export default function AppShell() {
                             SUSPENDED member could still write in. Two inputs already; a third
                             arrived, and a hand-written `||` here would have missed it. */}
                         <SliceFeedPanel
-                          sliceId={slices['volunteer'].id}
+                          sliceId={activeCommunitySlice.id}
                           isViewOnly={writeGate(null, writeRefused, isSuspended).isViewOnly}
-                          activePostId={activePostIds['volunteer']}
-                          onNavigateToThread={(postId) => handleNavigateToThread('volunteer', postId)}
-                          scrollToLatest={scrollToLatestMap['volunteer']}
-                          sort={feedModes['volunteer']}
-                          searchQuery={activeTab === 'volunteer' ? searchQuery : ''}
-                          panelRef={panelRefs.current['volunteer']}
+                          activePostId={activePostIds[activeTab] ?? null}
+                          onNavigateToThread={(postId) => handleNavigateToThread(activeTab, postId)}
+                          scrollToLatest={scrollToLatestMap[activeTab] ?? false}
+                          sort={feedModes[activeTab] ?? 'new'}
+                          searchQuery={searchQuery}
+                          panelRef={panelRefFor(activeTab)}
                         />
                       </div>
                     )}
@@ -2390,7 +2480,7 @@ export default function AppShell() {
                       repsData={repsData}
                       activeTab={activeTab}
                       events={activeSlice && (
-                        <ActiveEventsWidget slice={activeSlice} fallbackName={TAB_LABELS[activeTab]} stateSlice={onScreenSlices['state']} userId={userId} />
+                        <ActiveEventsWidget slice={activeSlice} fallbackName={activeTabLabel} stateSlice={onScreenSlices['state']} userId={userId} />
                       )}
                       whatsNew={effectiveView === 'explore' && <WhatsNewCard onGoTo={handleForumViewChange} />}
                     />
@@ -2417,7 +2507,7 @@ export default function AppShell() {
               activeTab={activeTab}
               onTabChange={handleTabChange}
               slices={onScreenSlices}
-              showVolunteerTab={showVolunteerTab}
+              communities={communities}
               isModerator={!!isModerator}
               isAuthenticated={isAuthenticated}
               isVisitingPlace={isVisiting}
@@ -2452,7 +2542,7 @@ export default function AppShell() {
       {isAuthenticated && activePanel === 'directory' && (
         <MemberDirectory
           sliceId={slices[activeTab as SliceType]?.id ?? null}
-          sliceLabel={TAB_LABELS[activeTab] ?? null}
+          sliceLabel={activeTabLabel || null}
           onClose={() => setActivePanel(null)}
         />
       )}

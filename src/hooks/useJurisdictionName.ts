@@ -13,7 +13,7 @@ const cache = new Map<string, string>()
  *  - federal    → "United States of America" (sync)
  *  - state      → state name e.g. "California" (sync)
  *  - unified    → "Unified" (sync)
- *  - volunteer  → "Volunteer team" (sync)
+ *  - a community → its own name, which the caller passes as the fallback
  *  - county     → "{County} County" e.g. "Los Angeles County" (offline table)
  *  - city       → place name e.g. "Del Mar" (offline table)
  *
@@ -28,6 +28,13 @@ const cache = new Map<string, string>()
  */
 export function useJurisdictionName(slice: SliceInfo, fallback: string): string {
   const immediate = geoidToDisplayName(slice.sliceType, slice.geoid)
+  /**
+   * 🔴 A community has no geographic name to resolve, and its geoid ('VOLUNTEER',
+   * 'BRAVER_ANGELS') is not in the gazetteer. Without this the hook would fire an
+   * offline-table lookup per community that can only miss, and answer the fallback
+   * a frame later — which is the community's own name, passed in by the caller.
+   */
+  const isCommunity = slice.sliceType === 'volunteer' || slice.sliceType === 'community'
 
   // 🔴 The answer is stored WITH the geoid it answers. A bare string would survive a
   // location change: for the render between the new slice arriving and the effect
@@ -36,7 +43,7 @@ export function useJurisdictionName(slice: SliceInfo, fallback: string): string 
   const [resolved, setResolved] = useState<{ geoid: string; name: string } | null>(null)
 
   useEffect(() => {
-    if (immediate || cache.has(slice.geoid)) return
+    if (immediate || isCommunity || cache.has(slice.geoid)) return
 
     // A slice switch while a lookup is in flight must not let the stale answer
     // land on the new slice's banner.
@@ -54,9 +61,10 @@ export function useJurisdictionName(slice: SliceInfo, fallback: string): string 
     return () => {
       cancelled = true
     }
-  }, [slice.geoid, immediate, fallback])
+  }, [slice.geoid, immediate, isCommunity, fallback])
 
   if (immediate) return immediate
+  if (isCommunity) return fallback
   const hit = cache.get(slice.geoid)
   if (hit !== undefined) return hit
   return resolved?.geoid === slice.geoid ? resolved.name : fallback

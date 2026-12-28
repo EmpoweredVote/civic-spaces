@@ -128,9 +128,14 @@ WHERE slice_type = 'community' AND geoid = 'BRAVER_ANGELS';
 --    The rename lives here, as a row value, instead of in six hardcoded
 --    strings in src/. The slice's type is NOT changed; see the header.
 -- ---------------------------------------------------------------------------
-INSERT INTO civic_spaces.communities (slice_id, slug, name, tagline, created_by)
+--    icon_url is Empowered.vote's own favicon, served by this app from /public — an
+--    app-relative path, not a hosted asset. A community with a mark of its own would
+--    carry an absolute URL here. It is EV's asset and EV's community, which is why
+--    this one has a mark and Braver Angels does not.
+INSERT INTO civic_spaces.communities (slice_id, slug, name, tagline, icon_url, created_by)
 SELECT id, 'ev-volunteers', 'EV Volunteer Team',
        'Where the Empowered.vote volunteer team plans, shares updates and asks for help',
+       '/favicon.png',
        'system'
 FROM civic_spaces.slices
 WHERE slice_type = 'volunteer' AND geoid = 'VOLUNTEER';

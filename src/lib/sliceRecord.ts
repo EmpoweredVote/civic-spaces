@@ -31,14 +31,21 @@ export interface SliceRow {
 
 export function buildSliceRecord(rows: readonly SliceRow[]): {
   slices: Partial<Record<SliceType, SliceInfo>>
+  /**
+   * EVERY slice the member holds, keyed by slice id — communities included. This is
+   * how a community's feed finds its slice: `communities.slice_id` is an id, and the
+   * type-keyed record above cannot answer by id. Nothing reads this to decide whether
+   * a member has been PLACED; that is `hasJurisdiction` and only ever that.
+   */
+  slicesById: Partial<Record<string, SliceInfo>>
   hasJurisdiction: boolean
 } {
   const slices: Partial<Record<SliceType, SliceInfo>> = {}
+  const slicesById: Partial<Record<string, SliceInfo>> = {}
 
   for (const row of rows) {
     const sliceType = row.slice_type as SliceType
-    if (sliceType === 'community') continue
-    slices[sliceType] = {
+    const info: SliceInfo = {
       id: row.id,
       sliceType,
       geoid: row.geoid,
@@ -46,9 +53,12 @@ export function buildSliceRecord(rows: readonly SliceRow[]): {
       siblingIndex: row.sibling_index,
       photoUrl: row.photo_url ?? null,
     }
+    slicesById[row.id] = info
+    if (sliceType === 'community') continue
+    slices[sliceType] = info
   }
 
   // Federal is assigned to everyone with a valid jurisdiction, so it is the one
   // key that answers "has this member been placed at all".
-  return { slices, hasJurisdiction: !!slices['federal'] }
+  return { slices, slicesById, hasJurisdiction: !!slices['federal'] }
 }

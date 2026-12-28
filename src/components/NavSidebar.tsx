@@ -1,6 +1,7 @@
 import { createContext, useContext, useState } from 'react'
 import type React from 'react'
-import type { SliceType, TabKey, SliceInfo } from '../types/database'
+import type { SliceType, TabKey, SliceInfo, CommunityInfo } from '../types/database'
+import { communityTabKey } from '../lib/communityTabs'
 import { useSliceNavLabel } from '../hooks/useJurisdictionName'
 import { Emoji } from './Emoji'
 import { PanelToggle } from './PanelToggle'
@@ -23,7 +24,15 @@ interface NavSidebarProps {
   activeTab: TabKey
   onTabChange: (tab: TabKey) => void
   slices: Partial<Record<SliceType, SliceInfo>>
-  showVolunteerTab: boolean
+  /**
+   * The communities this member belongs to, in the order they are shown.
+   *
+   * 🔴 EMPTY WHILE VISITING A PLACE, and AppShell is what empties it. A community is
+   * not part of the place on screen, so its row disappears while visiting and comes
+   * back on leaving — the same pair `placeSlices` used to produce for the single
+   * volunteer tab, and what `check:place-entry` 8 reads.
+   */
+  communities: CommunityInfo[]
   isModerator?: boolean
   /**
    * 🔴 False for an observer, and the Community group's entries do not render.
@@ -75,6 +84,9 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
     </span>
   )
 }
+
+/** How many communities the rail lists flat before the overflow row. */
+const COMMUNITY_NAV_LIMIT = 10
 
 const GEO_TABS: { key: TabKey; label: string; icon: string }[] = [
   { key: 'city', label: 'City', icon: 'home' },
@@ -190,20 +202,18 @@ const NAV_EMOJI: Record<string, string> = {
   flag: '🚩',
   landmark: '🏛️',
   globe: '🌐',
-  // volunteer: not an emoji — the row carries the EV mark itself (BRAND_ICONS below).
+  // a community: not an emoji — it carries its own icon_url, or the community glyph.
   friends: '👥',
   directory: '🔍',
   shield: '🛡️',
 }
 
 /**
- * Rows that carry Empowered.vote's own mark instead of a generic icon. The volunteer
- * community is the EV team, so it wears the EV mark — the favicon, the same asset
- * the browser tab shows.
+ * 🔴 There is no brand-icon table any more (Phase 20). The volunteer row used to wear
+ * Empowered.vote's favicon from a hardcoded map keyed on the tab name; a community's
+ * mark is `communities.icon_url`, a row value, so the second community gets one the
+ * same way the first does — by being given one, not by being named here.
  */
-const BRAND_ICONS: Record<string, string> = {
-  volunteer: '/favicon.png',
-}
 
 function NavIcon({ type }: { type: string }) {
   const common = {
@@ -248,10 +258,19 @@ function NavIcon({ type }: { type: string }) {
           <path strokeLinecap="round" strokeLinejoin="round" d="M3 12h18M12 3a14 14 0 010 18 14 14 0 010-18z" />
         </svg>
       )
-    case 'volunteer':
+    case 'community':
+      /**
+       * A community with no mark of its own: a small group of people.
+       *
+       * 🔴 Deliberately generic — chrome, not a stand-in logo. A drawn glyph beside
+       * "Braver Angels" must not read as Braver Angels' own mark. It was the
+       * volunteer heart, which beside a group's name reads as "liked".
+       */
       return (
         <svg {...common}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 21s-7-4.35-9.5-8.6C.8 8.8 2.2 5 6 5c2 0 3.3 1 4 2.3C10.7 6 12 5 14 5c3.8 0 5.2 3.8 3.5 7.4C15 16.65 12 21 12 21z" />
+          <circle cx="9" cy="9" r="3" />
+          <path strokeLinecap="round" strokeLinejoin="round" d="M3.5 19c0-3 2.5-5 5.5-5s5.5 2 5.5 5" />
+          <path strokeLinecap="round" strokeLinejoin="round" d="M16 6.2a3 3 0 010 5.6M17.5 14.4c1.7.7 2.9 2.4 2.9 4.6" />
         </svg>
       )
     case 'friends':
@@ -333,9 +352,7 @@ function NavItem({
           : 'text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200',
       ].join(' ')}
     >
-      {BRAND_ICONS[icon] ? (
-        <img src={BRAND_ICONS[icon]} alt="" className="h-5 w-5 flex-shrink-0 object-contain" />
-      ) : NAV_EMOJI[icon] ? (
+      {NAV_EMOJI[icon] ? (
         <Emoji symbol={NAV_EMOJI[icon]} className="w-5 text-[17px]" />
       ) : (
         <NavIcon type={icon} />
@@ -373,6 +390,62 @@ function GeoNavItem({
       accent
       tabKey={tab.key}
     />
+  )
+}
+
+/**
+ * One community in the rail.
+ *
+ * 🔴 THE LABEL IS THE ROW'S `name`, never a literal. That is the whole of the
+ * "Volunteer team" → "EV Volunteer Team" rename, and `check:write-access` 92 fails
+ * if a community name reappears as a string in `src/`.
+ *
+ * 🔴 A NULL `iconUrl` IS THE COMMON CASE, not a failure. Braver Angels ships with no
+ * mark — their brand guide forbids lifting it out of their lockup, and Chris is
+ * seeking written permission — so this renders the generic community glyph: no
+ * broken image, no blank box reserved for something that is not coming, and the row
+ * stays aligned with Friends and Member Directory beneath it.
+ */
+function CommunityNavItem({
+  community,
+  isActive,
+  onClick,
+}: {
+  community: CommunityInfo
+  isActive: boolean
+  onClick: () => void
+}) {
+  const collapsed = useContext(RailCollapsedContext)
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      /* The same handle every civic-space row carries, so a check can find a
+         community without knowing its name — and the key is the community's ID,
+         because two communities may share a display name. */
+      data-nav-tab={communityTabKey(community.id)}
+      aria-current={isActive ? 'true' : undefined}
+      title={collapsed ? community.name : undefined}
+      className={[
+        rowLayout(collapsed),
+        isActive
+          ? 'bg-yellow-400 dark:bg-yellow-400 text-gray-900 dark:text-gray-900 font-semibold'
+          : 'text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200',
+      ].join(' ')}
+    >
+      {community.iconUrl ? (
+        <img
+          src={community.iconUrl}
+          alt=""
+          aria-hidden="true"
+          onError={hideBrokenIcon}
+          className="h-5 w-5 flex-shrink-0 rounded object-contain"
+        />
+      ) : (
+        <NavIcon type="community" />
+      )}
+      <span className={collapsed ? 'sr-only' : 'min-w-0 [overflow-wrap:anywhere]'}>{community.name}</span>
+    </button>
   )
 }
 
@@ -533,7 +606,7 @@ function NavSidebarContent({
   activeTab,
   onTabChange,
   slices,
-  showVolunteerTab,
+  communities,
   isModerator,
   isAuthenticated = true,
   isVisitingPlace = false,
@@ -544,12 +617,14 @@ function NavSidebarContent({
 }: Omit<NavSidebarProps, 'variant'>) {
   const [informOpen, setInformOpen] = useState(true)
   const [connectOpen, setConnectOpen] = useState(true)
+  const [showAllCommunities, setShowAllCommunities] = useState(false)
   const visibleGeoTabs = GEO_TABS.filter((tab) => !!slices[tab.key as SliceType])
   // Friends and the Member Directory both need a session; Moderation already
-  // needed one by way of isModerator. With none of the three and no Volunteer
-  // space, the group has nothing in it and its divider would be a rule under
-  // nothing.
-  const showCommunity = showVolunteerTab || isAuthenticated
+  // needed one by way of isModerator. With none of the three and no community,
+  // the group has nothing in it and its divider would be a rule under nothing.
+  const showCommunity = communities.length > 0 || isAuthenticated
+  const shownCommunities = showAllCommunities ? communities : communities.slice(0, COMMUNITY_NAV_LIMIT)
+  const overflowCommunities = communities.slice(COMMUNITY_NAV_LIMIT)
 
   return (
     <>
@@ -570,18 +645,23 @@ function NavSidebarContent({
       {showCommunity && (
       <div className="flex flex-col gap-1.5 border-t border-gray-100 dark:border-gray-800 pt-5">
         <SectionLabel>Community</SectionLabel>
-        {showVolunteerTab && (
+        {shownCommunities.map((community) => (
+          <CommunityNavItem
+            key={community.id}
+            community={community}
+            isActive={activeTab === communityTabKey(community.id)}
+            onClick={() => onTabChange(communityTabKey(community.id))}
+          />
+        ))}
+        {/* 🔴 The overflow exists from the first version, not after someone has
+            forty. A flat list to ten, then one row that opens the rest — which is
+            the same row type, so nothing about the list below is a special case. */}
+        {overflowCommunities.length > 0 && (
           <NavItem
-            icon="volunteer"
-            label="Volunteer team"
-            isActive={activeTab === 'volunteer'}
-            onClick={() => onTabChange('volunteer')}
-            accent
-            /* It is a civic space, and it lives in this group only because it is
-               not a PLACE — which is also why `placeSlices` never carries one and
-               why its absence while visiting, and its return on leaving, are the
-               same fact seen twice. check:place-entry 8 reads exactly that. */
-            tabKey="volunteer"
+            icon="directory"
+            label={showAllCommunities ? 'Show fewer' : `See all ${communities.length}`}
+            isActive={false}
+            onClick={() => setShowAllCommunities((v) => !v)}
           />
         )}
         {isAuthenticated && (

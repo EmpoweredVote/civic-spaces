@@ -296,6 +296,26 @@ export const MOCK_SLICES: Partial<Record<SliceType, SliceInfo>> = {
 }
 
 /**
+ * Braver Angels' fixture slice. 🔴 Not in MOCK_SLICES: that record is keyed by slice
+ * TYPE and holds one row per type, so a second community would overwrite the first.
+ * It reaches the shell through MOCK_SLICES_BY_ID, the way a real one does.
+ */
+const MOCK_BRAVER_ANGELS_SLICE: SliceInfo = {
+  id: `${MOCK_ID_PREFIX}community-braver-angels`,
+  sliceType: 'community',
+  geoid: 'BRAVER_ANGELS',
+  memberCount: 1,
+  siblingIndex: 1,
+  photoUrl: null,
+}
+
+/** Every fixture slice keyed by id — what `buildSliceRecord` returns for a real member. */
+export const MOCK_SLICES_BY_ID: Partial<Record<string, SliceInfo>> = {
+  ...Object.fromEntries(Object.values(MOCK_SLICES).map((slice) => [slice.id, slice])),
+  [MOCK_BRAVER_ANGELS_SLICE.id]: MOCK_BRAVER_ANGELS_SLICE,
+}
+
+/**
  * The communities dev-guest belongs to (Phase 20).
  *
  * 🔴 AN ARRAY, never a record keyed by slice type — two communities share the type
@@ -313,7 +333,7 @@ export const MOCK_SLICES: Partial<Record<SliceType, SliceInfo>> = {
 export const MOCK_COMMUNITIES: CommunityInfo[] = [
   {
     id: 'mock-community-braver-angels',
-    sliceId: `${MOCK_ID_PREFIX}community-braver-angels`,
+    sliceId: MOCK_BRAVER_ANGELS_SLICE.id,
     slug: 'braver-angels',
     name: 'Braver Angels',
     tagline: 'Coordinating meetings and debates across the alliance',
@@ -328,7 +348,8 @@ export const MOCK_COMMUNITIES: CommunityInfo[] = [
     slug: 'ev-volunteers',
     name: 'EV Volunteer Team',
     tagline: 'Where the Empowered.vote volunteer team plans, shares updates and asks for help',
-    iconUrl: null,
+    // EV's own favicon, served from /public — what the migration seeds for this row.
+    iconUrl: '/favicon.png',
     isModerator: true,
   },
 ]

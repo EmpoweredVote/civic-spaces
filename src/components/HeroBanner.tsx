@@ -18,6 +18,12 @@ interface HeroBannerProps {
   /** The level's tab label ("City", "Federal", …), shown as the eyebrow. */
   levelLabel: string
   /**
+   * A community's own mark, or null — which is the common case and not a failure.
+   * Null renders no plate and no watermark at all, rather than a placeholder or
+   * somebody else's logo. See `communities.icon_url`.
+   */
+  communityIconUrl?: string | null
+  /**
    * Members of the slice on screen — the member's own, or the sibling being
    * browsed.
    *
@@ -139,9 +145,14 @@ const compactNumber = new Intl.NumberFormat(undefined, { notation: 'compact', ma
 
 const SAMPLE_NOTE = 'Sample data for local preview, not a live figure.'
 
-/** The volunteer community's access, as it is today. See the 🔒 chip's comment. */
-const VOLUNTEER_ACCESS =
-  'Only Empowered.vote volunteers can see or post here. The team adds volunteers to their accounts; this space is not open to the public.'
+/**
+ * A community's access, as it is today. See the 🔒 chip's comment.
+ *
+ * 🔴 Generic, and it has to be: this banner now carries Braver Angels as readily as
+ * EV's own team, and the old wording named Empowered.vote's volunteers in both.
+ */
+const COMMUNITY_ACCESS =
+  'Only members can see or post here. A moderator of this community adds members; this space is not open to the public.'
 
 /**
  * A banner fact: icon + short value on the chip, the full explanation in a panel.
@@ -264,6 +275,7 @@ export function HeroBanner({
   sliceType,
   geoid,
   sliceName,
+  communityIconUrl = null,
   levelLabel,
   memberCount,
   population,
@@ -276,8 +288,16 @@ export function HeroBanner({
   photoFocus,
 }: HeroBannerProps) {
   const copy = SLICE_COPY[sliceType]
-  // The volunteer community is a team, not a place: branded, titled for the team.
-  const isTeam = sliceType === 'volunteer'
+  /**
+   * A community is a group of people, not a place: its own mark where it has one,
+   * its own name as the title, and the access chip instead of the civic facts.
+   *
+   * 🔴 BOTH TYPES. EV Volunteers' slice is still `slice_type = 'volunteer'` in the
+   * database and will be until ev-accounts stops reconciling that roster (A1); every
+   * later community is `'community'` from birth. On screen they are one thing, which
+   * is the point of the phase.
+   */
+  const isCommunity = sliceType === 'volunteer' || sliceType === 'community'
 
   // undefined = still loading — don't show defaultPhoto yet (avoids flash of wrong image)
   // null      = loaded, no wiki image — fall back to defaultPhoto
@@ -324,11 +344,14 @@ export function HeroBanner({
     >
       {/* Photo layer — clipped to the rounded corners on its own. */}
       <div className="absolute inset-0 overflow-hidden rounded-2xl" aria-hidden="true">
-        {/* The team has no photo: the brand ground is the picture, with the EV mark
-            large and quiet across the right side. Decorative, so alt="". */}
-        {isTeam && (
+        {/* A community has no photo: the brand ground is the picture, with its own
+            mark large and quiet across the right side where it has one. Decorative,
+            so alt="". 🔴 The community's mark, never Empowered.vote's — this used to
+            be the EV favicon unconditionally, which on Braver Angels' banner would
+            have put EV's logo behind someone else's name. */}
+        {isCommunity && communityIconUrl && (
           <img
-            src="/favicon.png"
+            src={communityIconUrl}
             alt=""
             className="absolute -right-12 top-1/2 h-[150%] w-auto -translate-y-1/2 opacity-20 sm:-right-6"
           />
@@ -363,19 +386,26 @@ export function HeroBanner({
               phone the banner grows to fit it instead of the title sliding under it.
               On a white plate: the dark-ground logo is light teal, which is faint on
               the teal gradient in both themes. */}
-          {isTeam && (
+          {/* 🔴 ONLY when the community HAS a mark. `icon_url` is null for every
+              community until an asset is licensed — Braver Angels' brand guide
+              forbids lifting their symbol out of their lockup — and the plate is
+              simply absent then. Never a placeholder, and never another group's
+              logo standing in. */}
+          {isCommunity && communityIconUrl && (
             <span className="mb-3 inline-flex rounded-xl bg-white px-3 py-2 shadow-sm ring-1 ring-black/5">
-              <img src="/images/ev-logo.png" alt="Empowered.vote" className="h-6 w-auto sm:h-7" />
+              <img src={communityIconUrl} alt="" aria-hidden="true" className="h-6 w-auto sm:h-7" />
             </span>
           )}
           <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white [text-shadow:0_0_2px_rgb(0_0_0_/_0.9),0_1px_6px_rgb(0_0_0_/_0.8)]">
-            {isTeam ? 'Volunteer community' : levelLabel}
+            {/* A category word, not a community's name — the name is the title below,
+                and it comes from the row. */}
+            {isCommunity ? 'Community' : levelLabel}
             {/* No top scrim (the photo stays clear up there), so on a phone, where the
                 copy fills the banner, these two lines carry their own heavy shadow. */}
             {stateName && <span className="text-white/85"> · {stateName}</span>}
           </p>
           <h2 className="mt-0.5 text-2xl font-bold leading-tight text-white [text-shadow:0_0_3px_rgb(0_0_0_/_0.7),0_1px_8px_rgb(0_0_0_/_0.6)] md:text-3xl">
-            {isTeam ? 'Empowered.vote volunteer team' : sliceName}
+            {sliceName}
           </h2>
 
           {/* One row of short facts: icon + value. The sentence behind each one is in its
@@ -402,10 +432,11 @@ export function HeroBanner({
             </FactChip>
             )}
             {/* 🔴 States today's access model, nothing more. If the space opens later,
-                this chip and VOLUNTEER_ACCESS change together; the database is what
-                actually keeps it closed (Volunteer is outside PUBLIC_SLICE_TYPES, D-27). */}
-            {isTeam && (
-              <FactChip icon="🔒" label="who can see this space" details={VOLUNTEER_ACCESS}>
+                this chip and COMMUNITY_ACCESS change together; the database is what
+                actually keeps it closed: neither 'volunteer' nor 'community' is in
+                PUBLIC_SLICE_TYPES, D-27. */}
+            {isCommunity && (
+              <FactChip icon="🔒" label="who can see this space" details={COMMUNITY_ACCESS}>
                 <span className="font-semibold">Invite only</span>
               </FactChip>
             )}
