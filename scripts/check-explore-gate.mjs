@@ -1597,18 +1597,36 @@ async function runMemberNoSlice() {
     const bar = document.querySelector('nav[aria-label="Slice tabs"]')
     return {
       rail: group ? [...group.querySelectorAll(':scope > button')].map((b) => (b.innerText || '').replace(/\s+/g, ' ').trim()) : null,
-      bar: bar ? [...bar.querySelectorAll('button')].map((b) => (b.innerText || '').replace(/\s+/g, ' ').trim()) : null,
+      // 🔴 The KEY travels with the label since Phase 20. The bar's right-hand
+      // group is the member's communities — `community:<id>`, any number of them —
+      // and this assertion is about the member's GEOGRAPHIC spaces. Counting all
+      // the buttons made "four civic spaces, not five" a statement about how many
+      // communities EV happens to have.
+      bar: bar
+        ? [...bar.querySelectorAll('button')].map((b) => ({
+            key: b.dataset.sliceTab ?? '',
+            text: (b.innerText || '').replace(/\s+/g, ' ').trim(),
+          }))
+        : null,
     }
   })
-  const barGeo = (nav.bar ?? []).map((t) => t.replace(/\d+\s*members?$/i, '').trim())
+  const barGeo = (nav.bar ?? [])
+    .filter((b) => !b.key.startsWith('community:'))
+    .map((b) => b.text.replace(/\d+\s*members?$/i, '').trim())
+  const barCommunities = (nav.bar ?? []).filter((b) => b.key.startsWith('community:'))
   check(
     tab, 2,
-    'City is absent from BOTH navigations — four civic spaces, not five',
+    'City is absent from BOTH navigations — four GEOGRAPHIC civic spaces, not five (the communities are counted separately)',
     nav.rail?.length === 4 &&
       !nav.rail.some((t) => /Asheville/.test(t)) &&
-      barGeo.length === 5 &&
-      barGeo.slice(0, 4).join(',') === 'Buncombe County,North Carolina,United States,Unified' &&
-      !barGeo.some((t) => /Asheville/.test(t)),
+      barGeo.length === 4 &&
+      barGeo.join(',') === 'Buncombe County,North Carolina,United States,Unified' &&
+      !barGeo.some((t) => /Asheville/.test(t)) &&
+      // The communities are still there — they are not a place and City's absence
+      // says nothing about them. Without this the filter above could hide a bar
+      // that had lost its right-hand group entirely.
+      barCommunities.length > 0 &&
+      !barCommunities.some((b) => /Asheville/.test(b.text)),
     JSON.stringify(nav) +
       '\n            This is the SHIPPED behaviour for an unincorporated member (NavSidebar and' +
       '\n            SliceTabBar both filter on !!slices[tab]) and it is what makes the no-slice' +

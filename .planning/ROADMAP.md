@@ -450,6 +450,26 @@ are. 19-04 must not be executed before Phase 18's apply, which is now done.
 a closed slice has no inflow ever, so every slice but the newest two is on a one-way decay
 curve. See §9.2 of the spec — it is a deadline, not a backlog item.
 
+### Phase 20: Communities
+**Goal**: A community is a first-class row rather than a hardcoded tab, so EV Volunteer Team and
+Braver Angels are the same kind of thing on screen and in code, and the third one is data entry.
+**Design**: `phases/20-communities/20-DESIGN.md` (approved 2026-12-27)
+**Plans**: 20-01 communities exist (the tables, the nav, the rename, the C10 assign fix) —
+**written and implemented, awaiting the production apply**; 20-02 invites; 20-03 the roster;
+20-04 member profile display; 20-05 email invitations (ev-accounts).
+
+🔴 **A1 is the ev-accounts prerequisite and the order is not negotiable.** EV Volunteers' slice
+keeps `slice_type = 'volunteer'` until ev-accounts stops calling `assignVolunteerIfEligible`;
+flip it first and the engine finds no row, creates a **second** volunteer slice, and starts
+adding members to the wrong space, silently. 20-02 cannot ship for EV Volunteers without it.
+Braver Angels does not depend on it.
+
+### Phase 21: The Communal Calendar
+**Goal**: A community can put its meetings, debates and deadlines on a calendar its members can
+see. Deferred from Phase 20 deliberately, so it is built once — against communities — rather
+than against the volunteer tab and ported afterwards.
+**Status**: not designed. Depends on 20-01.
+
 ## Progress
 
 | Phase | Milestone | Plans Complete | Status | Completed |
@@ -473,3 +493,5 @@ curve. See §9.2 of the spec — it is a deadline, not a backlog item.
 | 17. The Signed-Out Arrival | — | 7/7 | Complete | 2026-10-26 |
 | 18. The Public Square | — | 4/4 | Complete, **applied to production** | 2026-11-02 |
 | 19. The Town Divides | — | 0/5 planned (2 written) | Planning | — |
+| 20. Communities | — | 1/5 built, **not yet applied** | In progress | — |
+| 21. The Communal Calendar | — | — | Deferred from 20 | — |
