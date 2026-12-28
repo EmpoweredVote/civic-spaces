@@ -421,8 +421,12 @@ readers, and the 3 viewers × 8 metrics measured either side, are in
 
 🔴 **A community's name, tagline and mark are ROW VALUES.** "Volunteer team" → "EV Volunteer
 Team" was one `UPDATE`-shaped seed, not six string edits, and `check:write-access` **92** goes
-red if a community display name appears as a literal anywhere in `src/` (it strips comments
-first, and carries both controls). `icon_url` is **NULL** for a community with no licensed
+red if a community display name appears as a literal in `src/` — comments stripped first, both
+controls carried, and **`devMockData.ts` deliberately exempt**, because `MOCK_COMMUNITIES` is
+the dev copy of the row and has to carry a name to render at all. ⚠ So the name *does* reach
+`dist`: one occurrence, from that fixture, confirmed in the live bundle 2026-12-28. "Nowhere in
+`src/`" is the wrong summary of this rule, and the exemption is the whole reason the guard can
+be as strict as it is everywhere else. `icon_url` is **NULL** for a community with no licensed
 mark — the common case, not an error state: the row renders its name and a generic glyph, and
 never a placeholder or another group's logo.
 
@@ -754,9 +758,22 @@ where the component **is one arm of a tier switch**: `TierBadge` returns it for 
 ⚠ **Eight of those nine call sites are live — `UserProfileCard.tsx` has NO importers** and is
 tree-shaken out of the bundle entirely; none of its strings reach `dist` (measured 2026-12-16). It
 is the most tempting file to cite, because it names the tier outright (`'Empowered Civic Leader'`
-against `'Connected'`, line 99) and because it holds the only raw hex in `src/`. Reason about live
-behaviour from the other eight, and run `grep -rn UserProfileCard src` before treating anything in
-it as evidence.
+against `'Connected'`, line 99). Reason about live behaviour from the other eight, and run
+`grep -rn UserProfileCard src` before treating anything in it as evidence.
+
+🔴 This used to end "…and because it holds **the only raw hex in `src/`**", which was false, and
+the way it was false is worth more than the sentence was. It came from a grep for two inline-style
+property names in `.tsx` files only — one hit, a correct answer to that question, reported as a
+claim about all of `src/`. The correction first offered was "315 hex literals across 37 files",
+which is also true and also answers nothing: **206 of them are in `src/assets/tools/*.svg` and
+`index.css`**, where an SVG `fill` cannot take a Tailwind class — and those 18 SVGs are **nine
+light/dark pairs**, the rule being obeyed and counted as breaking it. The top `.tsx` holder,
+`NeighborhoodScene`, writes `fill-[#12182A] dark:fill-[#0b0f1a]` across **30** `dark:` classes.
+Scoped to component code, comments excluded, it is **56 across 17 files** (2026-12-28) — mostly
+canvas `fillStyle` in `bobbits/`, which needs hex. ⚠ **A uniqueness claim needs a query that could
+have found a second one**, which is never the query that found the first; and a "violations" count
+that matches on syntax is a denylist in disguise — here it ranked the most carefully themed files
+highest. The clause that actually warns a reader is the one above it: no importers, tree-shaken.
 
 It is **not** part of
 [`EmpoweredVote/empowered-badges`](https://github.com/EmpoweredVote/empowered-badges), which is a
