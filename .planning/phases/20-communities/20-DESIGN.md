@@ -201,8 +201,20 @@ Leaving is `leave_community(community_id uuid)`; a moderator removing someone is
 `remove_community_member(community_id uuid, user_id text)`, authorising against
 `community_moderators`. Both DEFINER, both revoked from PUBLIC and anon (C5).
 
-⚠ Candrews's internal user id is **not yet known and must not be guessed**. Like Chris's, it is
-applied by hand and never committed (§10.3).
+⚠ **Both initial moderators resolve from a username, never from one.** Chris named Candrews as
+`chrisandrewsedu`; that is a `connected_profiles.display_name`, and every `civic_spaces` row is
+keyed on the **internal UUID**. A moderator row written with the username matches nothing and
+grants nothing, silently — the same class of failure as the WorkOS-sub mismatch. Resolve each
+id at apply time with a `display_name` lookup against `connected_profiles`, and confirm the
+match is exactly one row before writing.
+
+Checked live 2026-12-27: `chrisandrewsedu` resolves to one `connected` profile, is **already a
+member** of the volunteer slice, and is **not** in `civic_spaces.moderators` — so granting him
+`community_moderators` on EV Volunteers gives him no platform-wide power, which is the
+separation §7.4 is for.
+
+🔴 **Neither UUID is recorded in this document or any other file in this repo** — it is public
+(§10.3). They live only in the apply step.
 
 Leaving a community is `leave_community(community_id uuid)`, also DEFINER. A moderator removing
 someone is `remove_community_member(community_id uuid, user_id text)`, DEFINER, authorising
