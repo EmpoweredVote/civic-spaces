@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import type { SliceType, SliceInfo } from '../types/database'
+import { buildSliceRecord } from '../lib/sliceRecord'
 import { isSyntheticUserId, MOCK_SLICES } from '../lib/devMockData'
 
 interface UseAllSlicesResult {
@@ -42,25 +43,15 @@ async function fetchAllSlicesData(userId: string): Promise<{
 
     if (sliceError) throw sliceError
 
-    const slices: Partial<Record<SliceType, SliceInfo>> = {}
-
-    for (const row of sliceRows ?? []) {
-      const sliceType = row.slice_type as SliceType
-      slices[sliceType] = {
-        id: row.id,
-        sliceType,
-        geoid: row.geoid,
-        memberCount: row.current_member_count,
-        siblingIndex: row.sibling_index,
-        photoUrl: row.photo_url ?? null,
-      }
-    }
-
-    // hasJurisdiction is true only when user has a federal geo slice
-    // (federal is always assigned when a user has a valid jurisdiction)
-    const hasGeoSlices = !!slices['federal']
-
-    return { slices, hasJurisdiction: hasGeoSlices }
+    /**
+     * 🔴 The mapping lives in `src/lib/sliceRecord.ts`, not here, so the guard can
+     * load it: this module imports the Supabase client, which reads
+     * `import.meta.env` at module scope and cannot be run under Node's type
+     * stripping. `buildSliceRecord` SKIPS communities — the record is keyed by
+     * slice type, so two of them would collapse into one slot, and a community
+     * counting as "placed" is C10.
+     */
+    return buildSliceRecord(sliceRows ?? [])
   } catch (err) {
     // A synthetic (never-real) user id's request can fail auth outright
     // (not just return zero rows) — fall back to fixture slices. The id

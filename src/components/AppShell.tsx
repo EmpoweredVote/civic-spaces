@@ -744,7 +744,7 @@ export default function AppShell() {
   // 🔴 useEnsureSlices is disabled without a userId — confirmed, not assumed: its
   // effect returns on `if (!userId …)` before anything else. A retry loop on the
   // welcome screen would be invisible and permanent.
-  const assignmentStatus = useEnsureSlices({ userId, hasAnySlices, isLoading })
+  const assignmentStatus = useEnsureSlices({ userId, hasGeoSlices: hasJurisdiction, isLoading })
   const isAssigning = assignmentStatus === 'assigning'
 
   /**

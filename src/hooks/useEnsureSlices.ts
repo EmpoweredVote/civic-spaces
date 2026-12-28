@@ -36,11 +36,21 @@ export type EnsureSlicesStatus = 'idle' | 'assigning' | 'settled' | 'failed'
  */
 export function useEnsureSlices({
   userId,
-  hasAnySlices,
+  hasGeoSlices,
   isLoading,
 }: {
   userId: string | null
-  hasAnySlices: boolean
+  /**
+   * 🔴 GEOGRAPHIC slices, not "any membership" (Phase 20, C10). A community is a
+   * membership that no address produced, so a member whose first and only
+   * membership is a community would otherwise read as already placed: the assign
+   * never fires, no federal or unified row is ever created, and
+   * `showFeedForMember` — which wants `hasJurisdiction || slices['unified']` —
+   * leaves them on <LocationPrompt /> with their community unreachable behind it.
+   *
+   * Pass `hasJurisdiction`. Being placed is a fact about an address.
+   */
+  hasGeoSlices: boolean
   isLoading: boolean
 }): EnsureSlicesStatus {
   const queryClient = useQueryClient()
@@ -50,7 +60,7 @@ export function useEnsureSlices({
   useEffect(() => {
     // Wait for the membership query to settle before concluding anyone is empty,
     // or every first paint would fire an assignment.
-    if (!userId || isLoading || hasAnySlices || attempted.current) return
+    if (!userId || isLoading || hasGeoSlices || attempted.current) return
 
     attempted.current = true
     // The in-memory token (src/lib/auth.ts, security audit F6-04).
@@ -76,7 +86,7 @@ export function useEnsureSlices({
     return () => {
       cancelled = true
     }
-  }, [userId, hasAnySlices, isLoading, queryClient])
+  }, [userId, hasGeoSlices, isLoading, queryClient])
 
   return status
 }

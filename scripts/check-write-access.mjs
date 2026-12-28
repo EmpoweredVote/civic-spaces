@@ -92,6 +92,8 @@ import {
   whyNoWrite,
   writeGate,
 } from '../src/lib/writeAccess.ts'
+import { communityTabKey, parseCommunityTab } from '../src/lib/communityTabs.ts'
+import { buildSliceRecord } from '../src/lib/sliceRecord.ts'
 import { canRetryWrite, isWriteRefusal, TestAccountWriteError, writeErrorMessage } from '../src/lib/writeErrors.ts'
 import { isWriteRefused, noteWriteError, resetWriteRefused } from '../src/lib/writeRefusal.ts'
 
@@ -1479,6 +1481,58 @@ check(
       /\.rpc\(\s*'my_profile_standing'\s*\)/.test(src) && /is_suspended:/.test(src),
       'useProfile.ts no longer calls my_profile_standing, or no longer sets is_suspended on the profile it returns.\n          AppShell reads viewerProfile.is_suspended; without it a suspended member meets the generic notice.')
   }
+}
+
+// ── 89–91: communities (Phase 20-01) ─────────────────────────────────────────
+// A community is a row, not a slice type the UI knows the name of. Two things
+// have to hold for that to be true on screen, and neither is visible to tsc:
+// the tab key must be keyed on the community's ID (two communities may share a
+// display name), and a stale `cs_active_tab` left over from the single hardcoded
+// volunteer tab must NOT parse as a community.
+{
+  check(89, 'a community tab key round-trips, and is keyed on ID not name',
+    parseCommunityTab(communityTabKey('abc-123')) === 'abc-123' &&
+      communityTabKey('abc-123') !== communityTabKey('abc-124'),
+    'Two communities sharing a display name must still be distinguishable.')
+
+  check(90, 'a geo tab key is NOT read as a community',
+    parseCommunityTab('city') === null && parseCommunityTab('volunteer') === null,
+    'A stale cs_active_tab of "volunteer" must fall through to the default tab, not resolve.')
+
+  check(91, "'community' is in neither the public nor the splittable list",
+    !PUBLIC_SLICE_TYPES.includes('community') && !SPLITTABLE_SLICE_TYPES.includes('community'),
+    'A community must never be anon-readable (D-28) and must never split.')
+}
+
+// 93 — C10, the stranded community-only member. The slices RECORD is keyed by slice
+// type, and `hasAnySlices` (AppShell) is `Object.keys(slices).length > 0`, which is
+// what decides whether /assign is ever called. A community left in that record makes
+// an unplaced member read as placed: no federal row, no unified row, and
+// <LocationPrompt /> forever, with their community behind it. Three rows, because the
+// control is the half that matters — a `buildSliceRecord` that dropped EVERYTHING
+// would pass the first two.
+{
+  const communityOnly = buildSliceRecord([
+    { id: 's1', slice_type: 'community', geoid: 'BRAVER_ANGELS', current_member_count: 1, sibling_index: 1 },
+  ])
+  const twoCommunities = buildSliceRecord([
+    { id: 's1', slice_type: 'community', geoid: 'BRAVER_ANGELS', current_member_count: 1, sibling_index: 1 },
+    { id: 's2', slice_type: 'community', geoid: 'PTA_ROOM_4', current_member_count: 9, sibling_index: 1 },
+  ])
+  const placed = buildSliceRecord([
+    { id: 's1', slice_type: 'community', geoid: 'BRAVER_ANGELS', current_member_count: 1, sibling_index: 1 },
+    { id: 's2', slice_type: 'federal', geoid: 'US', current_member_count: 6, sibling_index: 1 },
+  ])
+
+  check(93, 'a community-only member still reads as unplaced, so /assign fires (C10)',
+    Object.keys(communityOnly.slices).length === 0 &&
+      communityOnly.hasJurisdiction === false &&
+      Object.keys(twoCommunities.slices).length === 0 &&
+      Object.keys(placed.slices).length === 1 &&
+      placed.hasJurisdiction === true,
+    'buildSliceRecord is either keeping communities in the type-keyed record (C10: the member is stranded\n' +
+      '          on LocationPrompt, and the second community vanishes into the first\'s slot) or dropping\n' +
+      '          geographic slices too (the control row).')
 }
 
 // ── Result ───────────────────────────────────────────────────────────────────
