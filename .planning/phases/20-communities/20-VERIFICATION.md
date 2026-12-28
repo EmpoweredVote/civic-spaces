@@ -2,7 +2,9 @@
 
 **Branch:** `feat/20-01-communities`, cut from `23afbb8`.
 **Plan:** `20-01-PLAN.md` · **Design:** `20-DESIGN.md`
-**Status:** Tasks 1–4 done. **Task 5 (production apply) NOT RUN — it is Chris's to authorise.**
+**Status:** Tasks 1–5 done. **The migration is APPLIED to production (2026-12-28), authorised by
+Chris.** One finding came out of step 6 and is open below: a community's *existence* is readable
+by any signed-in account through the pre-existing `slices` policy. The branch is still unmerged.
 
 ---
 
@@ -153,25 +155,104 @@ nothing on `main` reads yet, and it leaves the volunteer slice exactly where it 
 
 ---
 
-## Left for Task 5 — Chris gates it
+## Task 5 — APPLIED to production, 2026-12-28
 
-🔴 `mcp__supabase-local` **is production**. Do not run any of this because the plan contains it.
+Authorised by Chris. The pre-image was re-measured read-only first and matched both rehearsals
+exactly: 0 new tables, 0 community slices, one `('volunteer','VOLUNTEER')` slice with its 6
+members, and the six-type `slices_slice_type_check`.
 
-1. Apply `20261227000000_communities.sql` (DDL through the `postgres` role).
-2. Read back on **row counts**: two tables; `communities` = 2 rows; exactly one
-   `('community','BRAVER_ANGELS')` and still exactly one `('volunteer','VOLUNTEER')` — two
-   volunteer rows would mean A1 ran out of order and the engine has forked the space.
-   Confirm `authenticated` holds **SELECT only** on both.
-3. Seed the user-keyed rows by hand: Chris's membership and moderatorship of Braver Angels,
-   and Chris's and Candrews's moderatorship of EV Volunteers.
-   🔴 **Resolve each id from `connected_profiles.display_name` and confirm exactly one row
-   before writing** — `chrisandrewsedu` is a username, and a moderator row written with one
-   matches nothing and grants nothing, silently.
-   🔴 **No id goes into any file in this repo.** It is public.
-4. `npm run check:anon-read` — the anon-executable DEFINER set must still be exactly the four
-   public RPCs.
-5. Mint a viewer JWT for a member in neither community and read Braver Angels' slice: **zero
-   rows**. That is goal 4, and the one claim a green type-check cannot support.
+| Readback (row counts and privileges, not the tool's success message) | Result |
+|---|---|
+| tables | **2** — `communities`, `community_moderators` |
+| `communities` rows | **2** — `braver-angels` (icon_url NULL), `ev-volunteers` (`/favicon.png`) |
+| `slices` | one `('community','BRAVER_ANGELS')`, still exactly **one** `('volunteer','VOLUNTEER')` |
+| EV Volunteer Team roster | **6**, unchanged |
+| policies | **2**, both SELECT |
+| `community_moderators_user_id_idx` | present |
+| `has_table_privilege` | `anon` SELECT **false**, `anon` INSERT **false**; `authenticated` SELECT **true**, INSERT/UPDATE/DELETE **false** |
+
+The user-keyed rows were seeded by hand, every id resolved through a sub-select on
+`connected_profiles.display_name` so **no id was typed anywhere** and none is in this repo. Both
+names matched exactly one profile row, checked before the write. Result: 1 Braver Angels member,
+3 moderator rows (2 for EV Volunteer Team, 1 for Braver Angels). `current_member_count` is
+maintained by `trg_increment_slice_count`, so it was left alone and read back in step: 1 and 6,
+both matching the actual `slice_members` counts.
+
+`NOTIFY pgrst, 'reload schema'` was issued after the DDL; the HTTP reads below are the evidence
+it took.
+
+**`npm run check:anon-read`: 48 PASS, 0 FAIL** (exit 2 only because section 4's optional viewer
+JWTs were not supplied — those cover D-49, which this phase does not touch). 3a still reads the
+anon-executable DEFINER set as exactly the four public RPCs. 3b enumerated **14** relations from
+`pg_class` — confirmed separately to include both new tables, so the sweep was not blind to the
+additions — and `anon` holds no privilege on any of them.
+
+⚠ **The guard's default fixture is stale and this is worth knowing before the next run.**
+`ANON_READ_PUBLIC_PLACE` defaults to `city:1805860`, documented in the header as "a guess". No
+public slice has had posts there since the 2026-12-12 persona purge, so assertions 28 and 29
+fail as *"returns 0 rows"* — which reads exactly like a broken RPC and is not. `federal:US` is
+now the **only** public place with posts (3). Pass `ANON_READ_PUBLIC_PLACE=federal:US`.
+
+### Step 6 — goal 4, proved on real content, with one finding
+
+Two viewer JWTs minted from ev-accounts' `SUPABASE_JWT_SECRET` (issuer confirmed to be this same
+Supabase project before use). Both refusal controls refused first — a token signed with the wrong
+secret → `401 PGRST301`, the publishable key as a bearer → `401 42501` — and
+`rpc/current_user_id` was used as the identity oracle, so each probe proves the signature *and*
+the resolution.
+
+Braver Angels has no posts, so "a non-member reads zero Braver Angels posts" would have been
+vacuous. The question was asked on **EV Volunteer Team instead, which has one**, as a pair on one
+slice: a member reads it, a non-member reads zero.
+
+| Viewer | Result |
+|---|---|
+| a member of EV Volunteer Team, **not** of Braver Angels | reads **only** `ev-volunteers`; asking for `braver-angels` by slug returns **0 rows**; 0 Braver Angels membership rows; 0 moderator rows (3 exist, none theirs) |
+| a member of **both** (control — without it every zero above is vacuous) | reads **both** communities, the Braver Angels slice, and exactly their **own 2** moderator rows, not the third |
+| a synthetic account with **no memberships at all** | **1 post** visible to the member, **0** to this account on the same slice; 0 replies, 0 communities, 0 moderators, 0 memberships |
+
+**Goal 4 holds for content.** Posts and replies are gated by `posts_select_slice_member` /
+`replies_select_slice_member`; the sibling-slice arm cannot open a community, because it requires
+a second slice sharing `(slice_type, geoid)` and C7 keeps `community` out of
+`SPLITTABLE_SLICE_TYPES` so no second shard is ever created. ⚠ That is the load-bearing reason —
+if a community ever gains a shard, sibling read opens it across shards.
+
+### 🔴 OPEN FINDING — a community's EXISTENCE is readable by any signed-in account
+
+```
+GET /rest/v1/slices?geoid=eq.BRAVER_ANGELS   (an account with no memberships at all)
+200 [{"slice_type":"community","geoid":"BRAVER_ANGELS","current_member_count":1}]
+```
+
+`civic_spaces.slices` carries one SELECT policy, `slices_select_authenticated`, with
+**`USING (true)`**. It predates this phase — geographic slices are public anyway, and the
+volunteer slice has always been readable this way — but this migration is what put a row
+naming a **third-party organisation** behind it. The migration's own REVOKE comment states the
+standard it fails: *"A community's name and tagline are not secrets, but its EXISTENCE is: the
+PTA case is a list of parents at a named school."* The plan's step 6 expected zero rows here.
+
+What leaks: that a community exists with the geoid `BRAVER_ANGELS`, and its member count.
+Nothing else — name, tagline, icon, roster, posts and moderators are all withheld, measured
+above. Exposure is to signed-in accounts only; `anon` reads nothing (check:anon-read 3b).
+
+🔴 **Not fixed — it is Chris's call.** Narrowing a `USING (true)` policy on `slices` is a
+security-sensitive change to a shared table outside this task's scope, and `slices` is read by
+the ev-accounts assign engine as well as this app. The recommended shape:
+
+```sql
+USING (
+  slice_type NOT IN ('community', 'volunteer')
+  OR id IN (SELECT slice_id FROM civic_spaces.slice_members
+             WHERE user_id = civic_spaces.current_user_id())
+)
+```
+
+`volunteer` is included so the rule survives **A1**, which flips EV Volunteers' type. Before
+applying it, check what still needs a broad `slices` read: `useAllSlices` joins from
+`slice_members` and is unaffected, but `SliceSelector`'s sibling lookup and the place-visiting
+path read `slices` by `(slice_type, geoid)`, and the engine's `findActiveSliceForGeoid` runs as
+its own role. Nothing is urgent: the row is live, but the branch that surfaces communities on
+screen is unmerged.
 
 **Not in 20-01, by design:** invites (20-02, which also needs **A1** in ev-accounts first),
 the roster (20-03), member profile display (20-04), and the calendar (Phase 21).
