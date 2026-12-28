@@ -22,10 +22,18 @@ export default function FlagButton({ contentId, contentType, userId }: FlagButto
           e.stopPropagation()
           if (!isFlagged) setModalOpen(true)
         }}
+        /*
+         * 🔴 The flagged state was `text-red-500`, which is the SAME defect #233 fixed on
+         * EmpoweredBadge: a red that is not in the palette, carrying meaning, measured there
+         * at 2.74:1 on gray-700 — under the 3:1 floor WCAG 1.4.11 sets for a graphic that
+         * says something. The remedy is the one that landed there, and the token exists for
+         * exactly this: coral-text on light (#FF5740 is only 3.14:1 on white), coral itself
+         * on dark. The icon is the only thing telling a member they already reported this.
+         */
         className={`p-1 rounded transition-colors ${
           isFlagged
-            ? 'text-red-500 cursor-default'
-            : 'text-gray-500 hover:text-gray-600 hover:bg-gray-100'
+            ? 'text-brand-coral-text dark:text-brand-coral cursor-default'
+            : 'text-gray-500 hover:text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-gray-700'
         }`}
       >
         {isFlagged ? (
