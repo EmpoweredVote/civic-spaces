@@ -2,9 +2,10 @@
 
 **Branch:** `feat/20-01-communities`, cut from `23afbb8`.
 **Plan:** `20-01-PLAN.md` · **Design:** `20-DESIGN.md`
-**Status:** Tasks 1–5 done. **The migration is APPLIED to production (2026-12-28), authorised by
-Chris.** One finding came out of step 6 and is open below: a community's *existence* is readable
-by any signed-in account through the pre-existing `slices` policy. The branch is still unmerged.
+**Status:** Tasks 1–5 done. **Both migrations are APPLIED to production (2026-12-28), authorised
+by Chris.** The one finding from step 6 — a community's *existence* readable by any signed-in
+account — is **CLOSED**, by `20261228000000_community_existence_is_private.sql`. The branch is
+still unmerged.
 
 ---
 
@@ -217,7 +218,12 @@ a second slice sharing `(slice_type, geoid)` and C7 keeps `community` out of
 `SPLITTABLE_SLICE_TYPES` so no second shard is ever created. ⚠ That is the load-bearing reason —
 if a community ever gains a shard, sibling read opens it across shards.
 
-### 🔴 OPEN FINDING — a community's EXISTENCE is readable by any signed-in account
+### ✅ FINDING — CLOSED 2026-12-28 by `20261228000000_community_existence_is_private.sql`
+
+*(What follows is the finding as it stood. The fix, its measurement and the readback are at the
+end of this section.)*
+
+#### 🔴 The finding — a community's EXISTENCE was readable by any signed-in account
 
 ```
 GET /rest/v1/slices?geoid=eq.BRAVER_ANGELS   (an account with no memberships at all)
@@ -235,7 +241,7 @@ What leaks: that a community exists with the geoid `BRAVER_ANGELS`, and its memb
 Nothing else — name, tagline, icon, roster, posts and moderators are all withheld, measured
 above. Exposure is to signed-in accounts only; `anon` reads nothing (check:anon-read 3b).
 
-🔴 **Not fixed — it is Chris's call.** The recommended shape:
+**Applied 2026-12-28**, authorised by Chris after the scope below was worked through. The shape:
 
 ```sql
 ALTER POLICY slices_select_authenticated ON civic_spaces.slices
@@ -304,8 +310,33 @@ write **policy**, so RLS refuses — probed as a member, `42501 new row violates
 security policy`. Same shape as `slice_members`: the absence is the gate. Not a hole, and not
 new.
 
-Nothing here is urgent: the row is live, but the branch that surfaces communities on screen is
-unmerged.
+#### The apply, and the readback
+
+`20261228000000_community_existence_is_private.sql`, applied through the `postgres` role. The
+pre-image was re-read first — still one policy, still `USING (true)`. The migration carries its
+own catalog readback: exactly one policy on `slices`, its `qual` no longer `true`, and it
+consults `slice_members`.
+
+**The same 3 viewers × 8 metrics were then re-run against the LIVE change**, with the
+rehearsal's "after" column written into the script as the expectation before it ran:
+**0 mismatches out of 24 cells.** Geographic reads, the `state:37` shard pair, posts, replies
+and own-slice counts are all exactly where they were.
+
+Over HTTP, with both refusal controls refusing first and the identity oracle confirming each
+viewer resolved:
+
+| Probe | Before | After |
+|---|---|---|
+| step 6's full battery (member of one, member of both) | 11 PASS, **1 FAIL** | **12 PASS, 0 FAIL** |
+| an account with **no memberships at all** | leak confirmed | **10 PASS, 0 FAIL** — 0 rows for the Braver Angels slice, 0 for the volunteer slice, and the CONTROL still reads **both** `state:37` shards |
+
+`npm run check:anon-read`: **48 PASS, 0 FAIL**, unchanged — including 43, the control that
+`authenticated` can still read a `civic_spaces` relation at all, which is what would have gone
+red had the narrowing been too wide.
+
+⚠ Carried forward: the volunteer arm means a signed-in non-volunteer can no longer see the EV
+Volunteer Team slice row. Intended, and it is what makes **A1** safe to run later — without it,
+flipping `slice_type` to `'community'` would have reopened this silently.
 
 **Not in 20-01, by design:** invites (20-02, which also needs **A1** in ev-accounts first),
 the roster (20-03), member profile display (20-04), and the calendar (Phase 21).
