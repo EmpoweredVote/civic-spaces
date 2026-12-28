@@ -421,8 +421,12 @@ readers, and the 3 viewers × 8 metrics measured either side, are in
 
 🔴 **A community's name, tagline and mark are ROW VALUES.** "Volunteer team" → "EV Volunteer
 Team" was one `UPDATE`-shaped seed, not six string edits, and `check:write-access` **92** goes
-red if a community display name appears as a literal anywhere in `src/` (it strips comments
-first, and carries both controls). `icon_url` is **NULL** for a community with no licensed
+red if a community display name appears as a literal in `src/` — comments stripped first, both
+controls carried, and **`devMockData.ts` deliberately exempt**, because `MOCK_COMMUNITIES` is
+the dev copy of the row and has to carry a name to render at all. ⚠ So the name *does* reach
+`dist`: one occurrence, from that fixture, confirmed in the live bundle 2026-12-28. "Nowhere in
+`src/`" is the wrong summary of this rule, and the exemption is the whole reason the guard can
+be as strict as it is everywhere else. `icon_url` is **NULL** for a community with no licensed
 mark — the common case, not an error state: the row renders its name and a generic glyph, and
 never a placeholder or another group's logo.
 
