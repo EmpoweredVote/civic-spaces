@@ -1372,6 +1372,29 @@ async function runMemberVisit() {
   }
   await page.waitForTimeout(2500)
   const back = await page.evaluate(readPlace, { panel: PANEL, rail: RAIL, bar: TABBAR })
+  /**
+   * 🔴 THE COMMUNITY TABS ARE THE SUBJECT, not a frozen list of six.
+   *
+   * This used to assert `back.railTabs.join(',') === 'city,county,state,federal,
+   * unified,volunteer'`, an exact string over the whole rail — which a seventh tab
+   * breaks, and which said nothing about WHICH tab mattered. Phase 20 makes the set
+   * data: a member can hold any number of communities, keyed `community:<id>`.
+   *
+   * The fact being checked is unchanged and is a PAIR: a community tab is absent
+   * while visiting a place (a community is not part of the place on screen, and
+   * `placeSlices` never carried one) and returns on leaving. Both halves, over the
+   * community set, plus the five geographic tabs unchanged in both.
+   *
+   * 🔴 Do not relax this to a `startsWith` or a length comparison. The
+   * disappear-and-return pair is the entire assertion; a length check passes while
+   * testing nothing. And `backCommunities.length > 0` is the vacuous guard — with no
+   * communities at all, "none while visiting" and "all of them on return" are both
+   * true of the empty set.
+   */
+  const isCommunityKey = (tab) => tab.startsWith('community:')
+  const backCommunities = back.railTabs.filter(isCommunityKey)
+  const enteredCommunities = entered.railTabs.filter(isCommunityKey)
+  const geoOf = (tabs) => tabs.filter((t) => !isCommunityKey(t)).join(',')
   check(
     run, 8,
     'the strip enters a place, and LEAVE returns the member to their own tabs and own banner',
@@ -1380,15 +1403,97 @@ async function runMemberVisit() {
       leaveClicked &&
       back.hero === 'Bloomington' &&
       back.strip === 'own' &&
-      back.railTabs.join(',') === 'city,county,state,federal,unified,volunteer' &&
-      entered.railTabs.join(',') === 'city,county,state,federal,unified',
+      backCommunities.length > 0 &&
+      enteredCommunities.length === 0 &&
+      geoOf(back.railTabs) === 'city,county,state,federal,unified' &&
+      geoOf(entered.railTabs) === 'city,county,state,federal,unified',
     `entered=${JSON.stringify({ hero: entered.hero, strip: entered.strip, railTabs: entered.railTabs })} leaveClicked=${leaveClicked} ` +
       `back=${JSON.stringify({ hero: back.hero, strip: back.strip, railTabs: back.railTabs })}` +
-      '\n              The Volunteer tab coming back is part of it: placeSlices never carries one, so' +
-      '\n              its absence while visiting and its return on leaving are the same fact seen' +
-      '\n              twice. A notice or a strip that explains a state and offers no way out is' +
-      '\n              research Pitfall 8.',
+      '\n              The community tabs coming back are part of it: a community is not part of the' +
+      '\n              place on screen, so their absence while visiting and their return on leaving are' +
+      '\n              the same fact seen twice. A notice or a strip that explains a state and offers no' +
+      '\n              way out is research Pitfall 8.' +
+      '\n              backCommunities=' + JSON.stringify(backCommunities) +
+      ' enteredCommunities=' + JSON.stringify(enteredCommunities),
   )
+
+  /**
+   * ── 8b  A community whose icon_url is NULL renders its name, and nothing broken ──
+   *
+   * Braver Angels ships with no mark: their brand guide forbids lifting their symbol
+   * out of their lockup, so `icon_url` is null and will stay null until written
+   * permission exists. Null is therefore the COMMON case and this is what it has to
+   * look like — a name, a drawn glyph, no broken image, and no blank box reserved for
+   * something that is not coming.
+   *
+   * The control is `withIcon`: a row that DOES carry a mark must still paint one, or
+   * this passes on a build that renders no icons at all.
+   */
+  const communityRows = await page.evaluate((railSel) => {
+    const rail = document.querySelector(railSel)
+    if (!rail) return []
+    return [...rail.querySelectorAll('[data-nav-tab^="community:"]')].map((el) => {
+      const img = el.querySelector('img')
+      return {
+        tab: el.getAttribute('data-nav-tab'),
+        text: (el.textContent || '').trim(),
+        hasImg: !!img,
+        brokenImg: !!img && img.complete && img.naturalWidth === 0,
+        hasGlyph: !!el.querySelector('svg'),
+      }
+    })
+  }, RAIL)
+  const withoutIcon = communityRows.filter((r) => !r.hasImg)
+  const withIcon = communityRows.filter((r) => r.hasImg)
+  check(
+    run, '8b',
+    'a community with no icon renders its name and a glyph — no broken image, no blank box',
+    communityRows.length > 0 &&
+      withoutIcon.length > 0 &&
+      withoutIcon.every((r) => r.text.length > 0 && r.hasGlyph) &&
+      // 🔴 `withIcon.length > 0` is the control, and it has to be ASSERTED, not
+      // merely described: `every()` is true of an empty list, so without this line
+      // the whole image half of this check passes on a build that renders no icons
+      // at all — which is the exact failure this assertion exists to catch.
+      withIcon.length > 0 &&
+      withIcon.every((r) => r.text.length > 0) &&
+      communityRows.every((r) => !r.brokenImg),
+    `rows=${JSON.stringify(communityRows)}` +
+      '\n              A community whose icon_url is null must read as itself, not as a failure.' +
+      '\n              withIcon is the control: with no community carrying a mark, "nothing is broken"' +
+      '\n              is a statement about nothing.',
+  )
+
+  /**
+   * ── 8c  A stale cs_active_tab lands on a real tab, never an empty shell ──
+   *
+   * `'volunteer'` is what every browser that used this app before Phase 20 has in
+   * `cs_active_tab`. It is no longer a tab key: EV Volunteers is `community:<id>`
+   * now. The same applies to a community the member has since been removed from.
+   * Either must fall back to a geographic tab with a banner on it — not to a tab bar
+   * above an empty page, which is the failure this whole class of effect exists for.
+   */
+  for (const [stale, label] of [['volunteer', 'the pre-Phase-20 key'], ['community:does-not-exist', 'a community they no longer hold']]) {
+    await page.evaluate((v) => localStorage.setItem('cs_active_tab', v), stale)
+    await page.goto(`${ORIGIN}/?dev=1`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector(RAIL, { timeout: 25000 })
+    await page.waitForTimeout(2500)
+    const landed = await page.evaluate(readPlace, { panel: PANEL, rail: RAIL, bar: TABBAR })
+    const current = await page.evaluate((railSel) => {
+      const el = document.querySelector(railSel)?.querySelector('[data-nav-tab][aria-current="true"]')
+      return el ? el.getAttribute('data-nav-tab') : null
+    }, RAIL)
+    check(
+      run, stale === 'volunteer' ? '8c' : '8d',
+      `a stale cs_active_tab (${label}) lands on a real tab, not an empty shell`,
+      !!current && !current.startsWith('community:') && !!landed.hero,
+      `stale=${stale} current=${current} hero=${JSON.stringify(landed.hero)}` +
+        '\n              Nothing resolves this key, so the shell must move the member to a tab they hold.' +
+        '\n              A null hero with a rail full of tabs is the empty shell: every panel hidden' +
+        '\n              because none of them is the active one.',
+    )
+  }
+  await page.evaluate(() => localStorage.removeItem('cs_active_tab'))
 
   await ctx.close()
   return { errors }

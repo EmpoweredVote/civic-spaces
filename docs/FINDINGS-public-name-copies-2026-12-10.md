@@ -7,6 +7,17 @@ user names."* This is the count, before anyone argues about the fix.
 
 Measured against production, from the catalogue rather than from anyone's memory of it.
 
+> ⚠️ **Identifiers were removed on 2026-12-27, by Chris's decision.** The drift tables below
+> originally named three accounts by email, real name, handle and a truncated `user_id`. This
+> repo is **public**, and publishing a mapping from a person's pseudonym to their real identity
+> is the one thing a pseudonym exists to prevent — the same rule Phase 20's design states for
+> `community_moderators`. The rows are now opaque labels; every count, drift and conclusion is
+> unchanged, because none of them ever depended on *which* account it was.
+>
+> The real values are one query against production and were never worth storing here. 🔴 Note
+> that git history still carries the original commit (`316a522`) — removing that needs a history
+> rewrite, which was considered and deliberately not done for staff work addresses.
+
 ---
 
 ## 1. The copies
@@ -49,8 +60,8 @@ it is a good constraint. Any design has to start from it.
 
 | account | `public.users` | real handle |
 | --- | --- | --- |
-| `debra@empowered.vote` | *(null)* | `EmpoweredDeb` |
-| `testing@redfox.aleeas.com` | `TESTING-EMAIL` | `InventiveDewPanther` |
+| Staff account A | *(null)* | *(set)* |
+| Test account | `TESTING-EMAIL` | *(set)* |
 
 `CC_0608` made the admin page read the right copy. It did not make the columns agree, and was
 never meant to.
@@ -59,9 +70,9 @@ never meant to.
 
 | | `listening.debate_speakers` | everywhere else |
 | --- | --- | --- |
-| `854fbc06…` (Chris Andrews) | **`Andrews`** | `chrisandrewsedu` |
+| Staff account B | **a surname** | their account handle |
 
-So in a Listening debate he appears under a name he uses nowhere else on the platform. ⚠️ **This
+So in a Listening debate they appear under a name they use nowhere else on the platform. ⚠️ **This
 one may not be a defect.** A debate speaker label could be a deliberate per-debate nameplate
 rather than a stale copy of the account name — the table also holds a row with `user_id = NULL`
 named *"Imaginary Friend"*, which no account could ever supply. That has to be asked, not assumed.

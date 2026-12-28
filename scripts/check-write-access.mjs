@@ -92,6 +92,8 @@ import {
   whyNoWrite,
   writeGate,
 } from '../src/lib/writeAccess.ts'
+import { communityTabKey, parseCommunityTab, resolveOwnTab } from '../src/lib/communityTabs.ts'
+import { buildSliceRecord } from '../src/lib/sliceRecord.ts'
 import { canRetryWrite, isWriteRefusal, TestAccountWriteError, writeErrorMessage } from '../src/lib/writeErrors.ts'
 import { isWriteRefused, noteWriteError, resetWriteRefused } from '../src/lib/writeRefusal.ts'
 
@@ -1479,6 +1481,142 @@ check(
       /\.rpc\(\s*'my_profile_standing'\s*\)/.test(src) && /is_suspended:/.test(src),
       'useProfile.ts no longer calls my_profile_standing, or no longer sets is_suspended on the profile it returns.\n          AppShell reads viewerProfile.is_suspended; without it a suspended member meets the generic notice.')
   }
+}
+
+// ── 89–91: communities (Phase 20-01) ─────────────────────────────────────────
+// A community is a row, not a slice type the UI knows the name of. Two things
+// have to hold for that to be true on screen, and neither is visible to tsc:
+// the tab key must be keyed on the community's ID (two communities may share a
+// display name), and a stale `cs_active_tab` left over from the single hardcoded
+// volunteer tab must NOT parse as a community.
+{
+  check(89, 'a community tab key round-trips, and is keyed on ID not name',
+    parseCommunityTab(communityTabKey('abc-123')) === 'abc-123' &&
+      communityTabKey('abc-123') !== communityTabKey('abc-124'),
+    'Two communities sharing a display name must still be distinguishable.')
+
+  check(90, 'a geo tab key is NOT read as a community',
+    parseCommunityTab('city') === null && parseCommunityTab('volunteer') === null,
+    'A stale cs_active_tab of "volunteer" must fall through to the default tab, not resolve.')
+
+  check(91, "'community' is in neither the public nor the splittable list",
+    !PUBLIC_SLICE_TYPES.includes('community') && !SPLITTABLE_SLICE_TYPES.includes('community'),
+    'A community must never be anon-readable (D-28) and must never split.')
+}
+
+// 94–95 — a post in a community resolves to that COMMUNITY's tab.
+//
+// 🔴 94 is the one that bites. EV Volunteers' slice is still slice_type='volunteer'
+// until A1, so it is both a community AND an entry in the type-keyed slices record.
+// Resolving against the record first hands back the tab key 'volunteer', which names
+// no tab any more: the shell sets activeTab to it, finds no panel and no community,
+// and paints a banner over an empty column — and the stale-tab effect does NOT
+// correct it, because onScreenSlices['volunteer'] is truthy. A notification, or the
+// only URL the feed has, lands there.
+//
+// 95 is the other half: a 'community'-typed slice is in no record at all, so without
+// this it falls through to the public path, which never answers for a private space.
+{
+  const EV_SLICE = 'slice-volunteer'
+  const BA_SLICE = 'slice-braver-angels'
+  const slicesRecord = {
+    federal: { id: 'slice-federal' },
+    // A1 has not run: the EV community's slice is still typed 'volunteer'.
+    volunteer: { id: EV_SLICE },
+  }
+  const communities = [
+    { id: 'ev-id', sliceId: EV_SLICE },
+    { id: 'ba-id', sliceId: BA_SLICE },
+  ]
+
+  check(94, "a post in EV Volunteers resolves to its COMMUNITY tab, not 'volunteer'",
+    resolveOwnTab(EV_SLICE, slicesRecord, communities) === communityTabKey('ev-id'),
+    `got ${resolveOwnTab(EV_SLICE, slicesRecord, communities)}\n` +
+      "          'volunteer' is not a tab key any more. A member who clicks a notification about a\n" +
+      '          post in their own community would get a banner over an empty column.')
+
+  check(95, 'a post in a community-typed slice resolves too, and a geographic post is unaffected',
+    resolveOwnTab(BA_SLICE, slicesRecord, communities) === communityTabKey('ba-id') &&
+      resolveOwnTab('slice-federal', slicesRecord, communities) === 'federal' &&
+      resolveOwnTab('slice-nobody-holds', slicesRecord, communities) === null,
+    'A community slice is in no type-keyed record, so without the community lookup it falls\n' +
+      '          through to the public path — which never answers for a private space.')
+}
+
+// 92 — the rename, held where it can be held. "Volunteer team" was six hardcoded
+// strings across AppShell, NavSidebar, SliceTabBar, useJurisdictionName, geoidToWiki
+// and sliceCopy; a community's name is now a column, and the rename to "EV Volunteer
+// Team" is a row value. A literal here is that bug coming back — and coming back
+// quietly, since nothing else in the build can see a string.
+{
+  const src = []
+  for (const name of readdirSync(new URL('../src/', import.meta.url), { recursive: true })) {
+    if (!/\.(ts|tsx)$/.test(name)) continue
+    src.push([name, readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8')])
+  }
+  // Comments are stripped first: half the files here explain this very rule, and a
+  // guard that cannot tell a rule from a violation teaches people to delete the rule.
+  const stripComments = (text) =>
+    text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
+  // Not devMockData: its MOCK_COMMUNITIES fixture is the dev copy of the ROW, which is
+  // where the name belongs. Everything else must read it.
+  const NAME = /['"`](Volunteer team|EV Volunteer Team)['"`]/
+  const offenders = src
+    .filter(([name]) => !/devMockData\.ts$/.test(name))
+    .filter(([, text]) => NAME.test(stripComments(text)))
+    .map(([name]) => name)
+
+  // Two controls, because a scanner that matches nothing passes this forever: the
+  // literal must be caught in code, and must NOT be caught in a comment about it.
+  const controlOk =
+    NAME.test(stripComments("const x = { label: 'Volunteer team' }")) &&
+    !NAME.test(stripComments("/* the 'EV Volunteer Team' rename */\n// was 'Volunteer team'\n"))
+
+  check(92, 'no community display name is hardcoded in src (it comes from communities.name)',
+    controlOk && offenders.length === 0,
+    controlOk
+      ? `${offenders.join(', ')}\n          A community's name is a column. A literal here is the rename bug returning.`
+      : 'CONTROL FAILED: the scanner no longer catches a planted literal, or now catches a comment. 92 proves nothing until it is fixed.')
+}
+
+// 93 — C10, the stranded community-only member. The slices RECORD is keyed by slice
+// type, and `hasAnySlices` (AppShell) is `Object.keys(slices).length > 0`, which is
+// what decides whether /assign is ever called. A community left in that record makes
+// an unplaced member read as placed: no federal row, no unified row, and
+// <LocationPrompt /> forever, with their community behind it. Three rows, because the
+// control is the half that matters — a `buildSliceRecord` that dropped EVERYTHING
+// would pass the first two.
+{
+  const communityOnly = buildSliceRecord([
+    { id: 's1', slice_type: 'community', geoid: 'BRAVER_ANGELS', current_member_count: 1, sibling_index: 1 },
+  ])
+  const twoCommunities = buildSliceRecord([
+    { id: 's1', slice_type: 'community', geoid: 'BRAVER_ANGELS', current_member_count: 1, sibling_index: 1 },
+    { id: 's2', slice_type: 'community', geoid: 'PTA_ROOM_4', current_member_count: 9, sibling_index: 1 },
+  ])
+  const placed = buildSliceRecord([
+    { id: 's1', slice_type: 'community', geoid: 'BRAVER_ANGELS', current_member_count: 1, sibling_index: 1 },
+    { id: 's2', slice_type: 'federal', geoid: 'US', current_member_count: 6, sibling_index: 1 },
+  ])
+
+  check(93, 'a community-only member still reads as unplaced, so /assign fires (C10)',
+    Object.keys(communityOnly.slices).length === 0 &&
+      communityOnly.hasJurisdiction === false &&
+      Object.keys(twoCommunities.slices).length === 0 &&
+      Object.keys(placed.slices).length === 1 &&
+      placed.hasJurisdiction === true &&
+      // 🔴 And they are still REACHABLE. `slicesById` is the only route from a
+      // community to its slice, so dropping them from the record has to mean moving
+      // them, not losing them: both communities are here, keyed by id, beside the
+      // geographic row. Without this clause a regression that dropped communities
+      // from `slicesById` would pass every guard while the feed silently stopped
+      // rendering for every community.
+      Object.keys(twoCommunities.slicesById).length === 2 &&
+      twoCommunities.slicesById['s2']?.sliceType === 'community' &&
+      Object.keys(placed.slicesById).length === 2,
+    'buildSliceRecord is either keeping communities in the type-keyed record (C10: the member is stranded\n' +
+      '          on LocationPrompt, and the second community vanishes into the first\'s slot) or dropping\n' +
+      '          geographic slices too (the control row).')
 }
 
 // ── Result ───────────────────────────────────────────────────────────────────

@@ -17,7 +17,14 @@ export interface SliceCopy {
   defaultPhoto?: string
 }
 
-export const SLICE_COPY: Record<SliceType, SliceCopy> = {
+/**
+ * 🔴 PARTIAL since Phase 20, and a COMMUNITY HAS NO ENTRY. A community's tagline and
+ * description are row values (`communities.tagline`, `communities.description`), so a
+ * copy of them here would be a second source of truth for a string the team edits.
+ * `HeroBanner` already reads this as `copy?.defaultPhoto` and nothing else reads the
+ * prose at all. The volunteer entry left with the rename for the same reason.
+ */
+export const SLICE_COPY: Partial<Record<SliceType, SliceCopy>> = {
   city: {
     tagline: 'Connect with verified residents in your city or town',
     description:
@@ -52,11 +59,8 @@ export const SLICE_COPY: Record<SliceType, SliceCopy> = {
     defaultPhoto:
       'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1200&h=400&fit=crop',
   },
-  // No defaultPhoto, deliberately: the team's banner is Empowered.vote's own brand
-  // (HeroBanner draws it for 'volunteer'), not a stock photo of someone else's event.
-  volunteer: {
-    tagline: 'Where the Empowered.vote volunteer team plans, shares updates and asks for help',
-    description:
-      'The discussion hub for the Empowered.vote volunteer team. Only volunteers can see or post here; the team adds new volunteers.',
-  },
+  // 🔴 No `volunteer` and no `community` entry. Both are communities now, and a
+  // community's words come from its row — which is what makes "EV Volunteer Team" a
+  // rename and not six edits. Neither ever had a defaultPhoto, so nothing that paints
+  // changed when this entry left.
 }

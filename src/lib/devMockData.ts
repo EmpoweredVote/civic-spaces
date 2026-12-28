@@ -1,4 +1,4 @@
-import type { SliceType, SliceInfo, PostWithAuthor, BoostedPostWithAuthor, ConnectedProfile, ReplyWithAuthor } from '../types/database'
+import type { SliceType, SliceInfo, CommunityInfo, PostWithAuthor, BoostedPostWithAuthor, ConnectedProfile, ReplyWithAuthor } from '../types/database'
 import type { PoliticianFlatRecord } from '../types/representatives'
 import type { CompassTopic, CompassAnswer } from '../types/compass'
 import type { ElectionRecord } from '../hooks/useNextElection'
@@ -236,7 +236,7 @@ const DEV_PLACE_GEOIDS = DEV_PLACES[DEV_PLACE]
  * the fixtures need and they never vary; the geoid is the only thing the place
  * table changes.
  */
-const MOCK_SLICE_BASE: Record<SliceType, { id: string; memberCount: number; siblingIndex: number }> = {
+const MOCK_SLICE_BASE: Record<Exclude<SliceType, 'community'>, { id: string; memberCount: number; siblingIndex: number }> = {
   city:      { id: `${MOCK_ID_PREFIX}city`,      memberCount: 42,    siblingIndex: 1 },
   county:    { id: `${MOCK_ID_PREFIX}county`,    memberCount: 128,   siblingIndex: 1 },
   state:     { id: `${MOCK_ID_PREFIX}state`,     memberCount: 890,   siblingIndex: 1 },
@@ -294,6 +294,65 @@ export const MOCK_SLICES: Partial<Record<SliceType, SliceInfo>> = {
     photoUrl: null,
   },
 }
+
+/**
+ * Braver Angels' fixture slice. 🔴 Not in MOCK_SLICES: that record is keyed by slice
+ * TYPE and holds one row per type, so a second community would overwrite the first.
+ * It reaches the shell through MOCK_SLICES_BY_ID, the way a real one does.
+ */
+const MOCK_BRAVER_ANGELS_SLICE: SliceInfo = {
+  id: `${MOCK_ID_PREFIX}community-braver-angels`,
+  sliceType: 'community',
+  geoid: 'BRAVER_ANGELS',
+  memberCount: 1,
+  siblingIndex: 1,
+  photoUrl: null,
+}
+
+/** Every fixture slice keyed by id — what `buildSliceRecord` returns for a real member. */
+export const MOCK_SLICES_BY_ID: Partial<Record<string, SliceInfo>> = {
+  ...Object.fromEntries(Object.values(MOCK_SLICES).map((slice) => [slice.id, slice])),
+  [MOCK_BRAVER_ANGELS_SLICE.id]: MOCK_BRAVER_ANGELS_SLICE,
+}
+
+/**
+ * The communities dev-guest belongs to (Phase 20).
+ *
+ * 🔴 AN ARRAY, never a record keyed by slice type — two communities share the type
+ * `community`, which is the whole reason they left `MOCK_SLICES`.
+ *
+ * EV Volunteer Team points at the EXISTING volunteer fixture slice, so the dev feed,
+ * siblings and posts keyed on that id keep working and the rename is visible where it
+ * matters. Braver Angels points at a fixture slice of its own with no posts —
+ * `getMockFeedPage` answers `[]` for an unknown id, which is the real empty-community
+ * state and worth being able to look at.
+ *
+ * `isModerator` differs between them on purpose: both branches are reachable in dev
+ * without a production token.
+ */
+export const MOCK_COMMUNITIES: CommunityInfo[] = [
+  {
+    id: 'mock-community-braver-angels',
+    sliceId: MOCK_BRAVER_ANGELS_SLICE.id,
+    slug: 'braver-angels',
+    name: 'Braver Angels',
+    tagline: 'Coordinating meetings and debates across the alliance',
+    // 🔴 NULL, and it stays null until Braver Angels give written permission for a
+    // symbol-only file. Their brand guide forbids lifting the mark out of the lockup.
+    iconUrl: null,
+    isModerator: false,
+  },
+  {
+    id: 'mock-community-ev-volunteers',
+    sliceId: MOCK_SLICE_BASE.volunteer.id,
+    slug: 'ev-volunteers',
+    name: 'EV Volunteer Team',
+    tagline: 'Where the Empowered.vote volunteer team plans, shares updates and asks for help',
+    // EV's own favicon, served from /public — what the migration seeds for this row.
+    iconUrl: '/favicon.png',
+    isModerator: true,
+  },
+]
 
 export const MOCK_PROFILE: ConnectedProfile = {
   user_id: 'dev-guest',

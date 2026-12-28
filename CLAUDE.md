@@ -6,9 +6,16 @@ Conventions that are not obvious from the code and that are expensive to get wro
 short; if something needs a page, put it in `.planning/` and link it here.
 
 Civic Spaces is the **Connect** pillar's forum: a member is placed into civic "slices"
-(City, County, State, Federal, Unified, Volunteer) based on where they live, and each
+(City, County, State, Federal, Unified) based on where they live, and each
 slice has its own feed, posts and replies. Identity, location and representatives all come from
 **ev-accounts** — this repo owns none of that, it reads it.
+
+Since Phase 20 a member can also belong to **communities** — private, invite-only spaces that
+borrow the same slice machinery but are joined by invitation rather than by address. EV
+Volunteer Team and Braver Angels are the first two. A community is a row in
+`civic_spaces.communities` pointing at a `slices` row, so posts, replies, notifications, flags,
+the moderation queue and the suspension gate carry it with no second copy of any of them. See
+the Landmines section and `.planning/phases/20-communities/20-DESIGN.md`.
 
 ## Getting it running
 
@@ -87,7 +94,8 @@ meetings, compass topics — from the live ev-accounts API through the `/api` pr
 real officials for the mock city (Asheville, NC), from the public by-area lookup.
 `VITE_API_PROXY_TARGET` points the proxy at a local ev-accounts.
 
-Forum content is members-only to **write**, and Volunteer is members-only to read at all; the
+Forum content is members-only to **write**, and a community — `volunteer` and `community`
+alike — is members-only to read at all; the
 five public slice types became readable by anyone on 2026-11-02, through four RPCs and nothing
 else. It stays synthetic locally either way. Extend `devMockData.ts`; never hardcode posts in components, and
 never copy real members' posts or profiles into fixtures.
@@ -348,7 +356,7 @@ hero banner spanning both on its own row. The sidebar track follows the space av
 than the breakpoint — 272px on tablets and laptops, 320px only from ~1440px. Each is a rounded
 card on a tinted page. The rail is pinned from `lg` up and becomes a slide-over drawer below
 it, where `SliceTabBar` carries navigation instead. The right sidebar is hidden below `md`
-(`SidebarMobile` takes over, above the feed) and hidden entirely on the Volunteer tab — where
+(`SidebarMobile` takes over, above the feed) and hidden entirely on a community tab — where
 the content grid also collapses to one column, or the sidebar track would survive as dead
 space. Both side panels also collapse by choice, remembered in `localStorage` under
 `cs_nav_collapsed` and `cs_sidebar_collapsed`: the rail to a 4rem icon-only track
@@ -367,10 +375,64 @@ and replayed after login, because the accounts hub is sent a fixed redirect with
 
 ## Landmines
 
+🔴 **A COMMUNITY IS NOT IN THE `slices` RECORD, and putting it there loses communities
+silently (Phase 20).** `useAllSlices` returns `Partial<Record<SliceType, SliceInfo>>` — keyed
+by slice **type** — and every community shares the type `community`, so two of them collapse
+into one slot and the second disappears with no error, no empty state and nothing in the
+console. They are an **array**, from `useCommunities`, hoisted to `AppShell`; a community's
+own slice is reached by id through `slicesById`. The mapping lives in `src/lib/sliceRecord.ts`
+so `check:write-access` can load it (93 pins exactly this, mutation-tested).
+
+🔴 That exclusion is also what keeps a community-only member from being **stranded**.
+`hasJurisdiction` decides whether `/assign` is ever called (`useEnsureSlices` takes
+`hasGeoSlices`), and `showFeedForMember` wants `hasJurisdiction || slices['unified']`. A
+community counting as a slice means someone whose first membership is a community reads as
+already placed, never gets a federal or unified row, and sits on `<LocationPrompt />` with
+their community behind it.
+
+🔴 **EV Volunteers' slice is still `slice_type = 'volunteer'` in the database, and must stay
+that way until ev-accounts stops calling `assignVolunteerIfEligible`.** They resolve it with
+`findActiveSliceForGeoid('volunteer', 'VOLUNTEER')` on every `/assign`; flip the type first
+and the engine finds no row, **creates a second volunteer slice**, and starts adding members
+to the wrong space, silently. On screen it is a community like any other — the UI reads the
+`communities` row, never the type. The order is in `.planning/phases/20-communities/20-DESIGN.md` §7.2.
+
+🔴 **`slices_select_authenticated` is NOT `USING (true)` any more, and restoring it republishes
+every private space (2026-12-28).** It was the blanket until `20261228000000`, which was
+harmless while every slice was a place — geographic slices are public anyway, served to `anon`
+through the four RPCs. Seeding a `community` slice put a row **naming a third-party
+organisation** behind it, and a signed-in account with no memberships at all read
+`{"slice_type":"community","geoid":"BRAVER_ANGELS","current_member_count":1}`. Everything else
+was already withheld; the leak was the `slices` row alone. The policy now reads *a place is
+readable by any member, a private space only by someone in it*, with **`volunteer` in the list
+so it survives A1** — flip that type without it and the leak returns silently.
+
+🔑 Two things make that narrowing safe, and both are worth knowing before you touch it. **RLS
+on `slices` constrains exactly one role**: the policy is `TO authenticated`, the ev-accounts
+engine connects as `civic_spaces_app` which holds **BYPASSRLS**, and `anon` holds no grant at
+all. And **`posts_select_sibling_slice` / `replies_select_sibling_slice` each join `slices`
+twice** — a policy subquery runs under the caller's own row security — but they cannot reach a
+community, because that needs membership in a slice sharing `(slice_type, geoid)` and a
+community has exactly one. ⚠ **That last part is load-bearing: give a community a second shard
+and the sibling arm opens it across shards.** `useSiblingSlices` is the only read in `src/`
+with no membership filter, which is why geographic types stay unrestricted. The full table of
+readers, and the 3 viewers × 8 metrics measured either side, are in
+`.planning/phases/20-communities/20-VERIFICATION.md`.
+
+🔴 **A community's name, tagline and mark are ROW VALUES.** "Volunteer team" → "EV Volunteer
+Team" was one `UPDATE`-shaped seed, not six string edits, and `check:write-access` **92** goes
+red if a community display name appears as a literal anywhere in `src/` (it strips comments
+first, and carries both controls). `icon_url` is **NULL** for a community with no licensed
+mark — the common case, not an error state: the row renders its name and a generic glyph, and
+never a placeholder or another group's logo.
+
 🔴 **Every feed panel is mounted at once — a hook inside one fires 6×.** `AppShell` renders all
-five `FEED_TABS` plus Volunteer simultaneously and hides the inactive ones with CSS `hidden`.
+five `FEED_TABS` simultaneously and hides the inactive ones with CSS `hidden`.
 That is deliberate: it preserves scroll position and the React Query cache across tab switches.
 The consequence is that any hook you add inside `SliceFeedPanel` runs six times on load.
+⚠ **Communities deliberately do NOT follow that pattern** — only the active community's panel
+is mounted, because the design is for thousands of them. The price is scroll position across
+community switches, and it was paid knowingly (design §7.6).
 
 **So sidebar and shell data hooks are hoisted to `AppShell` and passed down as props.**
 `useRepresentatives` and `useCompassData` are each called once there, and `Sidebar` /

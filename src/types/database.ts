@@ -1,6 +1,39 @@
-export type SliceType = 'federal' | 'state' | 'county' | 'city' | 'unified' | 'volunteer'
+export type SliceType = 'federal' | 'state' | 'county' | 'city' | 'unified' | 'volunteer' | 'community'
 
-export type TabKey = 'city' | 'county' | 'state' | 'federal' | 'unified' | 'volunteer'
+/** The five geographic tabs. Closed, and it stays closed. */
+export type GeoTabKey = 'city' | 'county' | 'state' | 'federal' | 'unified'
+
+/**
+ * 🔴 `TabKey` IS NO LONGER A CLOSED UNION, and that is the point (Phase 20).
+ *
+ * A community is a row, so the set of tabs is data rather than a literal. Widening
+ * this is what makes `tsc -b` enumerate every site that assumed six strings — a
+ * better inventory than a grep, and the reason the widening came before the work.
+ *
+ * `volunteer` is deliberately ABSENT. EV Volunteers is a community now; its slice
+ * keeps `slice_type = 'volunteer'` in the database until increment A1, but on screen
+ * it is `community:<id>` like any other. A `cs_active_tab` of `'volunteer'` left in
+ * localStorage from before this phase parses to nothing and falls back — see
+ * `parseCommunityTab` in `src/lib/communityTabs.ts`.
+ */
+export type TabKey = GeoTabKey | `community:${string}`
+
+/**
+ * One community as the UI needs it: the row, plus whether this viewer moderates it.
+ *
+ * `iconUrl` is null for every community until an asset is licensed (Braver Angels'
+ * own brand guide forbids lifting their mark out of the lockup). A null icon is the
+ * COMMON CASE, not an error state — render the name, reserve nothing.
+ */
+export interface CommunityInfo {
+  id: string
+  sliceId: string
+  slug: string
+  name: string
+  tagline: string | null
+  iconUrl: string | null
+  isModerator: boolean
+}
 
 export interface SliceInfo {
   id: string
