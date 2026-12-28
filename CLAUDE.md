@@ -397,6 +397,28 @@ and the engine finds no row, **creates a second volunteer slice**, and starts ad
 to the wrong space, silently. On screen it is a community like any other — the UI reads the
 `communities` row, never the type. The order is in `.planning/phases/20-communities/20-DESIGN.md` §7.2.
 
+🔴 **`slices_select_authenticated` is NOT `USING (true)` any more, and restoring it republishes
+every private space (2026-12-28).** It was the blanket until `20261228000000`, which was
+harmless while every slice was a place — geographic slices are public anyway, served to `anon`
+through the four RPCs. Seeding a `community` slice put a row **naming a third-party
+organisation** behind it, and a signed-in account with no memberships at all read
+`{"slice_type":"community","geoid":"BRAVER_ANGELS","current_member_count":1}`. Everything else
+was already withheld; the leak was the `slices` row alone. The policy now reads *a place is
+readable by any member, a private space only by someone in it*, with **`volunteer` in the list
+so it survives A1** — flip that type without it and the leak returns silently.
+
+🔑 Two things make that narrowing safe, and both are worth knowing before you touch it. **RLS
+on `slices` constrains exactly one role**: the policy is `TO authenticated`, the ev-accounts
+engine connects as `civic_spaces_app` which holds **BYPASSRLS**, and `anon` holds no grant at
+all. And **`posts_select_sibling_slice` / `replies_select_sibling_slice` each join `slices`
+twice** — a policy subquery runs under the caller's own row security — but they cannot reach a
+community, because that needs membership in a slice sharing `(slice_type, geoid)` and a
+community has exactly one. ⚠ **That last part is load-bearing: give a community a second shard
+and the sibling arm opens it across shards.** `useSiblingSlices` is the only read in `src/`
+with no membership filter, which is why geographic types stay unrestricted. The full table of
+readers, and the 3 viewers × 8 metrics measured either side, are in
+`.planning/phases/20-communities/20-VERIFICATION.md`.
+
 🔴 **A community's name, tagline and mark are ROW VALUES.** "Volunteer team" → "EV Volunteer
 Team" was one `UPDATE`-shaped seed, not six string edits, and `check:write-access` **92** goes
 red if a community display name appears as a literal anywhere in `src/` (it strips comments
