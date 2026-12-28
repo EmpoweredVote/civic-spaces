@@ -27,6 +27,21 @@ export const FILLED_BUTTON =
   'focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-white ' +
   'dark:bg-brand-light dark:text-brand-hover dark:hover:brightness-110 dark:focus-visible:ring-brand-light dark:focus-visible:ring-offset-gray-900'
 
+/**
+ * The bottom sheet's surface, in both schemes.
+ *
+ * 🔴 `react-modal-sheet` hardcodes `backgroundColor: '#fff'` as an INLINE style on
+ * its container, and this app ships no override — so a sheet is a white slab in
+ * dark mode however carefully its contents are themed. An inline style outranks a
+ * normal class, which is why these carry the importance modifier; measured, not
+ * assumed (the painted pixel reads gray-900 while `element.style` still says white).
+ *
+ * Every `Sheet.Container` in this app takes this. There are two — FlagModal and
+ * NotificationBell's mobile sheet — and they had the same defect for the same
+ * reason, which is why it is a constant rather than a string copied twice.
+ */
+export const SHEET_CONTAINER = 'bg-white! dark:bg-gray-900!'
+
 /** The panel's text input, in both schemes. */
 export const PANEL_INPUT =
   'w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-900 placeholder-gray-500 ' +

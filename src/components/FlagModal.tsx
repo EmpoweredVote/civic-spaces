@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Sheet } from 'react-modal-sheet'
 import { useFlagPost } from '../hooks/useFlag'
-import { FILLED_BUTTON, PANEL_INPUT } from './panelParts'
+import { FILLED_BUTTON, PANEL_INPUT, SHEET_CONTAINER } from './panelParts'
 import type { FlagCategory } from '../types/database'
 
 interface FlagModalProps {
@@ -46,15 +46,7 @@ export default function FlagModal({ contentId, contentType, userId, open, onClos
 
   return (
     <Sheet isOpen={open} onClose={onClose} snapPoints={[0.55]} initialSnap={0}>
-      {/*
-       * 🔴 react-modal-sheet hardcodes `backgroundColor: '#fff'` as an INLINE style on the
-       * container, and this app ships no override for it — so without this class the sheet
-       * is a white slab in dark mode no matter how its contents are themed. Tailwind's
-       * importance modifier is what beats an inline style; a plain `dark:bg-gray-900` loses.
-       * ⚠ `NotificationBell` mounts the same component with the same default and has the
-       * same defect — not fixed here, reported instead; it is outside this change.
-       */}
-      <Sheet.Container className="bg-white! dark:bg-gray-900!">
+      <Sheet.Container className={SHEET_CONTAINER}>
         <Sheet.Header />
         <Sheet.Content>
           <div className="px-6 pb-8">
