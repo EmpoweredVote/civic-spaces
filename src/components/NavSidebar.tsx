@@ -1,7 +1,7 @@
 import { createContext, useContext, useState } from 'react'
 import type React from 'react'
 import type { SliceType, TabKey, SliceInfo, CommunityInfo } from '../types/database'
-import { communityTabKey } from '../lib/communityTabs'
+import { communityTabKey, parseCommunityTab } from '../lib/communityTabs'
 import { useSliceNavLabel } from '../hooks/useJurisdictionName'
 import { Emoji } from './Emoji'
 import { PanelToggle } from './PanelToggle'
@@ -623,7 +623,21 @@ function NavSidebarContent({
   // needed one by way of isModerator. With none of the three and no community,
   // the group has nothing in it and its divider would be a rule under nothing.
   const showCommunity = communities.length > 0 || isAuthenticated
-  const shownCommunities = showAllCommunities ? communities : communities.slice(0, COMMUNITY_NAV_LIMIT)
+  /**
+   * 🔴 The ACTIVE community is always shown, however far down the list it sits.
+   * Without this, a member on their eleventh community sees no row for the tab they
+   * are on and no `aria-current` anywhere in the rail — the navigation cannot show
+   * where they are.
+   */
+  const activeCommunityId = parseCommunityTab(activeTab)
+  const shownCommunities = showAllCommunities
+    ? communities
+    : (() => {
+        const head = communities.slice(0, COMMUNITY_NAV_LIMIT)
+        if (!activeCommunityId || head.some((c) => c.id === activeCommunityId)) return head
+        const active = communities.find((c) => c.id === activeCommunityId)
+        return active ? [...head.slice(0, COMMUNITY_NAV_LIMIT - 1), active] : head
+      })()
   const overflowCommunities = communities.slice(COMMUNITY_NAV_LIMIT)
 
   return (

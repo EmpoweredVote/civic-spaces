@@ -1451,8 +1451,13 @@ async function runMemberVisit() {
     communityRows.length > 0 &&
       withoutIcon.length > 0 &&
       withoutIcon.every((r) => r.text.length > 0 && r.hasGlyph) &&
-      communityRows.every((r) => !r.brokenImg) &&
-      withIcon.every((r) => r.text.length > 0),
+      // 🔴 `withIcon.length > 0` is the control, and it has to be ASSERTED, not
+      // merely described: `every()` is true of an empty list, so without this line
+      // the whole image half of this check passes on a build that renders no icons
+      // at all — which is the exact failure this assertion exists to catch.
+      withIcon.length > 0 &&
+      withIcon.every((r) => r.text.length > 0) &&
+      communityRows.every((r) => !r.brokenImg),
     `rows=${JSON.stringify(communityRows)}` +
       '\n              A community whose icon_url is null must read as itself, not as a failure.' +
       '\n              withIcon is the control: with no community carrying a mark, "nothing is broken"' +

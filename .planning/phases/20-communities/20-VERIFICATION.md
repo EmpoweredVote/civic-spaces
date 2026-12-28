@@ -68,6 +68,41 @@ overflow at either width.
 
 ---
 
+## What the whole-branch review found, and what was done
+
+A fresh reviewer read the design, the plan, the ledger and the full diff. Two Critical and
+four Important findings; every one of them was either fixed with a test that failed first or
+ruled on in writing.
+
+| # | Finding | Outcome |
+|---|---|---|
+| C1 | **A notification or `/post/:id` link to a community post was broken.** `useNotificationRouting` resolves a post against the type-keyed `slices` record, which still holds EV Volunteers' slice under `'volunteer'` — a key that names no tab any more. The member got a banner over an empty column, with the stale-tab effect declining to correct it because `onScreenSlices['volunteer']` is truthy. For Braver Angels, whose slice is in no record, the post fell through to the public path and the member was told their own post was unavailable. **A regression from `main`.** | **Fixed.** `resolveOwnTab` in `communityTabs.ts` checks communities FIRST; the shell's tab effect now moves off any key that is neither geographic nor a held community. Assertions **94/95**, mutation-tested — the record-first order fails 94 alone. |
+| C2 | Merging before the apply takes the EV Volunteer Team space offline. | **Fixed as process**, above and in the plan's Task 5. |
+| I1 | `leavePlace` closed over a stale `ownCommunities` (its dep array could not change in a normal session), so a remembered **community** tab was never restored on leaving a place. | **Fixed** — `ownCommunities` added to the deps, with the reason written down. |
+| I2 | `8b` described a control it did not assert: `withIcon.every(...)` is vacuously true of an empty list. | **Fixed** — `withIcon.length > 0` is now in the predicate. |
+| I3 | C10's residual: `showFeedForMember` still requires a geographic slice, so a member with a community and an unresolvable address lands on `<LocationPrompt />`. | **Ruled, not fixed** — see below. |
+| I4 | The assign trigger was narrowed from "any slice" to "a federal slice". | **Fixed, on measurement:** 1 of the 6 production members holds a geographic slice and **no federal row**. Keyed on federal, they would POST `/assign` on every load and meet "Setting up your civic spaces…" each time. It now passes `hasAnySlices`, which — with communities out of the record — is exactly "has a geographic slice". |
+
+Also fixed from the Minor list, because the migration has not been applied and both are free
+now and a second migration later: `REVOKE ALL … FROM PUBLIC, anon` beside the grants (read
+back with `has_table_privilege`, not trusted — a REVOKE that cannot revoke does not error),
+and an index on `community_moderators(user_id)`, which is what both readers filter on. The
+migration's own grant check now reads the **grantee** too, so a SELECT grant to `anon` — the
+one grant that would publish a private community's existence — cannot pass it. Assertion 93
+now also pins `slicesById`, the only route from a community to its slice, and the nav always
+shows the active community even past the overflow limit.
+
+**I3, ruled:** left as it is, deliberately. `useEnsureSlices` now fires for a community-only
+member, so the window C10 describes closes itself the moment `/assign` succeeds. What remains
+is a member with a community and an address that resolves to nothing — and the one-line fix
+(`|| communities.length > 0` in `showFeedForMember`) does not work: with no geographic slice
+there is no landing tab, so they would meet an empty shell instead of the prompt, which is
+worse. The honest fix is "land on a community when there is no geography", which is a
+navigation change that belongs with invites in **20-02**, where this case first becomes
+reachable — nobody can hold a community without a geographic slice today, because membership
+is seeded by hand. *Cost if wrong: the first invitee whose address does not resolve sees the
+location prompt instead of their community.*
+
 ## Two guard repairs this phase required
 
 - **`check:place-entry` 8** asserted the whole rail equalled
@@ -96,6 +131,25 @@ That makes it a **fourth guard whose colour depends on `.env.local`**, which CLA
 must not exist (three were fixed on 2026-11-18 and 2026-12-13). The run was added after those
 fixes. The repair is the same pattern — route-stub the RPC, or drive the fresh-clone arm — and
 it belongs to whoever owns that run, not to Phase 20.
+
+---
+
+## 🔴 APPLY BEFORE MERGE. Not after.
+
+**The migration goes to production first; the branch merges second.** This is not a
+preference and the plan's task order implies the opposite, which is why it is written here.
+
+`main` deploys automatically, about three minutes after a merge. This branch deletes every
+route to the EV Volunteer Team space that does not go through `civic_spaces.communities`:
+`RIGHT_TABS` is gone from `SliceTabBar`, the hardcoded `<NavItem label="Volunteer team">` is
+gone from `NavSidebar`, `FEED_TABS` never contained it, and the feed panel now requires a
+`communities` row. So if the code ships before the table exists, `useCommunities` queries a
+missing table, exhausts its retries, answers `[]` — and the six EV volunteers have **no tab,
+no nav row and no route** to their space. Their posts are intact and unreachable until the
+migration lands.
+
+The reverse order is safe in both directions: the migration only adds tables and rows that
+nothing on `main` reads yet, and it leaves the volunteer slice exactly where it is.
 
 ---
 

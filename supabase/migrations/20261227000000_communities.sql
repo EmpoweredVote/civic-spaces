@@ -106,8 +106,24 @@ CREATE POLICY "community_moderators_select_own"
     TO authenticated
     USING (user_id = civic_spaces.current_user_id());
 
+-- 🔴 REVOKE BEFORE GRANT, and from PUBLIC and anon explicitly. `anon` holds USAGE
+--    on this schema since Phase 18, so RLS alone is one mechanism where this repo's
+--    precedent is two — `20260902000040` revokes beside its own CREATE TABLE for
+--    exactly this reason. A community's name and tagline are not secrets, but its
+--    EXISTENCE is: the PTA case is a list of parents at a named school.
+--    ⚠ A REVOKE that cannot revoke does not error, it emits a NOTICE — which is why
+--    the readback below asserts the privilege rather than trusting this line.
+REVOKE ALL ON civic_spaces.communities          FROM PUBLIC, anon;
+REVOKE ALL ON civic_spaces.community_moderators FROM PUBLIC, anon;
+
 GRANT SELECT ON civic_spaces.communities          TO authenticated;
 GRANT SELECT ON civic_spaces.community_moderators TO authenticated;
+
+-- Both readers — the RLS policy and useCommunities — filter on user_id alone, and
+-- the primary key leads with community_id. This is the table that grows with the
+-- number of communities, so the index is cheaper now than as a second migration.
+CREATE INDEX community_moderators_user_id_idx
+  ON civic_spaces.community_moderators (user_id);
 
 -- ---------------------------------------------------------------------------
 -- 4. Braver Angels — a 'community' slice from birth, which the ev-accounts
@@ -162,15 +178,18 @@ BEGIN
     RAISE EXCEPTION 'expected exactly 1 (volunteer, VOLUNTEER) slice, found % — A1 may have run out of order', v_volunteer;
   END IF;
 
-  -- authenticated holds SELECT and nothing else on both new tables.
+  -- 🔴 `authenticated` holds SELECT and nothing else, and NOBODY ELSE holds
+  --    anything. The earlier form of this check filtered on `privilege_type <>
+  --    'SELECT'`, so it could not see a SELECT grant to `anon` — the one grant that
+  --    would publish a private community's existence. Read the grantee too.
   SELECT count(*) INTO v_badgrant
     FROM information_schema.role_table_grants
    WHERE table_schema = 'civic_spaces'
      AND table_name IN ('communities', 'community_moderators')
-     AND grantee NOT IN ('postgres')
-     AND privilege_type <> 'SELECT';
+     AND grantee <> 'postgres'
+     AND NOT (grantee = 'authenticated' AND privilege_type = 'SELECT');
   IF v_badgrant > 0 THEN
-    RAISE EXCEPTION 'a non-SELECT grant exists on the new tables (% rows) — the absence of a write path is the gate', v_badgrant;
+    RAISE EXCEPTION 'an unexpected grant exists on the new tables (% rows) — authenticated gets SELECT and nobody else gets anything', v_badgrant;
   END IF;
 END
 $verify$;

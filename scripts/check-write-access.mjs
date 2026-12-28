@@ -92,7 +92,7 @@ import {
   whyNoWrite,
   writeGate,
 } from '../src/lib/writeAccess.ts'
-import { communityTabKey, parseCommunityTab } from '../src/lib/communityTabs.ts'
+import { communityTabKey, parseCommunityTab, resolveOwnTab } from '../src/lib/communityTabs.ts'
 import { buildSliceRecord } from '../src/lib/sliceRecord.ts'
 import { canRetryWrite, isWriteRefusal, TestAccountWriteError, writeErrorMessage } from '../src/lib/writeErrors.ts'
 import { isWriteRefused, noteWriteError, resetWriteRefused } from '../src/lib/writeRefusal.ts'
@@ -1504,6 +1504,45 @@ check(
     'A community must never be anon-readable (D-28) and must never split.')
 }
 
+// 94–95 — a post in a community resolves to that COMMUNITY's tab.
+//
+// 🔴 94 is the one that bites. EV Volunteers' slice is still slice_type='volunteer'
+// until A1, so it is both a community AND an entry in the type-keyed slices record.
+// Resolving against the record first hands back the tab key 'volunteer', which names
+// no tab any more: the shell sets activeTab to it, finds no panel and no community,
+// and paints a banner over an empty column — and the stale-tab effect does NOT
+// correct it, because onScreenSlices['volunteer'] is truthy. A notification, or the
+// only URL the feed has, lands there.
+//
+// 95 is the other half: a 'community'-typed slice is in no record at all, so without
+// this it falls through to the public path, which never answers for a private space.
+{
+  const EV_SLICE = 'slice-volunteer'
+  const BA_SLICE = 'slice-braver-angels'
+  const slicesRecord = {
+    federal: { id: 'slice-federal' },
+    // A1 has not run: the EV community's slice is still typed 'volunteer'.
+    volunteer: { id: EV_SLICE },
+  }
+  const communities = [
+    { id: 'ev-id', sliceId: EV_SLICE },
+    { id: 'ba-id', sliceId: BA_SLICE },
+  ]
+
+  check(94, "a post in EV Volunteers resolves to its COMMUNITY tab, not 'volunteer'",
+    resolveOwnTab(EV_SLICE, slicesRecord, communities) === communityTabKey('ev-id'),
+    `got ${resolveOwnTab(EV_SLICE, slicesRecord, communities)}\n` +
+      "          'volunteer' is not a tab key any more. A member who clicks a notification about a\n" +
+      '          post in their own community would get a banner over an empty column.')
+
+  check(95, 'a post in a community-typed slice resolves too, and a geographic post is unaffected',
+    resolveOwnTab(BA_SLICE, slicesRecord, communities) === communityTabKey('ba-id') &&
+      resolveOwnTab('slice-federal', slicesRecord, communities) === 'federal' &&
+      resolveOwnTab('slice-nobody-holds', slicesRecord, communities) === null,
+    'A community slice is in no type-keyed record, so without the community lookup it falls\n' +
+      '          through to the public path — which never answers for a private space.')
+}
+
 // 92 — the rename, held where it can be held. "Volunteer team" was six hardcoded
 // strings across AppShell, NavSidebar, SliceTabBar, useJurisdictionName, geoidToWiki
 // and sliceCopy; a community's name is now a column, and the rename to "EV Volunteer
@@ -1565,7 +1604,16 @@ check(
       communityOnly.hasJurisdiction === false &&
       Object.keys(twoCommunities.slices).length === 0 &&
       Object.keys(placed.slices).length === 1 &&
-      placed.hasJurisdiction === true,
+      placed.hasJurisdiction === true &&
+      // 🔴 And they are still REACHABLE. `slicesById` is the only route from a
+      // community to its slice, so dropping them from the record has to mean moving
+      // them, not losing them: both communities are here, keyed by id, beside the
+      // geographic row. Without this clause a regression that dropped communities
+      // from `slicesById` would pass every guard while the feed silently stopped
+      // rendering for every community.
+      Object.keys(twoCommunities.slicesById).length === 2 &&
+      twoCommunities.slicesById['s2']?.sliceType === 'community' &&
+      Object.keys(placed.slicesById).length === 2,
     'buildSliceRecord is either keeping communities in the type-keyed record (C10: the member is stranded\n' +
       '          on LocationPrompt, and the second community vanishes into the first\'s slot) or dropping\n' +
       '          geographic slices too (the control row).')

@@ -1,4 +1,4 @@
-import type { TabKey } from '../types/database'
+import type { TabKey, SliceType } from '../types/database'
 
 /**
  * The tab key for a community, and the way back out of it.
@@ -35,4 +35,35 @@ export function parseCommunityTab(key: string): CommunityId | null {
 
 export function isCommunityTab(key: string): boolean {
   return parseCommunityTab(key) !== null
+}
+
+/**
+ * Which of the viewer's own tabs a post in `sliceId` belongs to, or null.
+ *
+ * 🔴 COMMUNITIES ARE CHECKED FIRST, and the order is the whole point. EV
+ * Volunteers' slice is still `slice_type = 'volunteer'` until increment A1, so it
+ * is BOTH a community and an entry in the type-keyed `slices` record. Scanning the
+ * record first returns the tab key `'volunteer'`, which no longer names a tab: the
+ * shell would set `activeTab` to it, find no panel for it and no community for it,
+ * and paint a banner over an empty column — with nothing to correct it, because
+ * the stale-tab effect sees `onScreenSlices['volunteer']` and concludes the tab is
+ * fine. A notification or a shared link is the only URL the feed has; this is the
+ * function that makes one resolve.
+ *
+ * A community whose slice type IS `'community'` is not in the record at all, so
+ * without this it falls through to the public path, which never answers for a
+ * private space — the member is told their own post is unavailable.
+ */
+export function resolveOwnTab(
+  sliceId: string,
+  slices: Partial<Record<SliceType, { id: string }>>,
+  communities: readonly { id: string; sliceId: string }[],
+): TabKey | null {
+  const community = communities.find((c) => c.sliceId === sliceId)
+  if (community) return communityTabKey(community.id)
+
+  for (const [tabKey, info] of Object.entries(slices)) {
+    if (info?.id === sliceId) return tabKey as TabKey
+  }
+  return null
 }

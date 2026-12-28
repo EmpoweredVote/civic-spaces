@@ -770,7 +770,18 @@ export default function AppShell() {
   // 🔴 useEnsureSlices is disabled without a userId — confirmed, not assumed: its
   // effect returns on `if (!userId …)` before anything else. A retry loop on the
   // welcome screen would be invisible and permanent.
-  const assignmentStatus = useEnsureSlices({ userId, hasGeoSlices: hasJurisdiction, isLoading })
+  /**
+   * 🔴 `hasAnySlices`, NOT `hasJurisdiction`, and the difference is measured rather
+   * than theoretical: 1 of the 6 members in production holds a geographic slice and
+   * no federal row (read 2026-12-27). Keyed on federal, that member would POST
+   * /assign on every page load and meet "Setting up your civic spaces…" in place of
+   * their feed each time, because `isAssigning` suppresses it.
+   *
+   * This expression is already exactly "has a GEOGRAPHIC slice" — `buildSliceRecord`
+   * leaves communities out of the record — so it is both the smaller change and the
+   * one that matches the name. C10 is fixed by that exclusion, not by narrowing this.
+   */
+  const assignmentStatus = useEnsureSlices({ userId, hasGeoSlices: hasAnySlices, isLoading })
   const isAssigning = assignmentStatus === 'assigning'
 
   /**
@@ -1093,6 +1104,24 @@ export default function AppShell() {
      * the fallback must stay a GEOGRAPHIC tab: a community is never a safe default.
      */
     if (communitiesLoading || activeCommunity) return
+    /**
+     * 🔴 A key that is NEITHER a geographic tab NOR a community the member holds is
+     * moved off even though `onScreenSlices` may answer for it. `'volunteer'` is
+     * exactly that key: it still indexes the slices record (EV Volunteers keeps that
+     * type until A1), so the test below would conclude the tab is fine — while no
+     * panel renders for it and no community claims it, leaving a banner over an
+     * empty column with nothing to correct it.
+     */
+    const isGeoTab = (GEO_TAB_KEYS as string[]).includes(activeTab)
+    if (!isGeoTab) {
+      if (isLoading || !hasAnyOnScreenSlices) return
+      const landing = GEO_TAB_KEYS.find((tab) => onScreenSlices[tab])
+      if (landing) {
+        setActiveTab(landing)
+        if (!isVisiting) localStorage.setItem('cs_active_tab', landing)
+      }
+      return
+    }
     if (isLoading || !hasAnyOnScreenSlices || onScreenSlices[activeTab as GeoTabKey]) return
     const firstAvailable = GEO_TAB_KEYS.find((tab) => onScreenSlices[tab])
     if (firstAvailable) {
@@ -1190,7 +1219,16 @@ export default function AppShell() {
       /* blocked — the tab they were on simply is not remembered */
     }
     if (isKnownTabKey(remembered, ownCommunities)) setActiveTab(remembered)
-  }, [clearPlaceScopedState])
+    /**
+     * 🔴 `ownCommunities` IS A DEPENDENCY. Without it this callback keeps its
+     * mount-time closure — `clearPlaceScopedState` only changes when `activePostIds`
+     * does, and that stays the same empty object until a thread is opened — so
+     * `ownCommunities` would still be `[]` from before the query resolved, and a
+     * remembered COMMUNITY tab would never be recognised. The member would come back
+     * from a visit onto whichever geographic tab the trip left them on, which is the
+     * half of "Back to my spaces" this comment promises.
+     */
+  }, [clearPlaceScopedState, ownCommunities])
 
   const handleTogglePanel = useCallback((panel: 'friends' | 'directory') => {
     setActivePanel((prev) => (prev === panel ? null : panel))
@@ -1218,7 +1256,7 @@ export default function AppShell() {
 
   // One resolver behind both notification clicks and /post/:postId links, so a
   // shared link and a notification land in the same place by the same route.
-  const { locatePost } = useNotificationRouting(slices)
+  const { locatePost } = useNotificationRouting(slices, ownCommunities)
 
   const openPost = useCallback(async (postId: string, scrollToLatest: boolean) => {
     const found = await locatePost(postId)
