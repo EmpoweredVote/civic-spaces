@@ -235,24 +235,77 @@ What leaks: that a community exists with the geoid `BRAVER_ANGELS`, and its memb
 Nothing else — name, tagline, icon, roster, posts and moderators are all withheld, measured
 above. Exposure is to signed-in accounts only; `anon` reads nothing (check:anon-read 3b).
 
-🔴 **Not fixed — it is Chris's call.** Narrowing a `USING (true)` policy on `slices` is a
-security-sensitive change to a shared table outside this task's scope, and `slices` is read by
-the ev-accounts assign engine as well as this app. The recommended shape:
+🔴 **Not fixed — it is Chris's call.** The recommended shape:
 
 ```sql
-USING (
-  slice_type NOT IN ('community', 'volunteer')
-  OR id IN (SELECT slice_id FROM civic_spaces.slice_members
-             WHERE user_id = civic_spaces.current_user_id())
-)
+ALTER POLICY slices_select_authenticated ON civic_spaces.slices
+  USING (
+    slice_type NOT IN ('community', 'volunteer')
+    OR id IN (SELECT slice_id FROM civic_spaces.slice_members
+               WHERE user_id = civic_spaces.current_user_id())
+  );
 ```
 
-`volunteer` is included so the rule survives **A1**, which flips EV Volunteers' type. Before
-applying it, check what still needs a broad `slices` read: `useAllSlices` joins from
-`slice_members` and is unaffected, but `SliceSelector`'s sibling lookup and the place-visiting
-path read `slices` by `(slice_type, geoid)`, and the engine's `findActiveSliceForGeoid` runs as
-its own role. Nothing is urgent: the row is live, but the branch that surfaces communities on
-screen is unmerged.
+`volunteer` is included so the rule survives **A1**, which flips EV Volunteers' type.
+
+### What else reads `slices` — worked through, 2026-12-28
+
+**RLS on `slices` constrains exactly one role: `authenticated`.** The policy is `TO
+authenticated`, and every other reader is outside it:
+
+| Reader | Why the policy cannot touch it |
+|---|---|
+| ev-accounts assign engine (`findActiveSliceForGeoid`) | connects on `CIVIC_SPACES_DATABASE_URL` as **`civic_spaces_app`**, which holds **BYPASSRLS** |
+| `ev_api`, `service_role`, `supabase_*` | **BYPASSRLS** |
+| `postgres` | table **owner**, and `relforcerowsecurity` is false |
+| signed-out visitors | the four public RPCs are `SECURITY DEFINER` owned by `postgres`, so they bypass RLS; `anon` holds **no grant on `slices` at all** |
+| `public.slices` (the legacy view) | `security_invoker=on`, so it inherits this very policy — the narrowing covers that route too rather than leaving a second door. `authenticated` holds SELECT on it; **no reader exists** in any EV repo on disk (checked Civic Spaces, EV-Accounts, EV-Backend, EV-CompassV2, essentials — Compass's "slice" hits are `Array.prototype.slice`) |
+
+**The five reads in this app**, and what the narrowing does to each:
+
+| Hook | Shape of the read | Effect |
+|---|---|---|
+| `useAllSlices` | `.in('id', ownSliceIds)` from own `slice_members` | none — membership-scoped |
+| `useFederalSlice` | same, `+ .eq('slice_type','federal')` | none |
+| `useProfileSlices` | reads `slice_members.eq('user_id', userId)` first, and `slice_members_select_own` returns rows only for the viewer themselves | none |
+| `useNotificationRouting` | `.eq('id', post.slice_id)`, on the sibling branch only — reached after RLS already returned the post, which for a community requires membership | none |
+| `useSiblingSlices` | **the only broad read**: `.eq(slice_type).eq(geoid)`, no membership filter | none — geographic types stay unrestricted |
+
+**Two RLS policies join `slices` twice** — `posts_select_sibling_slice` and
+`replies_select_sibling_slice` — which is the sharp risk, because a policy's subquery is
+evaluated under the caller's own row security. They are unaffected, and the reason is
+structural: reaching a restricted slice through either requires membership in a slice sharing
+`(slice_type, geoid)`, and a community has exactly one slice, because C7 keeps `community` out
+of `SPLITTABLE_SLICE_TYPES`. ⚠ **That is load-bearing** — give a community a second shard and
+the sibling arm opens it across shards.
+
+**Measured, not reasoned.** The narrowing was applied inside `BEGIN … ROLLBACK` against
+production and eight metrics were read for three viewers before and after. **5 of 24 cells
+moved, every one of them intended:**
+
+| Viewer | What changed |
+|---|---|
+| member of **both** communities | **nothing** — 16 slices before and after, Braver Angels still visible |
+| member of EV Volunteers, not of Braver Angels | `BRAVER_ANGELS` **1 → 0**, total 16 → 15. Their own volunteer slice still visible |
+| **no memberships at all** | `BRAVER_ANGELS` **1 → 0**, `volunteer` **1 → 0**, total 16 → 14 |
+
+Identical for all three, before and after: sibling shards of `state:37` (**2 → 2** — the one
+real multi-shard pair in production), own slices via membership, **posts**, **replies**, and
+communities. The posts/replies columns are the evidence that the two sibling policies are
+untouched.
+
+⚠ **One real behaviour change beyond Braver Angels:** today a signed-in account that is not a
+volunteer can see the volunteer slice row; after this it cannot. That is the right direction
+and it is still a change.
+
+🟢 Also checked while in there, because the grant looked alarming and the catalog alone does not
+settle it: `authenticated` holds INSERT/UPDATE/DELETE on `civic_spaces.slices`, and there is no
+write **policy**, so RLS refuses — probed as a member, `42501 new row violates row-level
+security policy`. Same shape as `slice_members`: the absence is the gate. Not a hole, and not
+new.
+
+Nothing here is urgent: the row is live, but the branch that surfaces communities on screen is
+unmerged.
 
 **Not in 20-01, by design:** invites (20-02, which also needs **A1** in ev-accounts first),
 the roster (20-03), member profile display (20-04), and the calendar (Phase 21).
