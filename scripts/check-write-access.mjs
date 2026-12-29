@@ -94,6 +94,7 @@ import {
 } from '../src/lib/writeAccess.ts'
 import { communityTabKey, parseCommunityTab, resolveOwnTab } from '../src/lib/communityTabs.ts'
 import { buildSliceRecord } from '../src/lib/sliceRecord.ts'
+import { pickerOptions, resolveReasonLabel } from '../src/lib/moderationReasons.ts'
 import { canRetryWrite, isWriteRefusal, TestAccountWriteError, writeErrorMessage } from '../src/lib/writeErrors.ts'
 import { isWriteRefused, noteWriteError, resetWriteRefused } from '../src/lib/writeRefusal.ts'
 
@@ -1617,6 +1618,222 @@ check(
     'buildSliceRecord is either keeping communities in the type-keyed record (C10: the member is stranded\n' +
       '          on LocationPrompt, and the second community vanishes into the first\'s slot) or dropping\n' +
       '          geographic slices too (the control row).')
+}
+
+// 96 — C14 of the consoles spec. The moderation vocabulary is DATA, not a CHECK
+// constraint mirrored by hand in TypeScript. `CATEGORY_OPTIONS` was a literal array
+// in ModeratorQueue.tsx standing opposite a CHECK in 20260328200000; adding a
+// category meant a migration, a deploy, and two copies that could drift silently.
+// The literal coming back is that drift returning, and nothing else in the build
+// can see a string.
+{
+  const strip = (text) =>
+    text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
+  const modQueueSrc = readFileSync(
+    new URL('../src/components/ModeratorQueue.tsx', import.meta.url), 'utf8')
+  const LITERAL = /const\s+CATEGORY_OPTIONS\s*(?::|=)/
+
+  // Two controls, 92's pattern: the scanner must catch a planted literal and must
+  // NOT catch the same words inside a comment about the rule.
+  const controlOk =
+    LITERAL.test(strip("const CATEGORY_OPTIONS: { value: string }[] = []")) &&
+    !LITERAL.test(strip("// const CATEGORY_OPTIONS: was a literal until 2026-12-29\n"))
+
+  // 🔴 AND THE TYPE UNION IS A THIRD COPY. Moving the vocabulary out of the CHECK
+  //    constraint and out of CATEGORY_OPTIONS still left
+  //    `type FlagCategory = 'spam' | 'harassment' | ...` in src/types/database.ts,
+  //    hand-maintained, consumed by Flag.category and ModQueueItem.flag_categories.
+  //    Seed a fifth reason, let a member file a flag under it, and flag_categories
+  //    is typed as something it is not -- with no compile error, because the value
+  //    arrives through a cast of `data`. C14's claim is ONE copy; a union of the
+  //    reason keys makes it two.
+  const typesSrc = strip(readFileSync(
+    new URL('../src/types/database.ts', import.meta.url), 'utf8'))
+  const KEY_UNION = /=\s*'spam'\s*\|\s*'harassment'/
+
+  check(96, 'the moderation vocabulary has ONE copy: not a literal array, not a type union',
+    controlOk &&
+      !LITERAL.test(strip(modQueueSrc)) &&
+      /useModerationReasons/.test(modQueueSrc) &&
+      !KEY_UNION.test(typesSrc),
+    controlOk
+      ? `literal in ModeratorQueue ${LITERAL.test(strip(modQueueSrc))}, hook called ${/useModerationReasons/.test(modQueueSrc)}, key union in types/database.ts ${KEY_UNION.test(typesSrc)}\n` +
+        '          The FK into moderation_reasons is the constraint now; a second list cannot be kept in step (C14).'
+      : 'CONTROL FAILED: the scanner no longer catches a planted literal array, or now catches a\n' +
+        '          comment. 96 proves nothing until it is fixed.')
+}
+
+// 97 — retiring a reason must not rewrite history. `moderation_reasons` is the
+// substrate a Community Council would later read (spec §2.1), so a row is retired
+// with is_active = false and NEVER deleted: an old action_log or flags row must keep
+// resolving to the reason it was filed under. The two readers therefore ask different
+// questions — the PICKER offers active rows, the RESOLVER answers for every row — and
+// a single filtered read would silently blank the label on historical rows.
+{
+  const ROWS = [
+    { key: 'spam',           label: 'Spam',           appliesTo: ['flag', 'removal'], sortOrder: 10, isActive: true },
+    { key: 'harassment',     label: 'Harassment',     appliesTo: ['flag', 'removal'], sortOrder: 20, isActive: true },
+    { key: 'misinformation', label: 'Misinformation', appliesTo: ['flag', 'removal'], sortOrder: 30, isActive: false },
+    { key: 'other',          label: 'Other',          appliesTo: ['flag', 'removal'], sortOrder: 40, isActive: true },
+    { key: 'off_topic',      label: 'Off topic',      appliesTo: ['removal'],         sortOrder: 50, isActive: true },
+  ]
+  const picker = pickerOptions(ROWS, 'flag')
+
+  check(97, 'a retired reason still resolves for rows filed under it, and is no longer offered',
+    // The retired row still answers — this is the half that protects history.
+    resolveReasonLabel(ROWS, 'misinformation') === 'Misinformation' &&
+      // ...and is gone from the picker.
+      picker.every((o) => o.key !== 'misinformation') &&
+      // The control: the picker is not simply empty, and it respects applies_to —
+      // without these two clauses a pickerOptions that returned [] would pass.
+      picker.length === 3 &&
+      picker.every((o) => o.key !== 'off_topic') &&
+      // Order is the column, not insertion order.
+      picker.map((o) => o.key).join(',') === 'spam,harassment,other' &&
+      // An unknown key degrades to itself rather than to undefined on screen.
+      resolveReasonLabel(ROWS, 'never_existed') === 'never_existed',
+    'Either a retired reason stopped resolving (history rewritten), or it is still being\n' +
+      '          offered, or the picker ignores applies_to / sort_order.')
+}
+
+// 98 — §12.1 of the consoles design. `public.admin_users` means "an admin of
+// SOMETHING at EV", which is not the same question as "a Civic Spaces moderator".
+// All three of its rows join cleanly to connected_profiles, which is exactly what
+// made `INSERT … SELECT FROM public.admin_users` look like the obvious seed — and
+// it would have handed mod_action (SECURITY DEFINER, owned by postgres, BYPASSRLS,
+// platform-wide suspend) to an account added a month earlier for an unrelated
+// product. Chris, 2026-12-29: "No on Deb, she's not intended as a Super Admin,
+// just an admin for CTC, for now."
+//
+// 🔴 The point is not the two rows this saved. It is that an admin added UPSTREAM,
+//    for something that is not this app, must never become a moderator here by
+//    arriving.
+{
+  let seedSrc = ''
+  try {
+    seedSrc = readFileSync(
+      new URL('../supabase/migrations/20261229010100_moderator_tiers.sql', import.meta.url), 'utf8')
+  } catch {
+    // Absent file reads as empty, so this fails as a FAIL rather than erroring the run.
+  }
+  const DERIVED = /FROM\s+public\.admin_users/i
+  // 🔴 Strip SQL comments FIRST. The migration's own header explains this rule using
+  //    the forbidden phrase, and a guard that cannot tell a rule from a violation
+  //    teaches people to delete the rule — 92 learned this the same way.
+  const stripSql = (text) => text.replace(/--[^\n]*/g, '')
+
+  // Three controls: catches a real one, ignores it in a comment, and does not fire
+  // on the ordinary profiles select the seed actually uses.
+  const controlOk =
+    DERIVED.test(stripSql('INSERT INTO civic_spaces.moderators SELECT user_id FROM public.admin_users')) &&
+    !DERIVED.test(stripSql('-- never SELECT FROM public.admin_users here\n')) &&
+    !DERIVED.test(stripSql("SELECT user_id FROM civic_spaces.connected_profiles WHERE display_name = 'Kades'"))
+
+  check(98, 'the moderator seed names accounts and never derives them from public.admin_users',
+    controlOk && seedSrc.length > 0 && !DERIVED.test(stripSql(seedSrc)) && /display_name/.test(seedSrc),
+    controlOk
+      ? (seedSrc.length === 0
+          ? '20261229010100_moderator_tiers.sql does not exist yet.'
+          : 'The seed derives its rows from public.admin_users, or no longer selects on\n' +
+            '          display_name. An admin added upstream for an unrelated product would become a\n' +
+            '          Civic Spaces moderator by arriving (§12.1).')
+      : 'CONTROL FAILED: the scanner no longer catches a planted admin_users select, or now\n' +
+        '          catches an ordinary connected_profiles select. 98 proves nothing until it is fixed.')
+}
+
+// 99 — C5. Postgres grants EXECUTE to PUBLIC by default, and `anon` has resolved
+// this schema since Phase 18, so EVERY SECURITY DEFINER added to civic_spaces is
+// anon-callable the moment it is created. The revoke belongs beside its own
+// CREATE FUNCTION.
+//
+// 🔴 THIS SCANS EVERY MIGRATION, NOT A LIST OF FILENAMES. The first version named
+//    two files, which is `feedback_guard_blind_to_additions` in a new place: the
+//    NEXT definer migration would have arrived uncovered and the guard would have
+//    stayed green. The 43-banner gap was the same shape.
+//
+// 🔑 WHAT COUNTS AS "NEW" IS COMPUTED, NOT ACKNOWLEDGED. `CREATE OR REPLACE` on a
+//    function that ALREADY EXISTS preserves its ACL (CLAUDE.md), so replacing one
+//    does not re-open it and does not need a revoke. A function is new here if its
+//    name appears in no EARLIER migration. That needs no allowlist to maintain and
+//    no file to be forgiven by hand — which matters, because an allowlist is how a
+//    guard quietly stops covering the thing it was written for.
+{
+  const dir = new URL('../supabase/migrations/', import.meta.url)
+  // 🔑 THE RULE STARTS AT PHASE 18, and the cutoff is a fact rather than an excuse:
+  //    before 20261102, `anon` held no USAGE on this schema, so it could not name a
+  //    function here however the default grant read. The nine DEFINERs below that
+  //    line are not debt; the rule did not exist for them. `20261030000100` is the
+  //    migration that opened the schema, and it revokes all six of its own.
+  const C5_IN_FORCE_FROM = '20261102'
+  const files = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()
+  const covered = (f) => f >= C5_IN_FORCE_FROM
+  const stripSql = (text) => text.replace(/--[^\n]*/g, '')
+  const DEFINER_FN = /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+([a-zA-Z_.]+)\s*\(([\s\S]*?)\bAS\s*\$/gi
+
+  const seen = new Set()
+  const offenders = []
+  let newDefiners = 0
+
+  for (const file of files) {
+    const body = stripSql(readFileSync(new URL(file, dir), 'utf8'))
+    for (const m of body.matchAll(DEFINER_FN)) {
+      const name = m[1].toLowerCase()
+      const isDefiner = /SECURITY\s+DEFINER/i.test(m[2])
+      const isNew = !seen.has(name)
+      seen.add(name)
+      if (!isDefiner || !isNew || !covered(file)) continue
+      newDefiners += 1
+      const short = name.split('.').pop()
+      // `FROM PUBLIC` is the rule; `, anon` is belt-and-braces. Revoking from
+      // PUBLIC is what removes the default grant — and the four public RPCs are
+      // then GRANTed to anon deliberately, so requiring `, anon` would red-wall
+      // the migration that opened the schema correctly.
+      const revoked = new RegExp(
+        `REVOKE\\s+(?:ALL|EXECUTE)[^;]*\\b${short}\\b[^;]*FROM\\s+PUBLIC`, 'i').test(body)
+      if (!revoked) offenders.push(`${file}: ${name}`)
+    }
+  }
+
+  // The control has a population to be wrong about now: a real revoke must match,
+  // and the same words inside a comment must not.
+  const controlOk = newDefiners > 0 &&
+    /REVOKE\s+(?:ALL|EXECUTE)[^;]*\bf\b[^;]*FROM\s+PUBLIC/i
+      .test('REVOKE EXECUTE ON FUNCTION civic_spaces.f(text) FROM PUBLIC, anon;') &&
+    /REVOKE\s+(?:ALL|EXECUTE)[^;]*\bg\b[^;]*FROM\s+PUBLIC/i
+      .test('REVOKE ALL ON FUNCTION civic_spaces.g(text) FROM PUBLIC;') &&
+    !/SECURITY\s+DEFINER/i.test(stripSql('-- a SECURITY DEFINER needs its revoke\n'))
+
+  check(99, `every NEW SECURITY DEFINER revokes from PUBLIC beside itself (${newDefiners} across ${files.length} migrations)`,
+    controlOk && offenders.length === 0,
+    controlOk
+      ? `${offenders.join('\n          ')}\n          Anon-callable on creation; check:anon-read 3a goes red, correctly.`
+      : 'CONTROL FAILED: the scanner found no new DEFINER at all, or no longer recognises a\n' +
+        '          revoke, or now fires on a comment. 99 proves nothing until it is fixed.')
+}
+
+// 100/101 — the 85 trap, one surface over. The super-admin community list is
+// paged, and `admin_list_communities` returns `fetched` — the row count the paged
+// query READ — precisely so the client never decides "last page" from a length
+// that something else may have shortened. 101 is 85's lesson about its own
+// control: without it, a renamed or emptied hook file passes 100 on an empty
+// string and the guard reports a protection that is no longer there.
+{
+  let src = ''
+  try {
+    src = readFileSync(new URL('../src/hooks/useAdminCommunities.ts', import.meta.url), 'utf8')
+  } catch {
+    // Absent reads as empty; 101 is what makes that a FAIL rather than a pass.
+  }
+
+  check(100, 'useAdminCommunities pages on what the query READ (fetched), not on the row count',
+    /lastPage\.fetched\s*<\s*PAGE_LIMIT/.test(src) && !/lastPage\.rows\.length/.test(src),
+    `fetched-rule ${/lastPage\.fetched\s*<\s*PAGE_LIMIT/.test(src)}, length-rule present ${/lastPage\.rows\.length/.test(src)}\n` +
+      '          A length-based rule ends the list at the first page anything shortened (see 85).')
+
+  check(101, 'CONTROL: that file really is the admin list hook (an empty file would pass 100)',
+    /useInfiniteQuery/.test(src) && /admin_list_communities/.test(src),
+    'useAdminCommunities.ts is missing, or no longer contains useInfiniteQuery and an\n' +
+      '          admin_list_communities call. 100 is asserting about the wrong file.')
 }
 
 // ── Result ───────────────────────────────────────────────────────────────────

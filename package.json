@@ -28,6 +28,7 @@
     "check:auth-session": "node scripts/check-auth-session.mjs",
     "check:debounce": "node scripts/check-debounce.mjs",
     "shoot:banners": "node scripts/shoot-banners.mjs",
+    "shoot:admin": "node scripts/shoot-admin.mjs",
     "shoot:panels": "node scripts/shoot-panels.mjs",
     "shoot:explore": "node scripts/shoot-explore.mjs",
     "shoot:app": "node scripts/shoot-app.mjs",

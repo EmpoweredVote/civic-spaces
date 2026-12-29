@@ -192,7 +192,20 @@ export type NotificationEventType = 'reply' | 'friend_request' | 'friend_accepte
 
 // ---- Phase 5: Moderation & Safety types ----
 
-export type FlagCategory = 'spam' | 'harassment' | 'misinformation' | 'other'
+/**
+ * A key in `civic_spaces.moderation_reasons`, not a closed set.
+ *
+ * 🔴 THIS WAS A UNION OF THE FOUR SEED VALUES, AND THAT WAS A THIRD COPY OF THE
+ * VOCABULARY. Since 20261229010000 the list lives in one table and `flags.category`
+ * is an FK into it, so adding a reason is a row. A union here could not be kept in
+ * step with that table, and would not fail loudly when it drifted: the value arrives
+ * through a cast of `data`, so a fifth reason would simply be typed as something it
+ * is not. `check:write-access` 96 goes red if the union comes back.
+ *
+ * Use `useModerationReasons` for what may be chosen and `useReasonLabels` to resolve
+ * a key already written to a row — including retired ones.
+ */
+export type FlagCategory = string
 export type FlagStatus = 'pending' | 'resolved' | 'dismissed'
 
 export interface Flag {
