@@ -210,6 +210,10 @@ Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
 Spec §8.1, §8.5, §12.1. 🔴 This is the task that grants `mod_action`, which runs with every
 policy in this schema skipped and carries platform-wide suspend. Read §12.1 before writing it.
 
+✅ **Seed now, not when the first flag arrives.** Chris, 2026-12-29, asked directly and answering
+with the suspend reach stated: *"seed the moderators now."* So this task applies its seed in
+sequence with the rest of the plan; do not defer it or raise the question again.
+
 **Files:**
 - Create: `supabase/migrations/20261229000100_moderator_tiers.sql`
 - Modify: `src/hooks/useModQueue.ts` (add `useIsSuperAdmin`)
