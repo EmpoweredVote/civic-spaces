@@ -1727,6 +1727,49 @@ check(
         '          catches an ordinary connected_profiles select. 98 proves nothing until it is fixed.')
 }
 
+// 99 — C5. Postgres grants EXECUTE to PUBLIC by default, and `anon` has resolved
+// this schema since Phase 18, so EVERY SECURITY DEFINER added to civic_spaces is
+// anon-callable the moment it is created. The revoke belongs beside its own
+// CREATE FUNCTION — 20261030000100 does this for all six of its own — and
+// check:anon-read 3a asserts the anon-executable DEFINER set is still exactly the
+// four public RPCs. This catches a missing revoke at commit time rather than on
+// the next live run of a guard that needs a privileged credential.
+{
+  const DEFINER_MIGRATIONS = [
+    '20261229010200_create_community.sql',
+    '20261229010300_admin_list_communities.sql',
+  ]
+  const missing = []
+  for (const file of DEFINER_MIGRATIONS) {
+    let src = ''
+    try {
+      src = readFileSync(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8')
+    } catch {
+      missing.push(`${file} (absent)`)
+      continue
+    }
+    const definers = (src.match(/SECURITY\s+DEFINER/gi) ?? []).length
+    const revokes = (src.match(/REVOKE\s+(ALL|EXECUTE)[\s\S]{0,300}?FROM\s+PUBLIC\s*,\s*anon/gi) ?? []).length
+    const grants = (src.match(/GRANT\s+EXECUTE[\s\S]{0,300}?TO\s+authenticated/gi) ?? []).length
+    // One revoke and one grant PER definer, counted — a file that declares two
+    // functions and revokes one is the exact shape this is here to catch.
+    if (definers === 0 || revokes < definers || grants < definers) {
+      missing.push(`${file} (${definers} definer, ${revokes} revoke, ${grants} grant)`)
+    }
+  }
+
+  const controlOk =
+    (/SECURITY\s+DEFINER/i).test('LANGUAGE plpgsql SECURITY DEFINER') &&
+    (/REVOKE\s+(ALL|EXECUTE)[\s\S]{0,300}?FROM\s+PUBLIC\s*,\s*anon/i)
+      .test('REVOKE EXECUTE ON FUNCTION civic_spaces.f() FROM PUBLIC, anon;')
+
+  check(99, 'every new SECURITY DEFINER revokes from PUBLIC and anon beside itself (C5)',
+    controlOk && missing.length === 0,
+    controlOk
+      ? `${missing.join('; ')}\n          A DEFINER without its revoke is anon-callable on creation; check:anon-read 3a goes red, correctly.`
+      : 'CONTROL FAILED: the scanner no longer recognises a DEFINER or its revoke. 99 proves nothing.')
+}
+
 // ── Result ───────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed} PASS, ${failed} FAIL`)
