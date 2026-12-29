@@ -1924,6 +1924,56 @@ check(
     '          type has to exist. Two of three ships a notification nobody can read.',
 )
 
+// ── 106  The A1 gate (Phase 20-02 plan 2) ────────────────────────────────────
+//
+// 🔴 C10, AND IT IS A CORRECTNESS REQUIREMENT, NOT A PREFERENCE. The ev-accounts
+// engine reconciles the volunteer roster on EVERY /assign, deleting a membership
+// whose role grant is absent and re-inserting it where it is present. So against
+// a community whose slice is still `volunteer`, an accepted invite is SILENTLY
+// DELETED on the invitee's next /assign — and later, a removal is silently undone
+// AFTER it has already been announced with a reason attached. A member would be
+// told they were removed, and still be in the room.
+//
+// Both membership writers must refuse, server-side. The UI notice is a courtesy;
+// this is the gate.
+
+check(
+  106,
+  'both membership writers gate on the slice actually being a community (C10)',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261229020100_invite_lifecycle.sql', import.meta.url),
+        'utf8',
+      ).replace(/^\s*--.*$/gm, '')
+    } catch {
+      return false
+    }
+    const bodies = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
+    const writers = bodies.filter((b) =>
+      /^\s*civic_spaces\.(invite_to_community|accept_community_invite)\b/.test(b),
+    )
+    // 🔴 ASSERT THE GATE, NOT ONE PHRASING OF IT. The plan's draft of this check
+    // looked for the literal `slice_type = 'community'`; the implementation reads
+    // the type into a variable so it can tell "no such community" from "wrong
+    // type" and give different errors. A guard pinned to a spelling fails on
+    // correct code and passes on a comment, so it asserts the three things that
+    // have to be present together: the column is read, the refusal is raised, and
+    // it is raised with the sentence a moderator can act on.
+    return (
+      writers.length === 2 &&
+      writers.every(
+        (b) =>
+          /slice_type/.test(b) &&
+          /this community is still managed elsewhere/.test(b),
+      )
+    )
+  })(),
+  "invite_to_community and accept_community_invite must BOTH check it. Gating only\n" +
+    '          the invite lets an invite sent before a type change be accepted after it.',
+)
+
 // ── Result ───────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed} PASS, ${failed} FAIL`)
