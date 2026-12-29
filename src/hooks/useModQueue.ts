@@ -43,6 +43,36 @@ export function useIsModerator(userId: string | null) {
   })
 }
 
+/**
+ * Does this member hold the super-admin tier?
+ *
+ * 🔴 TWO HOOKS, NOT ONE WITH A PARAMETER. useIsModerator asks "may they work the
+ * platform queue"; this asks "may they create a community and read inside any of
+ * them". Chris holds the second, chrisandrewsedu does not (design §8.1), and the
+ * call sites gate different things — collapsing them into one hook with a flag is
+ * how the wider answer ends up reused at the narrower gate.
+ *
+ * ⚠ This is a CONVENIENCE for the UI, never the gate. Every privileged write is
+ * refused inside its own SECURITY DEFINER function, which re-reads this column
+ * under civic_spaces.current_user_id(). A hidden button is not an authorisation.
+ */
+export function useIsSuperAdmin(userId: string | null) {
+  return useQuery({
+    queryKey: ['is-super-admin', userId],
+    enabled: !!userId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .schema('civic_spaces')
+        .from('moderators')
+        .select('user_id, is_super_admin')
+        .eq('user_id', userId!)
+        .maybeSingle()
+      if (error) throw error
+      return data?.is_super_admin === true
+    },
+  })
+}
+
 export function useModAction() {
   const qc = useQueryClient()
   return useMutation({

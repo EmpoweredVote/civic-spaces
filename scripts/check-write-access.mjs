@@ -1682,6 +1682,51 @@ check(
       '          offered, or the picker ignores applies_to / sort_order.')
 }
 
+// 98 — §12.1 of the consoles design. `public.admin_users` means "an admin of
+// SOMETHING at EV", which is not the same question as "a Civic Spaces moderator".
+// All three of its rows join cleanly to connected_profiles, which is exactly what
+// made `INSERT … SELECT FROM public.admin_users` look like the obvious seed — and
+// it would have handed mod_action (SECURITY DEFINER, owned by postgres, BYPASSRLS,
+// platform-wide suspend) to an account added a month earlier for an unrelated
+// product. Chris, 2026-12-29: "No on Deb, she's not intended as a Super Admin,
+// just an admin for CTC, for now."
+//
+// 🔴 The point is not the two rows this saved. It is that an admin added UPSTREAM,
+//    for something that is not this app, must never become a moderator here by
+//    arriving.
+{
+  let seedSrc = ''
+  try {
+    seedSrc = readFileSync(
+      new URL('../supabase/migrations/20261229010100_moderator_tiers.sql', import.meta.url), 'utf8')
+  } catch {
+    // Absent file reads as empty, so this fails as a FAIL rather than erroring the run.
+  }
+  const DERIVED = /FROM\s+public\.admin_users/i
+  // 🔴 Strip SQL comments FIRST. The migration's own header explains this rule using
+  //    the forbidden phrase, and a guard that cannot tell a rule from a violation
+  //    teaches people to delete the rule — 92 learned this the same way.
+  const stripSql = (text) => text.replace(/--[^\n]*/g, '')
+
+  // Three controls: catches a real one, ignores it in a comment, and does not fire
+  // on the ordinary profiles select the seed actually uses.
+  const controlOk =
+    DERIVED.test(stripSql('INSERT INTO civic_spaces.moderators SELECT user_id FROM public.admin_users')) &&
+    !DERIVED.test(stripSql('-- never SELECT FROM public.admin_users here\n')) &&
+    !DERIVED.test(stripSql("SELECT user_id FROM civic_spaces.connected_profiles WHERE display_name = 'Kades'"))
+
+  check(98, 'the moderator seed names accounts and never derives them from public.admin_users',
+    controlOk && seedSrc.length > 0 && !DERIVED.test(stripSql(seedSrc)) && /display_name/.test(seedSrc),
+    controlOk
+      ? (seedSrc.length === 0
+          ? '20261229010100_moderator_tiers.sql does not exist yet.'
+          : 'The seed derives its rows from public.admin_users, or no longer selects on\n' +
+            '          display_name. An admin added upstream for an unrelated product would become a\n' +
+            '          Civic Spaces moderator by arriving (§12.1).')
+      : 'CONTROL FAILED: the scanner no longer catches a planted admin_users select, or now\n' +
+        '          catches an ordinary connected_profiles select. 98 proves nothing until it is fixed.')
+}
+
 // ── Result ───────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed} PASS, ${failed} FAIL`)
