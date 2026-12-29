@@ -165,6 +165,11 @@ questions have different answers and the first is no evidence about the second. 
 any inventory that enumerates a surface by asking who **uses** it is silent about what it
 **bypasses**.
 
+🔴 **And a third question about the same function: *does what it writes mean anything?*** Its
+`suspend` branch wrote only our `connected_profiles` mirror, which enforcement never reads, so it
+suspended nobody. `20261229000000` makes it call `connect.suspend_member(uuid)` first. Our
+`account_standing` is a display copy: writing it alone is never a suspension.
+
 **`CREATE OR REPLACE` on an EXISTING function is the one case that is already safe** — it
 preserves the ACL, so replacing a pre-Phase-18 trigger function does not re-open it. Write the
 revoke anyway, as `20261102000300` does: it costs nothing, it is idempotent, and a reader
