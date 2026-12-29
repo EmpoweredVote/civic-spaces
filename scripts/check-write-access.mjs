@@ -1891,6 +1891,39 @@ check(
     '          the byline, the community, the A1 notice — arrives as an argument.',
 )
 
+// ── 105  The invite notification type (Phase 20-02 plan 2) ───────────────────
+//
+// 🔴 TWO COPIES THAT MUST AGREE, and unlike the moderation vocabulary this one is
+// CORRECTLY two copies. `NotificationEventType` stays a TypeScript union where
+// `FlagCategory` was widened to `string` in plan 1, and the two cases are
+// opposites: a moderation reason is DATA a super-admin adds as a row, while an
+// event type needs a render branch in NotificationItem.tsx to mean anything, so a
+// value with no branch is a bug the union correctly refuses. Do not "finish plan
+// 1's job" by widening this one — a notification written with a type the client
+// cannot render is a blank row in the bell.
+
+check(
+  105,
+  "NotificationEventType, the migration's CHECK and NotificationItem all know 'community_invite'",
+  (() => {
+    const ts = readFileSync(new URL('../src/types/database.ts', import.meta.url), 'utf8')
+    const item = readFileSync(new URL('../src/components/NotificationItem.tsx', import.meta.url), 'utf8')
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261229020000_community_invites.sql', import.meta.url),
+        'utf8',
+      )
+    } catch {
+      // Absent reads as empty, which fails below rather than throwing and taking
+      // the whole run with it.
+    }
+    return /'community_invite'/.test(ts) && /'community_invite'/.test(sql) && /'community_invite'/.test(item)
+  })(),
+  "the CHECK constraint, the union and the render branch are three places one event\n" +
+    '          type has to exist. Two of three ships a notification nobody can read.',
+)
+
 // ── Result ───────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed} PASS, ${failed} FAIL`)
