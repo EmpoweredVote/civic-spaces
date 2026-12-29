@@ -2,6 +2,7 @@ import type { SliceType, SliceInfo, CommunityInfo, PostWithAuthor, BoostedPostWi
 import type { PoliticianFlatRecord } from '../types/representatives'
 import type { CompassTopic, CompassAnswer } from '../types/compass'
 import type { ElectionRecord } from '../hooks/useNextElection'
+import type { ModerationReason } from './moderationReasons'
 
 /**
  * Local-only fallback data so `npm run dev` renders a populated dashboard
@@ -1444,4 +1445,26 @@ export const MOCK_ELECTIONS: ElectionRecord[] = [
     election_date: '2026-11-03',
     election_type: 'general',
   },
+]
+
+// ---------------------------------------------------------------------------
+// The moderation vocabulary (fresh clone, no VITE_SUPABASE_URL)
+//
+// NOT INVENTED: these are the four rows 20261229010000_moderation_reasons.sql
+// seeds, which are in turn exactly the four values the live CHECK constraint on
+// civic_spaces.flags allowed before it became an FK. They are a copy of a seed,
+// not a second vocabulary — the table is the source of truth the moment there is
+// a Supabase to read it from.
+//
+// A fixture here is NOT the thing check:write-access 96 forbids: 96 bans a
+// community DISPLAY NAME as a literal in src/, and devMockData is exempt for the
+// same reason it carries MOCK_COMMUNITIES — a fixture is the dev copy of a row,
+// and has to carry values to render at all.
+// ---------------------------------------------------------------------------
+
+export const MOCK_MODERATION_REASONS: ModerationReason[] = [
+  { key: 'spam',           label: 'Spam',           appliesTo: ['flag', 'removal'], sortOrder: 10, isActive: true },
+  { key: 'harassment',     label: 'Harassment',     appliesTo: ['flag', 'removal'], sortOrder: 20, isActive: true },
+  { key: 'misinformation', label: 'Misinformation', appliesTo: ['flag', 'removal'], sortOrder: 30, isActive: true },
+  { key: 'other',          label: 'Other',          appliesTo: ['flag', 'removal'], sortOrder: 40, isActive: true },
 ]

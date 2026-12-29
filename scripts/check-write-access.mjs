@@ -94,6 +94,7 @@ import {
 } from '../src/lib/writeAccess.ts'
 import { communityTabKey, parseCommunityTab, resolveOwnTab } from '../src/lib/communityTabs.ts'
 import { buildSliceRecord } from '../src/lib/sliceRecord.ts'
+import { pickerOptions, resolveReasonLabel } from '../src/lib/moderationReasons.ts'
 import { canRetryWrite, isWriteRefusal, TestAccountWriteError, writeErrorMessage } from '../src/lib/writeErrors.ts'
 import { isWriteRefused, noteWriteError, resetWriteRefused } from '../src/lib/writeRefusal.ts'
 
@@ -1617,6 +1618,68 @@ check(
     'buildSliceRecord is either keeping communities in the type-keyed record (C10: the member is stranded\n' +
       '          on LocationPrompt, and the second community vanishes into the first\'s slot) or dropping\n' +
       '          geographic slices too (the control row).')
+}
+
+// 96 — C14 of the consoles spec. The moderation vocabulary is DATA, not a CHECK
+// constraint mirrored by hand in TypeScript. `CATEGORY_OPTIONS` was a literal array
+// in ModeratorQueue.tsx standing opposite a CHECK in 20260328200000; adding a
+// category meant a migration, a deploy, and two copies that could drift silently.
+// The literal coming back is that drift returning, and nothing else in the build
+// can see a string.
+{
+  const strip = (text) =>
+    text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
+  const modQueueSrc = readFileSync(
+    new URL('../src/components/ModeratorQueue.tsx', import.meta.url), 'utf8')
+  const LITERAL = /const\s+CATEGORY_OPTIONS\s*(?::|=)/
+
+  // Two controls, 92's pattern: the scanner must catch a planted literal and must
+  // NOT catch the same words inside a comment about the rule.
+  const controlOk =
+    LITERAL.test(strip("const CATEGORY_OPTIONS: { value: string }[] = []")) &&
+    !LITERAL.test(strip("// const CATEGORY_OPTIONS: was a literal until 2026-12-29\n"))
+
+  check(96, 'ModeratorQueue reads categories from the vocabulary, not a literal array',
+    controlOk &&
+      !LITERAL.test(strip(modQueueSrc)) &&
+      /useModerationReasons/.test(modQueueSrc),
+    controlOk
+      ? 'CATEGORY_OPTIONS is still a literal in ModeratorQueue.tsx, or the hook is not called (C14).'
+      : 'CONTROL FAILED: the scanner no longer catches a planted literal array, or now catches a\n' +
+        '          comment. 96 proves nothing until it is fixed.')
+}
+
+// 97 — retiring a reason must not rewrite history. `moderation_reasons` is the
+// substrate a Community Council would later read (spec §2.1), so a row is retired
+// with is_active = false and NEVER deleted: an old action_log or flags row must keep
+// resolving to the reason it was filed under. The two readers therefore ask different
+// questions — the PICKER offers active rows, the RESOLVER answers for every row — and
+// a single filtered read would silently blank the label on historical rows.
+{
+  const ROWS = [
+    { key: 'spam',           label: 'Spam',           appliesTo: ['flag', 'removal'], sortOrder: 10, isActive: true },
+    { key: 'harassment',     label: 'Harassment',     appliesTo: ['flag', 'removal'], sortOrder: 20, isActive: true },
+    { key: 'misinformation', label: 'Misinformation', appliesTo: ['flag', 'removal'], sortOrder: 30, isActive: false },
+    { key: 'other',          label: 'Other',          appliesTo: ['flag', 'removal'], sortOrder: 40, isActive: true },
+    { key: 'off_topic',      label: 'Off topic',      appliesTo: ['removal'],         sortOrder: 50, isActive: true },
+  ]
+  const picker = pickerOptions(ROWS, 'flag')
+
+  check(97, 'a retired reason still resolves for rows filed under it, and is no longer offered',
+    // The retired row still answers — this is the half that protects history.
+    resolveReasonLabel(ROWS, 'misinformation') === 'Misinformation' &&
+      // ...and is gone from the picker.
+      picker.every((o) => o.key !== 'misinformation') &&
+      // The control: the picker is not simply empty, and it respects applies_to —
+      // without these two clauses a pickerOptions that returned [] would pass.
+      picker.length === 3 &&
+      picker.every((o) => o.key !== 'off_topic') &&
+      // Order is the column, not insertion order.
+      picker.map((o) => o.key).join(',') === 'spam,harassment,other' &&
+      // An unknown key degrades to itself rather than to undefined on screen.
+      resolveReasonLabel(ROWS, 'never_existed') === 'never_existed',
+    'Either a retired reason stopped resolving (history rewritten), or it is still being\n' +
+      '          offered, or the picker ignores applies_to / sort_order.')
 }
 
 // ── Result ───────────────────────────────────────────────────────────────────

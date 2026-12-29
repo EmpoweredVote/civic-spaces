@@ -1,18 +1,12 @@
 import { useState } from 'react'
 import { useModQueue, useModAction } from '../hooks/useModQueue'
+import { useModerationReasons } from '../hooks/useModerationReasons'
 import type { ModAction, FlagCategory } from '../types/database'
 
 interface ModeratorQueueProps {
   onClose: () => void
 }
 
-const CATEGORY_OPTIONS: { value: string; label: string }[] = [
-  { value: '', label: 'All' },
-  { value: 'spam', label: 'Spam' },
-  { value: 'harassment', label: 'Harassment' },
-  { value: 'misinformation', label: 'Misinformation' },
-  { value: 'other', label: 'Other' },
-]
 
 /**
  * The alarm pill, in both schemes — the queue count in the header and the HIGH
@@ -31,6 +25,7 @@ const NEUTRAL_PILL = 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-
 export default function ModeratorQueue({ onClose }: ModeratorQueueProps) {
   const [currentIndex, setCurrentIndex] = useState(0)
   const [categoryFilter, setCategoryFilter] = useState<string>('')
+  const { reasons } = useModerationReasons('flag')
   const { data = [], isLoading } = useModQueue({
     status: 'pending',
     category: categoryFilter || undefined,
@@ -80,9 +75,15 @@ export default function ModeratorQueue({ onClose }: ModeratorQueueProps) {
             }}
             className="text-sm border border-gray-300 rounded px-2 py-1 text-gray-700 focus:outline-none focus:ring-2 focus:ring-brand dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:focus:ring-brand-light dark:[color-scheme:dark]"
           >
-            {CATEGORY_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
+            {/*
+              'All' is a filter affordance, not a category: it has no row in
+              moderation_reasons and must not acquire one. Everything after it
+              is the vocabulary, in its own sort_order.
+            */}
+            <option value="">All</option>
+            {reasons.map((reason) => (
+              <option key={reason.key} value={reason.key}>
+                {reason.label}
               </option>
             ))}
           </select>
