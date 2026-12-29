@@ -95,6 +95,7 @@ import {
 import { communityTabKey, parseCommunityTab, resolveOwnTab } from '../src/lib/communityTabs.ts'
 import { buildSliceRecord } from '../src/lib/sliceRecord.ts'
 import { pickerOptions, resolveReasonLabel } from '../src/lib/moderationReasons.ts'
+import { CARD_COPY, moderatorByline } from '../src/lib/invitationCard.ts'
 import { canRetryWrite, isWriteRefusal, TestAccountWriteError, writeErrorMessage } from '../src/lib/writeErrors.ts'
 import { isWriteRefused, noteWriteError, resetWriteRefused } from '../src/lib/writeRefusal.ts'
 
@@ -1835,6 +1836,60 @@ check(
     'useAdminCommunities.ts is missing, or no longer contains useInfiniteQuery and an\n' +
       '          admin_list_communities call. 100 is asserting about the wrong file.')
 }
+
+// ── 102-104  The invitation card (Phase 20-02 plan 2) ────────────────────────
+//
+// 🔴 THIS IS THE ONE STRING IN THE DESIGN THAT CANNOT BE REVISED LATER, and not
+// because it is hard to edit: changing it changes the terms on people who already
+// accepted on the strength of it. Chris chose the full-terms form on 2026-12-29
+// over two shorter drafts, and edited it. Design §8.3.
+//
+// Same precedent as 49a/49b: the copy lives in a pure module so a check can reach
+// it. A sentence inlined in JSX is a sentence no check can reach, which is exactly
+// how replyClosedFallbackSentence drifted and told a member on the FEED that
+// replying was unavailable.
+
+check(
+  102,
+  "the invitation card's headings and both moderation bullets are Chris's words, verbatim",
+  CARD_COPY.whoCanRead === 'WHO CAN READ THIS' &&
+    CARD_COPY.whoCant === "WHO CAN'T" &&
+    CARD_COPY.howModerationWorks === 'HOW MODERATION WORKS' &&
+    CARD_COPY.moderationBullets[0] === 'Moderators can remove posts and remove members' &&
+    CARD_COPY.moderationBullets[1] === 'Every removal is shown to members, with the reason' &&
+    CARD_COPY.profileLine === 'Your membership stays off your profile unless you turn it on.',
+  'this copy is the terms people accept on. Changing it changes the terms for\n' +
+    '          everyone who already did. The moderation block states the power and the\n' +
+    "          transparency TOGETHER — the reach is not worth stating without the check on\n" +
+    '          it, and the check is not credible without the reach.',
+)
+
+check(
+  103,
+  'the moderator byline is GENERATED at 0, 1, 2 and 3+ moderators',
+  moderatorByline([]) === 'Moderated by this community' &&
+    moderatorByline(['Ada']) === 'Moderated by Ada' &&
+    moderatorByline(['Ada', 'Grace']) === 'Moderated by Ada and Grace' &&
+    moderatorByline(['Ada', 'Grace', 'Edsger']) === 'Moderated by Ada and 2 others',
+  'the plural case is LIVE in EV Volunteers today (two moderators), so a byline that\n' +
+    '          only ever sees one is an assertion that passes on the one case that works.\n' +
+    '          The zero case is a community whose moderators have all left: it must not\n' +
+    '          render "Moderated by" and then nothing.',
+)
+
+check(
+  104,
+  'no person or community display name is a literal in the card module',
+  (() => {
+    const src = readFileSync(new URL('../src/lib/invitationCard.ts', import.meta.url), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '')
+    return !/Kades|chrisandrewsedu|Braver\s*Angels|EV\s*Volunteer/i.test(src)
+  })(),
+  'guard 92 forbids a COMMUNITY display name in src/; a PERSON\'s name is the same\n' +
+    '          rule (design §8.3: "no name is a literal in src/"). Every name on this card —\n' +
+    '          the byline, the community, the A1 notice — arrives as an argument.',
+)
 
 // ── Result ───────────────────────────────────────────────────────────────────
 
