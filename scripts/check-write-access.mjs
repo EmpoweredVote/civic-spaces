@@ -1770,6 +1770,31 @@ check(
       : 'CONTROL FAILED: the scanner no longer recognises a DEFINER or its revoke. 99 proves nothing.')
 }
 
+// 100/101 — the 85 trap, one surface over. The super-admin community list is
+// paged, and `admin_list_communities` returns `fetched` — the row count the paged
+// query READ — precisely so the client never decides "last page" from a length
+// that something else may have shortened. 101 is 85's lesson about its own
+// control: without it, a renamed or emptied hook file passes 100 on an empty
+// string and the guard reports a protection that is no longer there.
+{
+  let src = ''
+  try {
+    src = readFileSync(new URL('../src/hooks/useAdminCommunities.ts', import.meta.url), 'utf8')
+  } catch {
+    // Absent reads as empty; 101 is what makes that a FAIL rather than a pass.
+  }
+
+  check(100, 'useAdminCommunities pages on what the query READ (fetched), not on the row count',
+    /lastPage\.fetched\s*<\s*PAGE_LIMIT/.test(src) && !/lastPage\.rows\.length/.test(src),
+    `fetched-rule ${/lastPage\.fetched\s*<\s*PAGE_LIMIT/.test(src)}, length-rule present ${/lastPage\.rows\.length/.test(src)}\n` +
+      '          A length-based rule ends the list at the first page anything shortened (see 85).')
+
+  check(101, 'CONTROL: that file really is the admin list hook (an empty file would pass 100)',
+    /useInfiniteQuery/.test(src) && /admin_list_communities/.test(src),
+    'useAdminCommunities.ts is missing, or no longer contains useInfiniteQuery and an\n' +
+      '          admin_list_communities call. 100 is asserting about the wrong file.')
+}
+
 // ── Result ───────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed} PASS, ${failed} FAIL`)

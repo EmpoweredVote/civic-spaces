@@ -3,6 +3,7 @@ import type { PoliticianFlatRecord } from '../types/representatives'
 import type { CompassTopic, CompassAnswer } from '../types/compass'
 import type { ElectionRecord } from '../hooks/useNextElection'
 import type { ModerationReason } from './moderationReasons'
+import type { AdminCommunityRow } from '../hooks/useAdminCommunities'
 
 /**
  * Local-only fallback data so `npm run dev` renders a populated dashboard
@@ -1467,4 +1468,36 @@ export const MOCK_MODERATION_REASONS: ModerationReason[] = [
   { key: 'harassment',     label: 'Harassment',     appliesTo: ['flag', 'removal'], sortOrder: 20, isActive: true },
   { key: 'misinformation', label: 'Misinformation', appliesTo: ['flag', 'removal'], sortOrder: 30, isActive: true },
   { key: 'other',          label: 'Other',          appliesTo: ['flag', 'removal'], sortOrder: 40, isActive: true },
+]
+
+// ---------------------------------------------------------------------------
+// The super-admin console's community list (fresh clone, no VITE_SUPABASE_URL)
+//
+// 51 rows, and the number is the point: PAGE_LIMIT is 50, so this fixture is
+// ONE PAST the page boundary. A fixture of five would render a correct-looking
+// console and exercise none of the pagination that check:write-access 100 is
+// about -- the empty case and the boundary case are the two a list gets wrong.
+// Set this to [] to see the zero-community state.
+//
+// The two real communities come first so the console looks like production;
+// the rest are synthetic and named as such. No real member id appears here.
+// ---------------------------------------------------------------------------
+
+export const MOCK_ADMIN_COMMUNITIES: AdminCommunityRow[] = [
+  { id: 'mock-ba', slug: 'braver-angels', name: 'Braver Angels',
+    tagline: 'Coordinating meetings and debates across the alliance',
+    sliceId: 'mock-slice-ba', memberCount: 1, moderatorCount: 1, createdAt: '2026-12-27T00:00:00Z' },
+  { id: 'mock-ev', slug: 'ev-volunteers', name: 'EV Volunteer Team',
+    tagline: 'Where the Empowered.vote volunteer team plans, shares updates and asks for help',
+    sliceId: 'mock-slice-ev', memberCount: 6, moderatorCount: 2, createdAt: '2026-12-27T00:00:00Z' },
+  ...Array.from({ length: 49 }, (_, i) => ({
+    id: 'mock-c' + (i + 1),
+    slug: 'sample-community-' + (i + 1),
+    name: 'Sample Community ' + (i + 1),
+    tagline: null,
+    sliceId: 'mock-slice-' + (i + 1),
+    memberCount: (i * 7) % 40,
+    moderatorCount: 1,
+    createdAt: '2026-12-29T00:00:00Z',
+  })),
 ]
