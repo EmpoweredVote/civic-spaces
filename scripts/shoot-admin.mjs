@@ -60,6 +60,77 @@ for (const scheme of SCHEMES) {
 
     await page.screenshot({ path: `admin-shots/admin-${scheme}-${vp.name}-top.png` })
 
+    // ---- the create form -------------------------------------------------
+    // 🔴 The moderator picker needs `discoverable_members`, so on a fresh clone it
+    //    returns nothing and the form can never reach `ready`. That is exactly why
+    //    the DISABLED arm is worth asserting here: it is the state a fresh clone
+    //    can actually reach, and a submit button that was enabled without a
+    //    moderator would create an un-runnable community.
+    const openForm = page.getByRole('button', { name: /stand up a community/i })
+    say(await openForm.count() === 1, `${scheme}/${vp.name}: the create form is offered`,
+      'no "Stand up a community" button on the console.')
+    await openForm.first().click()
+
+    await page.fill('#community-name', 'Test Neighbours Association')
+    const derived = await page.inputValue('#community-slug')
+    say(derived === 'test-neighbours-association',
+      `${scheme}/${vp.name}: the slug derives from the name`,
+      `slug was ${JSON.stringify(derived)}`)
+
+    // Typing a slug stops the derivation: a hand-edited slug must not be
+    // overwritten by the next keystroke in the name field.
+    await page.fill('#community-slug', 'neighbours')
+    await page.fill('#community-name', 'Test Neighbours Association Two')
+    const kept = await page.inputValue('#community-slug')
+    say(kept === 'neighbours', `${scheme}/${vp.name}: a hand-edited slug is not overwritten`,
+      `slug was ${JSON.stringify(kept)}`)
+
+    const submit = page.getByRole('button', { name: /^create$/i })
+    say(await submit.isDisabled(), `${scheme}/${vp.name}: submit is refused with no moderator chosen`,
+      'Create is enabled without a first moderator — that creates an un-runnable community.')
+
+    await page.screenshot({ path: `admin-shots/admin-${scheme}-${vp.name}-form.png` })
+
+    // 🔴 MEASURE THE PAINTED PIXELS. Tailwind v4 emits oklch(), so parsing
+    //    getComputedStyle().color as rgb() reports confident nonsense -- and
+    //    setting ctx.fillStyle is NOT resolving it either: Chromium hands oklch()
+    //    straight back, so a probe that reads fillStyle parses "0.44 0.03 256" as
+    //    RGB and reports ~1:1 for perfectly legible text. fillRect, then read one
+    //    pixel with getImageData.
+    //    The subject is the DISABLED Create button: `disabled:opacity-50` on a
+    //    control containing text was the first version of it, and opacity on a
+    //    group containing text has already shipped a declared 5.62:1 as a painted
+    //    2.56:1 in this codebase.
+    const ratio = await page.evaluate(() => {
+      const btn = [...document.querySelectorAll('button')]
+        .find((b) => b.textContent?.trim() === 'Create')
+      if (!btn) return null
+      const cs = getComputedStyle(btn)
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 1
+      const ctx = canvas.getContext('2d')
+      const px = (colour) => {
+        ctx.clearRect(0, 0, 1, 1)
+        ctx.fillStyle = colour
+        ctx.fillRect(0, 0, 1, 1)
+        const d = ctx.getImageData(0, 0, 1, 1).data
+        return [d[0], d[1], d[2]]
+      }
+      const lum = ([r, g, b]) => {
+        const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+      }
+      const a = lum(px(cs.color)), b = lum(px(cs.backgroundColor))
+      const hi = Math.max(a, b), lo = Math.min(a, b)
+      return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100
+    })
+    // 4.5:1 is AA for body text. A disabled control is exempt under WCAG, but this
+    // project's standard does not run two bars, and the label still has to be read.
+    say(ratio !== null && ratio >= 4.5,
+      `${scheme}/${vp.name}: the disabled Create label measures ${ratio}:1 against its own fill`,
+      `${ratio}:1 is under the 4.5:1 floor. If it is near 1:1, the probe read fillStyle instead of a painted pixel.`)
+    await page.getByRole('button', { name: /^cancel$/i }).click()
+
     // 🔴 ':visible' is load-bearing. The /admin route HIDES AppShell with
     // display:none rather than unmounting it, so a bare h2 selector counts six
     // headings from a screen nobody is looking at — it read 57 against a 51-row

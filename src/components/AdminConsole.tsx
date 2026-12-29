@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useAuth } from '../hooks/useAuth'
 import { useIsSuperAdmin } from '../hooks/useModQueue'
 import { useAdminCommunities } from '../hooks/useAdminCommunities'
+import AdminCreateCommunity from './AdminCreateCommunity'
 
 /**
  * The super-admin console.
@@ -62,6 +63,8 @@ export default function AdminConsole() {
           </p>
         </header>
 
+        <AdminCreateCommunity />
+
         <div className="mt-8">
           <label htmlFor="community-search" className="sr-only">
             Search communities
@@ -87,7 +90,7 @@ export default function AdminConsole() {
           {!isLoading && rows.length === 0 && (
             <p className="text-sm text-gray-600 dark:text-gray-400">
               {search.trim() === ''
-                ? 'No communities yet.'
+                ? 'No communities yet. The button above stands the first one up.'
                 : `No community matches “${search.trim()}”.`}
             </p>
           )}
@@ -127,7 +130,7 @@ export default function AdminConsole() {
             <button
               onClick={() => fetchNextPage()}
               disabled={isFetchingNextPage}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 disabled:opacity-60 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 disabled:bg-gray-200 disabled:text-gray-600 dark:disabled:bg-gray-800 dark:disabled:text-gray-400 disabled:cursor-not-allowed dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
             >
               {isFetchingNextPage ? 'Loading…' : 'Show more'}
             </button>
