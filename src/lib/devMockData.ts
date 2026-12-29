@@ -1457,7 +1457,7 @@ export const MOCK_ELECTIONS: ElectionRecord[] = [
 // not a second vocabulary — the table is the source of truth the moment there is
 // a Supabase to read it from.
 //
-// A fixture here is NOT the thing check:write-access 96 forbids: 96 bans a
+// A fixture here is NOT the thing check:write-access 92 forbids: 92 bans a
 // community DISPLAY NAME as a literal in src/, and devMockData is exempt for the
 // same reason it carries MOCK_COMMUNITIES — a fixture is the dev copy of a row,
 // and has to carry values to render at all.

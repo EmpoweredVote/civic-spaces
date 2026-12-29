@@ -12,6 +12,13 @@ import { useCreateCommunity } from '../hooks/useCreateCommunity'
  * nothing here to build and nothing to widen. A second member search would be a
  * second place for the suspended-member filter to be forgotten.
  *
+ * 🔴 THE PLACEHOLDERS NAME NOBODY. They used to read "Braver Angels" -- a real
+ * organisation, as example copy, shipping to dist. check:write-access 92 did not
+ * catch it because 92's predicate is a two-name denylist, and this branch has just
+ * made the set of community names unbounded, so that denylist can never be a
+ * general check again. Until it is, the rule is a habit: no real group's name as
+ * an example.
+ *
  * 🔴 THE SLUG IS PERMANENT AND THE FORM SAYS SO. It becomes the community's
  * geoid, which keys its slice, and nothing in this design renames one.
  */
@@ -89,7 +96,7 @@ export default function AdminCreateCommunity() {
           <input
             id="community-name" className={field} value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Braver Angels"
+            placeholder="Neighbourhood Association"
           />
         </div>
 
@@ -98,7 +105,7 @@ export default function AdminCreateCommunity() {
           <input
             id="community-slug" className={field} value={effectiveSlug}
             onChange={(e) => { setSlugTouched(true); setSlug(e.target.value) }}
-            placeholder="braver-angels"
+            placeholder="neighbourhood-association"
           />
           <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">
             Permanent. It becomes this community’s geoid, and nothing renames one.

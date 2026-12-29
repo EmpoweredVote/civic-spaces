@@ -53,7 +53,6 @@ DECLARE
   v_caller text := civic_spaces.current_user_id();
   v_limit  integer := least(greatest(coalesce(p_limit, 50), 1), 200);
   v_offset integer := greatest(coalesce(p_offset, 0), 0);
-  v_rows   integer;
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM civic_spaces.moderators
@@ -62,28 +61,39 @@ BEGIN
     RAISE EXCEPTION 'forbidden';
   END IF;
 
-  CREATE TEMP TABLE _page ON COMMIT DROP AS
-  SELECT c.id, c.slug, c.name, c.tagline, c.slice_id, c.created_at
-    FROM civic_spaces.communities c
-   WHERE p_search IS NULL
-      OR btrim(p_search) = ''
-      OR c.name ILIKE '%' || btrim(p_search) || '%'
-      OR c.slug ILIKE '%' || btrim(p_search) || '%'
-   ORDER BY c.name
-   LIMIT v_limit OFFSET v_offset;
-
-  -- `fetched` is this number: what the paged query READ, before anything else
-  -- happens to the rows. It is the only honest input to "is there another page".
-  SELECT count(*) INTO v_rows FROM _page;
-
+  -- 🔴 A CTE, NOT A TEMP TABLE, AND THIS IS NOT A STYLE PREFERENCE. The first
+  --    version of this function built `CREATE TEMP TABLE _page ON COMMIT DROP`.
+  --    ON COMMIT DROP drops at COMMIT -- so a SECOND call inside one transaction
+  --    fails with 42P07 "relation _page already exists". Measured on production
+  --    2026-12-29: the rehearsal called this function twice and the second call
+  --    raised. PostgREST runs one transaction per request, so production would
+  --    have survived it; anything that calls this twice in a transaction, now or
+  --    later, would not. A CTE has no catalog state to collide with, and it also
+  --    removes the question of how an unqualified relation name resolves under
+  --    `SET search_path = ''`.
   RETURN QUERY
+  WITH page AS (
+    SELECT c.id, c.slug, c.name, c.tagline, c.slice_id, c.created_at
+      FROM civic_spaces.communities c
+     WHERE p_search IS NULL
+        OR btrim(p_search) = ''
+        OR c.name ILIKE '%' || btrim(p_search) || '%'
+        OR c.slug ILIKE '%' || btrim(p_search) || '%'
+     -- ⚠ `, c.id` is the tiebreaker, and it is load-bearing under LIMIT/OFFSET:
+     --   two communities sharing a name would otherwise be free to swap places
+     --   between pages, so one is shown twice and the other never.
+     ORDER BY c.name, c.id
+     LIMIT v_limit OFFSET v_offset
+  )
   SELECT p.id, p.slug, p.name, p.tagline, p.slice_id,
          (SELECT count(*) FROM civic_spaces.slice_members sm WHERE sm.slice_id = p.slice_id),
          (SELECT count(*) FROM civic_spaces.community_moderators cm WHERE cm.community_id = p.id),
          p.created_at,
-         v_rows
-    FROM _page p
-   ORDER BY p.name;
+         -- `fetched`: what the paged query READ, before anything else happened to
+         -- the rows. The only honest input to "is there another page".
+         (SELECT count(*)::integer FROM page)
+    FROM page p
+   ORDER BY p.name, p.id;
 END;
 $$;
 

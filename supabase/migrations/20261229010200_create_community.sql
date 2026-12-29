@@ -11,6 +11,10 @@
 --
 -- Design: docs/superpowers/specs/2026-12-29-community-consoles-and-governance-design.md §8.2
 --
+-- 🔴 IT WRITES FOUR ROWS: the slice, the community, the first moderator, AND that
+--    moderator's MEMBERSHIP. See the comment on the last insert; three rows makes
+--    a community its own moderator cannot open.
+--
 -- 🔴 ONE TRANSACTION BY CONSTRUCTION. A function body is atomic, so a duplicate
 --    slug or geoid raises and leaves NO ORPHAN slices ROW. Do not add an EXCEPTION
 --    handler: swallowing the error is how a half-made community — a slices row with
@@ -91,6 +95,21 @@ BEGIN
 
   INSERT INTO civic_spaces.community_moderators (community_id, user_id, can_invite, granted_by)
   VALUES (v_community_id, p_first_moderator, true, v_caller);
+
+  -- 🔴 FOUR ROWS, NOT THREE. Moderating a community is not the same as being IN
+  --    one, and both policies that reach a community key on membership:
+  --    `communities_select_member` scopes the communities row to the caller's own
+  --    slice_members rows, and `slices_select_authenticated` does the same for the
+  --    slice. Without this insert the first moderator holds a community_moderators
+  --    row, can see THAT row through community_moderators_select_own, and can see
+  --    nothing else -- no tab, no feed, no way in. Measured on production
+  --    2026-12-29 before this line existed: member_count 0, and the policy answered
+  --    FALSE for the named moderator.
+  --    ⚠ And there is no second door. The invite surface that would let someone in
+  --      lives INSIDE the community (design §8.3), so a community nobody can enter
+  --      is a community nobody can ever enter.
+  INSERT INTO civic_spaces.slice_members (user_id, slice_id)
+  VALUES (p_first_moderator, v_slice_id);
 
   RETURN v_community_id;
 END;

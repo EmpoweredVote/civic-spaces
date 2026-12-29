@@ -1639,12 +1639,26 @@ check(
     LITERAL.test(strip("const CATEGORY_OPTIONS: { value: string }[] = []")) &&
     !LITERAL.test(strip("// const CATEGORY_OPTIONS: was a literal until 2026-12-29\n"))
 
-  check(96, 'ModeratorQueue reads categories from the vocabulary, not a literal array',
+  // 🔴 AND THE TYPE UNION IS A THIRD COPY. Moving the vocabulary out of the CHECK
+  //    constraint and out of CATEGORY_OPTIONS still left
+  //    `type FlagCategory = 'spam' | 'harassment' | ...` in src/types/database.ts,
+  //    hand-maintained, consumed by Flag.category and ModQueueItem.flag_categories.
+  //    Seed a fifth reason, let a member file a flag under it, and flag_categories
+  //    is typed as something it is not -- with no compile error, because the value
+  //    arrives through a cast of `data`. C14's claim is ONE copy; a union of the
+  //    reason keys makes it two.
+  const typesSrc = strip(readFileSync(
+    new URL('../src/types/database.ts', import.meta.url), 'utf8'))
+  const KEY_UNION = /=\s*'spam'\s*\|\s*'harassment'/
+
+  check(96, 'the moderation vocabulary has ONE copy: not a literal array, not a type union',
     controlOk &&
       !LITERAL.test(strip(modQueueSrc)) &&
-      /useModerationReasons/.test(modQueueSrc),
+      /useModerationReasons/.test(modQueueSrc) &&
+      !KEY_UNION.test(typesSrc),
     controlOk
-      ? 'CATEGORY_OPTIONS is still a literal in ModeratorQueue.tsx, or the hook is not called (C14).'
+      ? `literal in ModeratorQueue ${LITERAL.test(strip(modQueueSrc))}, hook called ${/useModerationReasons/.test(modQueueSrc)}, key union in types/database.ts ${KEY_UNION.test(typesSrc)}\n` +
+        '          The FK into moderation_reasons is the constraint now; a second list cannot be kept in step (C14).'
       : 'CONTROL FAILED: the scanner no longer catches a planted literal array, or now catches a\n' +
         '          comment. 96 proves nothing until it is fixed.')
 }
@@ -1730,44 +1744,71 @@ check(
 // 99 — C5. Postgres grants EXECUTE to PUBLIC by default, and `anon` has resolved
 // this schema since Phase 18, so EVERY SECURITY DEFINER added to civic_spaces is
 // anon-callable the moment it is created. The revoke belongs beside its own
-// CREATE FUNCTION — 20261030000100 does this for all six of its own — and
-// check:anon-read 3a asserts the anon-executable DEFINER set is still exactly the
-// four public RPCs. This catches a missing revoke at commit time rather than on
-// the next live run of a guard that needs a privileged credential.
+// CREATE FUNCTION.
+//
+// 🔴 THIS SCANS EVERY MIGRATION, NOT A LIST OF FILENAMES. The first version named
+//    two files, which is `feedback_guard_blind_to_additions` in a new place: the
+//    NEXT definer migration would have arrived uncovered and the guard would have
+//    stayed green. The 43-banner gap was the same shape.
+//
+// 🔑 WHAT COUNTS AS "NEW" IS COMPUTED, NOT ACKNOWLEDGED. `CREATE OR REPLACE` on a
+//    function that ALREADY EXISTS preserves its ACL (CLAUDE.md), so replacing one
+//    does not re-open it and does not need a revoke. A function is new here if its
+//    name appears in no EARLIER migration. That needs no allowlist to maintain and
+//    no file to be forgiven by hand — which matters, because an allowlist is how a
+//    guard quietly stops covering the thing it was written for.
 {
-  const DEFINER_MIGRATIONS = [
-    '20261229010200_create_community.sql',
-    '20261229010300_admin_list_communities.sql',
-  ]
-  const missing = []
-  for (const file of DEFINER_MIGRATIONS) {
-    let src = ''
-    try {
-      src = readFileSync(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8')
-    } catch {
-      missing.push(`${file} (absent)`)
-      continue
-    }
-    const definers = (src.match(/SECURITY\s+DEFINER/gi) ?? []).length
-    const revokes = (src.match(/REVOKE\s+(ALL|EXECUTE)[\s\S]{0,300}?FROM\s+PUBLIC\s*,\s*anon/gi) ?? []).length
-    const grants = (src.match(/GRANT\s+EXECUTE[\s\S]{0,300}?TO\s+authenticated/gi) ?? []).length
-    // One revoke and one grant PER definer, counted — a file that declares two
-    // functions and revokes one is the exact shape this is here to catch.
-    if (definers === 0 || revokes < definers || grants < definers) {
-      missing.push(`${file} (${definers} definer, ${revokes} revoke, ${grants} grant)`)
+  const dir = new URL('../supabase/migrations/', import.meta.url)
+  // 🔑 THE RULE STARTS AT PHASE 18, and the cutoff is a fact rather than an excuse:
+  //    before 20261102, `anon` held no USAGE on this schema, so it could not name a
+  //    function here however the default grant read. The nine DEFINERs below that
+  //    line are not debt; the rule did not exist for them. `20261030000100` is the
+  //    migration that opened the schema, and it revokes all six of its own.
+  const C5_IN_FORCE_FROM = '20261102'
+  const files = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()
+  const covered = (f) => f >= C5_IN_FORCE_FROM
+  const stripSql = (text) => text.replace(/--[^\n]*/g, '')
+  const DEFINER_FN = /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+([a-zA-Z_.]+)\s*\(([\s\S]*?)\bAS\s*\$/gi
+
+  const seen = new Set()
+  const offenders = []
+  let newDefiners = 0
+
+  for (const file of files) {
+    const body = stripSql(readFileSync(new URL(file, dir), 'utf8'))
+    for (const m of body.matchAll(DEFINER_FN)) {
+      const name = m[1].toLowerCase()
+      const isDefiner = /SECURITY\s+DEFINER/i.test(m[2])
+      const isNew = !seen.has(name)
+      seen.add(name)
+      if (!isDefiner || !isNew || !covered(file)) continue
+      newDefiners += 1
+      const short = name.split('.').pop()
+      // `FROM PUBLIC` is the rule; `, anon` is belt-and-braces. Revoking from
+      // PUBLIC is what removes the default grant — and the four public RPCs are
+      // then GRANTed to anon deliberately, so requiring `, anon` would red-wall
+      // the migration that opened the schema correctly.
+      const revoked = new RegExp(
+        `REVOKE\\s+(?:ALL|EXECUTE)[^;]*\\b${short}\\b[^;]*FROM\\s+PUBLIC`, 'i').test(body)
+      if (!revoked) offenders.push(`${file}: ${name}`)
     }
   }
 
-  const controlOk =
-    (/SECURITY\s+DEFINER/i).test('LANGUAGE plpgsql SECURITY DEFINER') &&
-    (/REVOKE\s+(ALL|EXECUTE)[\s\S]{0,300}?FROM\s+PUBLIC\s*,\s*anon/i)
-      .test('REVOKE EXECUTE ON FUNCTION civic_spaces.f() FROM PUBLIC, anon;')
+  // The control has a population to be wrong about now: a real revoke must match,
+  // and the same words inside a comment must not.
+  const controlOk = newDefiners > 0 &&
+    /REVOKE\s+(?:ALL|EXECUTE)[^;]*\bf\b[^;]*FROM\s+PUBLIC/i
+      .test('REVOKE EXECUTE ON FUNCTION civic_spaces.f(text) FROM PUBLIC, anon;') &&
+    /REVOKE\s+(?:ALL|EXECUTE)[^;]*\bg\b[^;]*FROM\s+PUBLIC/i
+      .test('REVOKE ALL ON FUNCTION civic_spaces.g(text) FROM PUBLIC;') &&
+    !/SECURITY\s+DEFINER/i.test(stripSql('-- a SECURITY DEFINER needs its revoke\n'))
 
-  check(99, 'every new SECURITY DEFINER revokes from PUBLIC and anon beside itself (C5)',
-    controlOk && missing.length === 0,
+  check(99, `every NEW SECURITY DEFINER revokes from PUBLIC beside itself (${newDefiners} across ${files.length} migrations)`,
+    controlOk && offenders.length === 0,
     controlOk
-      ? `${missing.join('; ')}\n          A DEFINER without its revoke is anon-callable on creation; check:anon-read 3a goes red, correctly.`
-      : 'CONTROL FAILED: the scanner no longer recognises a DEFINER or its revoke. 99 proves nothing.')
+      ? `${offenders.join('\n          ')}\n          Anon-callable on creation; check:anon-read 3a goes red, correctly.`
+      : 'CONTROL FAILED: the scanner found no new DEFINER at all, or no longer recognises a\n' +
+        '          revoke, or now fires on a comment. 99 proves nothing until it is fixed.')
 }
 
 // 100/101 — the 85 trap, one surface over. The super-admin community list is
