@@ -2168,8 +2168,14 @@ check(
     'appoint_community_moderator',
     'remove_community_moderator',
     'set_moderator_can_invite',
+    // Plan 3. Removal is the sharpest version of the scenario above: a moderator
+    // suspended for harassment inside a community, removing the co-moderator who
+    // reported them and taking down their posts.
+    'community_remove_post',
+    'remove_community_member',
   ]
-  const sql = ['20261229020100_invite_lifecycle', '20261229020200_roster_and_appointment']
+  const sql = ['20261229020100_invite_lifecycle', '20261229020200_roster_and_appointment',
+               '20261230000100_community_removal']
     .map((f) => {
       try {
         return readFileSync(new URL(`../supabase/migrations/${f}.sql`, import.meta.url), 'utf8')
@@ -2232,6 +2238,56 @@ check(
   'a removal with no reason breaks the invitation card\'s own promise -- "Every removal\n' +
     '          is shown to members, with the reason" -- and leaves a Council a timestamp to\n' +
     '          read. The CHECK is what makes it impossible rather than merely discouraged.',
+)
+
+// ── 113  A removal reason has to be a LIVE removal reason (plan 3) ───────
+//
+// 🔴 §8.7: retiring a reason is `is_active = false`, NEVER a delete, so that an
+// old row keeps resolving to the reason it was filed under. The two halves of
+// that rule pull in opposite directions and both have to be enforced in the
+// right place:
+//
+//   * the RESOLVER must not filter is_active   -- or history gets rewritten;
+//   * the WRITER must                          -- or a moderator files a removal
+//                                                 under a key the picker stopped
+//                                                 offering, or under a flag-only
+//                                                 key like a future "duplicate".
+//
+// Assertion 97 pins the resolver half in src/lib/moderationReasons.ts. This pins
+// the writer half, in the only place that can enforce it: a stale tab, a replayed
+// request and a hand-rolled PostgREST call all reach the function, and none of
+// them goes near the picker.
+//
+// The consequence of getting it wrong is on the one surface whose promise cannot
+// be revised -- "Every removal is shown to members, with the reason".
+
+check(
+  113,
+  'both removal functions refuse a reason that is retired or not a removal reason',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261230000100_community_removal.sql', import.meta.url),
+        'utf8',
+      ).replace(/^\s*--.*$/gm, '')
+    } catch {
+      return false
+    }
+    const bodies = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
+    const removers = bodies.filter((b) =>
+      /^\s*civic_spaces\.(community_remove_post|remove_community_member)\b/.test(b),
+    )
+    // Three things together, not one spelling of them: the active flag is read,
+    // the applies_to array is read, and 'removal' is the value it is read for.
+    return (
+      removers.length === 2 &&
+      removers.every((b) => /is_active/.test(b) && /applies_to/.test(b) && /'removal'/.test(b))
+    )
+  })(),
+  'a removal filed under a retired or flag-only key resolves to nothing on the\n' +
+    '          member-facing History -- on the one surface whose promise is "every removal\n' +
+    '          is shown to members, with the reason".',
 )
 
 // ── Result ───────────────────────────────────────────────────────────────────
