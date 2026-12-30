@@ -2185,6 +2185,15 @@ check(
     // the sharpest write in the schema.
     'appoint_platform_moderator',
     'remove_platform_moderator',
+    'set_community_settings',
+    // 🔑 set_community_display LOOKS like leave_community -- a member changing
+    //    their OWN setting -- and it is the one function where that resemblance
+    //    is misleading. Leaving WITHDRAWS something; this PUBLISHES a private
+    //    community's existence to the member's friends or to anyone. A suspended
+    //    member turning their membership on is anti-goal 1 performed by the one
+    //    account the platform has already judged. So it is gated and
+    //    leave_community is not.
+    'set_community_display',
   ]
   // ⚠ The four admin READ mirrors are deliberately NOT here. Reading is not a
   //   power over anyone, and a suspended super-admin who can still look is the
@@ -2195,7 +2204,8 @@ check(
   //   mod_action already carries the gate on the acting half.
   const sql = ['20261229020100_invite_lifecycle', '20261229020200_roster_and_appointment',
                '20261230000100_community_removal', '20261230000400_appeals',
-               '20261230000500_appeal_decisions', '20261230000600_admin_reach']
+               '20261230000500_appeal_decisions', '20261230000600_admin_reach',
+               '20261230000700_member_display_and_settings']
     .map((f) => {
       try {
         return readFileSync(new URL(`../supabase/migrations/${f}.sql`, import.meta.url), 'utf8')
@@ -2602,6 +2612,63 @@ check(
   'a mirror that does not log is a read with no trace, which is the one thing\n' +
     '          §8.5 says must not exist -- and a loggable-by-the-client helper is the\n' +
     '          same hole with an extra step.',
+)
+
+// ── 122  Effective display is decided on the SERVER, by all three terms ──
+//
+// 🔴 ANTI-GOAL 1: "a community whose existence or membership leaks to people
+// outside it." §8.8: if several members of a private community display it
+// publicly, the community's existence and a partial roster become readable by
+// anyone -- "for the PTA case that is a list of parents at a named school."
+//
+// Three terms, ALL of them, and all of them server-side:
+//   1. communities.allow_member_display  (the community's veto, default false)
+//   2. a community_member_display row    (the member's own choice; ABSENCE is
+//                                         the default, which is why the
+//                                         invitation card can promise the off
+//                                         state honestly)
+//   3. the viewer satisfies its scope    ('public' always, 'friends' only to an
+//                                         accepted friend)
+//
+// 🔴 A CLIENT FILTERING A LIST IT WAS ALREADY HANDED HAS ALREADY BEEN HANDED IT
+// -- the same reason the discovery filter had to move inside
+// `discoverable_members` (CA_0749) rather than stay a client `.not(...)`.
+//
+// ⛔ AND DO NOT "FIX" useProfileSlices. It reads another member's slice_members,
+// gets zero rows, and that is what keeps membership off profiles today. The
+// display path is this DEFINER, never a relaxed policy.
+
+check(
+  122,
+  'effective display is evaluated server-side, by all three terms',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261230000700_member_display_and_settings.sql', import.meta.url),
+        'utf8',
+      ).replace(/^\s*--.*$/gm, '')
+    } catch {
+      return false
+    }
+    const fn = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
+      .find((b) => /^\s*civic_spaces\.profile_communities\b/.test(b)) ?? ''
+    let client = ''
+    try {
+      client = readFileSync(new URL('../src/hooks/useProfileCommunities.ts', import.meta.url), 'utf8')
+    } catch { /* absent reads as empty and fails below */ }
+    return (
+      /allow_member_display/.test(fn) &&
+      /community_member_display/.test(fn) &&
+      /friendships/.test(fn) &&
+      /profile_communities/.test(client) &&
+      // The client must not read the display table directly — that is the
+      // "handed the list, then filtered it" shape.
+      !/\.from\(\s*['"]community_member_display/.test(client)
+    )
+  })(),
+  'one member must not be able to out a group. All three terms, on the server,\n' +
+    '          in one function -- a client that receives the row has already received it.',
 )
 
 // ── Result ───────────────────────────────────────────────────────────────────

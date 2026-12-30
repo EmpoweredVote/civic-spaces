@@ -2,6 +2,7 @@ import { formatDistanceToNow } from 'date-fns'
 import { useAdminCommunityFeed, useAdminCommunityRoster } from '../hooks/useAdminCommunityRead'
 import { tombstoneState } from '../lib/tombstone'
 import RemovalTombstone from './RemovalTombstone'
+import CommunitySettings from './CommunitySettings'
 
 /**
  * A super-admin reading inside a community — Phase 20-02, plan 3 §8.5.
@@ -58,6 +59,17 @@ export default function AdminCommunityReader({
           Close
         </button>
       </div>
+
+      {/* 🔴 PER-COMMUNITY SETTINGS LIVE ON THIS CONSOLE TOO (§8.1), and the SAME
+          component the community's own moderators use rather than a second one:
+          set_community_settings already admits a platform moderator, so a second
+          form would be two surfaces for one rule. */}
+      <section className="mt-5 border-t border-gray-200 pt-4 dark:border-gray-800">
+        <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+          Settings
+        </h3>
+        <CommunitySettings communityId={communityId} userId={userId} />
+      </section>
 
       <h3 className="mt-5 mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
         Members ({members.length})

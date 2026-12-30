@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import CommunityPeople from './CommunityPeople'
 import CommunityHistory from './CommunityHistory'
+import CommunitySettings from './CommunitySettings'
 import type { CommunityInfo } from '../types/database'
 
 /**
@@ -14,17 +15,20 @@ import type { CommunityInfo } from '../types/database'
  * People · Settings · History is his decision; that they are a segmented control
  * inside one card rather than three stacked cards is the layout, which is not.
  *
- * ⚠ SETTINGS ARRIVES IN TASK 8 and is deliberately ABSENT rather than stubbed:
- * an empty group is a surface that looks broken, not one that is not there yet.
  *
  * 🔴 ONLY THE ACTIVE COMMUNITY'S PANEL IS MOUNTED (AppShell), deliberately
  * breaking the mount-everything pattern the five geographic tabs use. Do not
  * copy that pattern in here.
  */
-type Group = 'people' | 'history'
+type Group = 'people' | 'settings' | 'history'
 
 const GROUPS: ReadonlyArray<{ key: Group; label: string; blurb: string }> = [
   { key: 'people', label: 'People', blurb: 'Who is here, who has been asked, and who moderates.' },
+  {
+    key: 'settings',
+    label: 'Settings',
+    blurb: 'Who can see who is here, and what members may say about this community elsewhere.',
+  },
   {
     key: 'history',
     label: 'History',
@@ -81,6 +85,7 @@ export default function CommunityManage({
       {group === 'people' && (
         <CommunityPeople community={community} sliceType={sliceType} userId={userId} />
       )}
+      {group === 'settings' && <CommunitySettings communityId={community.id} userId={userId} />}
       {group === 'history' && <CommunityHistory communityId={community.id} userId={userId} />}
     </section>
   )

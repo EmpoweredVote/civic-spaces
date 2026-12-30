@@ -254,6 +254,31 @@ for (const scheme of SCHEMES) {
       'this is the assertion the screenshot would not have given: the page LOOKED fine in every crop.')
 
     // The Manage tab's three groups -- and History inside it.
+    // ── Settings (plan 3 task 8) ────────────────────────────────
+    const settingsTab = page3.getByRole('tab', { name: /^Settings$/ })
+    say(await settingsTab.count() === 1, `${tag}: Manage has a Settings group`,
+      'design §8.1: People · Settings · History, all three.')
+    if (await settingsTab.count()) {
+      await settingsTab.scrollIntoViewIfNeeded()
+      await settingsTab.click()
+      await page3.waitForTimeout(250)
+      const s = await page3.locator('body').innerText()
+      // 🔴 THE TWO SETTINGS ARE TWO QUESTIONS and must not read as one control.
+      say(/Who can see who is here/i.test(s) && /show this community on their profile/i.test(s),
+        `${tag}: both settings are present and separate`,
+        'roster_visibility is INWARD and allow_member_display is OUTWARD; one control for both would be wrong for every community that wants one and not the other.')
+      // 🔴 The sentence that stops a moderator assuming a flip rewrites the past.
+      say(/does not change the past/i.test(s),
+        `${tag}: changing the roster setting says it does not rewrite the past`,
+        'a member removed while the list was private stays unnamed forever; without this a moderator could reasonably assume either answer.')
+      say(/overrides every member/i.test(s),
+        `${tag}: the outward setting says it overrides each member's own choice`,
+        'it is a veto, and a moderator turning it on is widening what the community discloses about itself.')
+      // Back to People so the assertions below are unaffected.
+      await page3.getByRole('tab', { name: /^People$/ }).click()
+      await page3.waitForTimeout(200)
+    }
+
     const historyTab = page3.getByRole('tab', { name: /^History$/ })
     say(await historyTab.count() === 1, `${tag}: Manage has a History group`, 'design §8.1: People · Settings · History.')
     if (await historyTab.count()) {

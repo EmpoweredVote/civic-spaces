@@ -1,13 +1,19 @@
 import type { SliceType, SliceInfo } from '../types/database'
+import { useProfileCommunities } from '../hooks/useProfileCommunities'
 
 /**
- * 🔴 NO COMMUNITY HERE, and that is the design, not an omission (Phase 20, §7.5).
- * A community is private: whether a member shows one on their profile is their own
- * choice, scoped and overridable by the community, and it is evaluated SERVER-SIDE
- * in 20-04 — never by this component filtering a list it was already handed. Today
- * it cannot leak anyway, because `useProfileSlices` reads another member's
- * `slice_members` and the only policy on that table returns the caller's own rows.
- * Do not "complete" this list.
+ * 🔴 NO COMMUNITY IN **THIS** LIST, and that is the design, not an omission
+ * (Phase 20, §7.5). `subjectSlices` comes from `useProfileSlices`, which reads
+ * another member's `slice_members` and gets zero rows, because the only policy on
+ * that table returns the caller's own. THAT is what keeps membership off profiles,
+ * and it must not be "completed" or "fixed" by widening the policy.
+ *
+ * 🔴 COMMUNITIES REACH A PROFILE BY A DIFFERENT ROAD ENTIRELY (plan 3 §8.8):
+ * `profile_communities`, a DEFINER that evaluates all three terms server-side --
+ * the community's `allow_member_display`, the member's own row, and whether this
+ * viewer satisfies its scope. It is rendered BELOW as its own section, from its
+ * own query, and this component never filters it. One member must not be able to
+ * out a group.
  */
 const DISPLAY_ORDER: Exclude<SliceType, 'community'>[] = ['city', 'county', 'state', 'federal', 'unified', 'volunteer']
 
@@ -56,6 +62,44 @@ export default function ProfileSlices({ subjectSlices, viewerSlices, isSelf }: P
           })}
         </div>
       )}
+    </div>
+  )
+}
+
+
+/**
+ * The communities this profile may show THIS viewer — plan 3 §8.8.
+ *
+ * 🔴 EVERY TERM WAS APPLIED BEFORE THESE ROWS EXISTED. There is nothing to
+ * filter here and filtering here would mean they had already arrived.
+ *
+ * ⚠ THE EMPTY CASE RENDERS NOTHING AT ALL — not "no communities". "This person
+ *   is in no communities" and "this person is in communities you may not see"
+ *   must be indistinguishable, or the absence itself discloses something.
+ */
+export function ProfileCommunities({
+  userId,
+  viewerId,
+}: {
+  userId: string
+  viewerId: string | null
+}) {
+  const { data: communities } = useProfileCommunities(userId, viewerId)
+  if (!communities || communities.length === 0) return null
+
+  return (
+    <div>
+      <h2 className="mb-2 text-sm font-semibold text-gray-700 dark:text-gray-300">Communities</h2>
+      <ul className="flex flex-wrap gap-2">
+        {communities.map((c) => (
+          <li
+            key={c.communityId}
+            className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+          >
+            {c.name}
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

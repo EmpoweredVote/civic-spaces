@@ -5,7 +5,7 @@ import { useProfileSlices } from '../hooks/useProfileSlices'
 import { useAllSlices } from '../hooks/useAllSlices'
 import ProfileHeader from './ProfileHeader'
 import ProfileStatsStrip from './ProfileStatsStrip'
-import ProfileSlices from './ProfileSlices'
+import ProfileSlices, { ProfileCommunities } from './ProfileSlices'
 import ProfileFriends from './ProfileFriends'
 import ProfileSkeleton from './ProfileSkeleton'
 
@@ -84,6 +84,15 @@ export default function ProfilePage({ userId }: ProfilePageProps) {
                 viewerSlices={viewerSlices}
                 isSelf={isSelf}
               />
+            </div>
+
+            {/* 🔴 ITS OWN QUERY AND ITS OWN ROAD. Communities do not travel in
+                `subjectSlices`: that list is read through RLS and correctly
+                returns nothing about another member. All three display terms are
+                applied server-side in profile_communities. See the header of
+                ProfileSlices. */}
+            <div className="mt-4">
+              <ProfileCommunities userId={userId} viewerId={currentUserId} />
             </div>
 
             <div className="mt-4">
