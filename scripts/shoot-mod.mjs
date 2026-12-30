@@ -385,10 +385,30 @@ for (const kase of Object.keys(PROBES)) {
           if (press) {
             await page.click('[data-testid="appeal-read"]')
             await page.waitForSelector('[data-testid="appeal-evidence"]', { timeout: 5000 }).catch(() => {})
-            const after = await page.evaluate((t) => document.body.innerText.includes(t), EVIDENCE)
-            if (!after) {
+            const after = await page.evaluate((t) => {
+              const block = document.querySelector('[data-testid="appeal-evidence"]')
+              return {
+                // 🔴 IN THE BLOCK, not merely on the page. Spec §5 wants the
+                //    evidence visibly apart from the argument about it; text
+                //    found anywhere in body.innerText would pass with the post
+                //    rendered inside the appellant's own quotation.
+                inBlock: !!block && (block.innerText || '').includes(t),
+                // 🔴 AND REACHABLE WITHOUT A MOUSE. Replacing the button with
+                //    the block drops focus to <body>, so a keyboard or
+                //    screen-reader moderator presses "Read the removed post",
+                //    hears nothing, and has to tab from the top of a full-screen
+                //    modal to find the evidence they just logged a trail row to
+                //    obtain.
+                focused: !!block && !!document.activeElement && block.contains(document.activeElement),
+                live: block?.getAttribute('aria-live') ?? null,
+              }
+            }, EVIDENCE)
+            if (!after.inBlock || !after.focused || after.live !== 'polite') {
               fails++
-              rows.push(`  FAIL     ${kase}/${theme}/${vp.name}: the removed post is still not readable after the press`)
+              rows.push(
+                `  FAIL     ${kase}/${theme}/${vp.name}: after the press — ` +
+                  `inBlock=${after.inBlock} focused=${after.focused} aria-live=${after.live}`,
+              )
             }
           }
         }

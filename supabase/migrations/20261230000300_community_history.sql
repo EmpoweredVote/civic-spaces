@@ -137,7 +137,25 @@ BEGIN
   SELECT
     c.id,
     c.action,
-    ap.display_name,
+    -- 🔴 THE ACTOR IS NAMED ONLY WHERE THE SENTENCE NAMES HIM. historyLine
+    --    paints actorName in exactly two branches -- the two community_remove_*
+    --    actions, where the actor is the community’s OWN moderator and naming
+    --    them is the point. Everything else speaks for the institution
+    --    (“Empowered.vote restored a post…”, “An Empowered.vote administrator
+    --    read this community”), because the responsibility is the platform’s
+    --    and not one employee’s.
+    --
+    --    Sending the display name anyway told every member of the community --
+    --    and the moderator who had just been overruled -- which named EV staffer
+    --    acted inside it, to anyone with a Network tab. A client that receives a
+    --    name and declines to paint it has already leaked it: this file’s own
+    --    header says so, twelve lines in. Found in the 20-03 review.
+    --
+    -- 🔑 THE SUPER-ADMIN TRAIL IS UNTOUCHED. admin_action_trail is a different
+    --    function, ungrouped and named, for the people accountable for the
+    --    reach. This is the member-facing surface.
+    CASE WHEN c.action IN ('community_remove_member', 'community_remove_post')
+         THEN ap.display_name END,
     -- 🔴 THE UNNAMING, AND IT IS THE WHOLE OF THE DECISION. NULL to a member of
     --    a community that chose an anonymous roster; the name to anyone who
     --    holds the controls. Read from the STORED flag — see the header.

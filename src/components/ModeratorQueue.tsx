@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useModQueue, useModAction } from '../hooks/useModQueue'
 import { useModerationReasons } from '../hooks/useModerationReasons'
@@ -47,6 +47,21 @@ export default function ModeratorQueue({ onClose }: ModeratorQueueProps) {
    *    already read costs no second read and writes no second trail row.
    */
   const [readAppealId, setReadAppealId] = useState<string | null>(null)
+  /**
+   * Which appeal the evidence block has already taken focus for.
+   *
+   * 🔴 PRESSING THE CONTROL UNMOUNTS IT, so the browser drops focus to
+   *    <body>: a keyboard or screen-reader moderator presses “Read the
+   *    removed post”, hears nothing, and has to tab from the top of a
+   *    full-screen modal to reach the evidence they just logged a trail row
+   *    to obtain. The block takes focus once per appeal instead.
+   *
+   * ⚠ A latch, not a bare `ref={(el) => el?.focus()}`. An inline callback ref
+   *   re-runs on every render, so the block would steal focus back from
+   *   whatever the moderator moved to next — including the decision note they
+   *   are typing into.
+   */
+  const focusedFor = useRef<string | null>(null)
 
   function handleAction(action: ModAction) {
     const item = data[currentIndex]
@@ -221,6 +236,14 @@ export default function ModeratorQueue({ onClose }: ModeratorQueueProps) {
                            the evidence into the argument about it. */
                         <div
                           data-testid="appeal-evidence"
+                          tabIndex={-1}
+                          aria-live="polite"
+                          ref={(el) => {
+                            if (el && focusedFor.current !== item.appeal_id) {
+                              focusedFor.current = item.appeal_id ?? null
+                              el.focus()
+                            }
+                          }}
                           className="rounded border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-800"
                         >
                           <p className="text-xs font-semibold uppercase tracking-wide text-gray-600 dark:text-gray-300">

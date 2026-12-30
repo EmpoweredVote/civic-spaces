@@ -1,6 +1,26 @@
 /**
- * Synthetic flagged content for the moderation harness. Not shipped: nothing
- * imports this outside `src/dev/`, and `vite build` never sees that directory.
+ * Synthetic flagged content for the moderation harness.
+ *
+ * 🔴 “NOT SHIPPED” WAS TRUE UNTIL 20-03 AND IS NOT TRUE NOW. The queue items
+ * are still reached only from `src/dev/`, but MOCK_APPEAL_EVIDENCE below is read
+ * by `useAppealEvidence`, which the product imports — so whether this file
+ * reaches `dist` depends on the build, and both arms were MEASURED on
+ * 2026-12-30 rather than assumed:
+ *
+ *   VITE_SUPABASE_URL set at build time   → 0 occurrences (the fixture branch
+ *                                            is dropped, and production sets it)
+ *   VITE_SUPABASE_URL unset               → 1 occurrence (it ships)
+ *
+ * That is the same shape CLAUDE.md records for `devMockData.ts`, whose community
+ * name does reach the live bundle. Run
+ * `grep -c 'counted spaces on the same four streets' dist/assets/*.js` rather
+ * than reasoning about it — and keep every word here publishable, because on one
+ * of those two arms it is published.
+ *
+ * ⚠ `useModQueue` deliberately has NO fixture branch (“two fixture sets to keep
+ *   in step”); the harness seeds its query cache instead. A mutation cannot be
+ *   seeded that way — there is no cache entry until it runs — which is why the
+ *   evidence read has one and the queue does not.
  *
  * 🔴 Every author id here is a made-up UUID. The queue renders
  * `author_id.slice(0, 8)` on screen, so a real one would be a production user id

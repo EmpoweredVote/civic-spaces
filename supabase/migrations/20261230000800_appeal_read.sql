@@ -133,6 +133,18 @@ BEGIN
 
   v_post_id := v_target::uuid;
 
+  -- 🔴 A READ OF NOTHING IS NOT A READ, AND THE RECORD MUST NOT SAY IT WAS.
+  --    Log-first is right for the case it was written for -- a client that
+  --    abandons the request has still left the trace -- but a missing post is
+  --    knowable BEFORE the INSERT, and writing the row anyway puts
+  --    “Empowered.vote read a removed post while deciding an appeal” into a
+  --    community’s History about a post nobody read, on the one surface whose
+  --    whole job is to be true. Measured in the 20-03 review’s fix pass: the
+  --    trail went from 3 rows to 4 on a call that returned nothing.
+  IF NOT EXISTS (SELECT 1 FROM civic_spaces.posts p WHERE p.id = v_post_id) THEN
+    RAISE EXCEPTION 'forbidden';
+  END IF;
+
   -- 🔴 LOG, THEN RETURN. The admin mirrors' rule: a client that abandons the
   --    request mid-stream has still left the trace, and the trace is what makes
   --    the reach legitimate rather than merely available.
