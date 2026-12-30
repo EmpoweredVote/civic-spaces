@@ -2014,6 +2014,33 @@ check(
     '          discoverable_members does the same thing by another route.',
 )
 
+// ── 108-109  The roster's pagination (Phase 20-02 plan 2) ────────────────────
+//
+// 🔴 THE SAME SHAPE AS 85 AND 100, AND IT BREAKS THE SAME WAY. The roster pages
+// on slice_members and resolves profiles alongside, so "a short page is the last
+// page" measured on the mapped array ends the list at the first row anything
+// shortened. Page on what the paged query READ — `fetched` — which is why
+// community_roster returns it at all (§8.6).
+{
+  let src = ''
+  try {
+    src = readFileSync(new URL('../src/hooks/useCommunityRoster.ts', import.meta.url), 'utf8')
+  } catch {
+    // Absent reads as empty; 109 is what makes that a FAIL rather than a pass.
+  }
+
+  check(108, 'useCommunityRoster pages on what the query READ (fetched), not on the row count',
+    /lastPage\.fetched\s*<\s*PAGE_LIMIT/.test(src) && !/lastPage\.rows\.length/.test(src),
+    `fetched-rule ${/lastPage\.fetched\s*<\s*PAGE_LIMIT/.test(src)}, length-rule present ${/lastPage\.rows\.length/.test(src)}\n` +
+      '          A length-based rule stops the roster at the first page anything shortened,\n' +
+      '          hiding every member after it — the exact failure 85 was written for.')
+
+  check(109, 'CONTROL: that file really is the roster hook (an empty file would pass 108)',
+    /useInfiniteQuery/.test(src) && /community_roster/.test(src),
+    'useCommunityRoster.ts is missing, or no longer contains useInfiniteQuery and a\n' +
+      '          community_roster call. 108 is asserting about the wrong file.')
+}
+
 // ── Result ───────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed} PASS, ${failed} FAIL`)

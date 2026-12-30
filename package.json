@@ -37,7 +37,8 @@
     "gen:banners": "node scripts/generate-banners.mjs",
     "geo:generate": "node --env-file-if-exists=.env.local scripts/generate-geo-names.mjs",
     "geo:check": "node --env-file-if-exists=.env.local scripts/generate-geo-names.mjs --check",
-    "shoot:invitations": "node scripts/shoot-invitations.mjs"
+    "shoot:invitations": "node scripts/shoot-invitations.mjs",
+    "shoot:manage": "node scripts/shoot-manage.mjs"
   },
   "dependencies": {
     "@empoweredvote/ev-ui": "^0.22.0",

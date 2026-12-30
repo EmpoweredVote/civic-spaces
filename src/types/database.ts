@@ -224,6 +224,27 @@ export interface CommunityInvite {
  * instead. One merged type would have to make most fields optional and would
  * then guarantee nothing on either path.
  */
+/** One row of a community's roster. An ATTRIBUTION projection: suspended members are present. */
+export interface RosterMember {
+  userId: string
+  displayName: string
+  avatarUrl: string | null
+  tier: string | null
+  joinedAt: string
+  isModerator: boolean
+  canInvite: boolean
+}
+
+/** One row of `community_invite_list` -- what a moderator sees of what was sent. */
+export interface SentInvite {
+  inviteId: string
+  inviteeName: string
+  inviterName: string
+  status: 'pending' | 'accepted' | 'declined' | 'revoked'
+  createdAt: string
+  respondedAt: string | null
+}
+
 export interface PendingInvite {
   inviteId: string
   communityId: string

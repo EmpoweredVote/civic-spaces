@@ -1,4 +1,4 @@
-import type { SliceType, SliceInfo, CommunityInfo, PostWithAuthor, BoostedPostWithAuthor, ConnectedProfile, ReplyWithAuthor, PendingInvite } from '../types/database'
+import type { SliceType, SliceInfo, CommunityInfo, PostWithAuthor, BoostedPostWithAuthor, ConnectedProfile, ReplyWithAuthor, PendingInvite, RosterMember, SentInvite } from '../types/database'
 import type { PoliticianFlatRecord } from '../types/representatives'
 import type { CompassTopic, CompassAnswer } from '../types/compass'
 import type { ElectionRecord } from '../hooks/useNextElection'
@@ -1543,4 +1543,42 @@ export const MOCK_PENDING_INVITES: PendingInvite[] = [
     inviterName: 'Mira Castellanos',
     createdAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
   },
+]
+
+/**
+ * A community roster for the dev id — Phase 20-02 plan 2.
+ *
+ * 🔴 FIFTY-ONE ROWS, one past `PAGE_LIMIT` (50), and that single extra row is
+ * the whole assertion. A 50-row fixture renders identically whether pagination
+ * works or not; the 51st is what makes "there is another page" falsifiable.
+ *
+ * ⚠ Invented people. Never copy a real member's profile into a fixture.
+ */
+export const MOCK_ROSTER: RosterMember[] = Array.from({ length: 51 }, (_, i) => ({
+  userId: `${MOCK_ID_PREFIX}roster-${i + 1}`,
+  displayName: `${['Ada', 'Grace', 'Idris', 'Edsger', 'Mira', 'Tomas', 'Noor', 'Kwame'][i % 8]} ${
+    ['Fairweather', 'Okonkwo', 'Bell', 'Lund', 'Castellanos', 'Reyes', 'Haddad', 'Mensah'][
+      Math.floor(i / 8) % 8
+    ]
+  } ${i + 1}`,
+  avatarUrl: null,
+  tier: 'connected',
+  joinedAt: new Date(Date.now() - (i + 1) * 36e5).toISOString(),
+  isModerator: i === 0 || i === 1,
+  canInvite: i === 0,
+}))
+
+/** Sent invites for the dev id's Manage tab — one of each status. */
+export const MOCK_SENT_INVITES: SentInvite[] = [
+  { inviteId: 'mock-sent-1', inviteeName: 'Noor Haddad 12', inviterName: 'Ada Fairweather 1',
+    status: 'pending', createdAt: new Date(Date.now() - 3 * 36e5).toISOString(), respondedAt: null },
+  { inviteId: 'mock-sent-2', inviteeName: 'Kwame Mensah 20', inviterName: 'Ada Fairweather 1',
+    status: 'accepted', createdAt: new Date(Date.now() - 48 * 36e5).toISOString(),
+    respondedAt: new Date(Date.now() - 40 * 36e5).toISOString() },
+  { inviteId: 'mock-sent-3', inviteeName: 'Mira Castellanos 5', inviterName: 'Grace Okonkwo 2',
+    status: 'declined', createdAt: new Date(Date.now() - 96 * 36e5).toISOString(),
+    respondedAt: new Date(Date.now() - 90 * 36e5).toISOString() },
+  { inviteId: 'mock-sent-4', inviteeName: 'Tomas Reyes 6', inviterName: 'Ada Fairweather 1',
+    status: 'revoked', createdAt: new Date(Date.now() - 120 * 36e5).toISOString(),
+    respondedAt: new Date(Date.now() - 100 * 36e5).toISOString() },
 ]

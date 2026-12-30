@@ -68,6 +68,7 @@ import { CivicSpacesMark } from './CivicSpacesMark'
 import type { TabKey, GeoTabKey, SliceType, SliceInfo, CommunityInfo } from '../types/database'
 import { parseCommunityTab, isCommunityTab } from '../lib/communityTabs'
 import { useCommunities } from '../hooks/useCommunities'
+import CommunityManage from './CommunityManage'
 import type { ExploreTopic } from '../types/explore'
 import type { ComponentProps } from 'react'
 
@@ -2482,6 +2483,19 @@ export default function AppShell() {
                             conversation gets the whole column. */}
                         {activeCommunity.slug === EV_VOLUNTEERS_SLUG && !activePostIds[activeTab] && (
                           <VolunteerHub onCompose={(request) => panelRefFor(activeTab).current?.compose(request)} />
+                        )}
+                        {/* The Manage tab, for a moderator of THIS community and
+                            nobody else. Hidden while a thread is open, like the
+                            quick starts above — a conversation gets the column.
+                            🔴 Hiding it is courtesy, not authorisation: every
+                            call it makes is re-checked inside its own DEFINER
+                            under current_user_id(). */}
+                        {activeCommunity.isModerator && !activePostIds[activeTab] && (
+                          <CommunityManage
+                            community={activeCommunity}
+                            sliceType={activeCommunitySlice.sliceType}
+                            userId={userId}
+                          />
                         )}
                         {/* 🔴 The ONLY gate Volunteer has. A member is always a member of
                             their own volunteer slice, so whyNoWrite answers null here and this
