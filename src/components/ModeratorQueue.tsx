@@ -35,8 +35,17 @@ export default function ModeratorQueue({ onClose }: ModeratorQueueProps) {
   function handleAction(action: ModAction) {
     const item = data[currentIndex]
     if (!item) return
+    // 🔴 mod_action TAKES 'post' | 'reply'. An appeal item's content_type is
+    //    'user', and the four flag actions are not offered on one -- see the
+    //    action bar, which renders the appeal's own controls instead.
+    if (item.item_type !== 'flag') return
     modAction.mutate(
-      { p_action: action, p_content_id: item.content_id, p_content_type: item.content_type, p_user_id: item.author_id },
+      {
+        p_action: action,
+        p_content_id: item.content_id,
+        p_content_type: item.content_type === 'reply' ? 'reply' : 'post',
+        p_user_id: item.author_id,
+      },
       {
         onSuccess: () => {
           // Advance to next item, wrap to 0 if at end
@@ -141,27 +150,68 @@ export default function ModeratorQueue({ onClose }: ModeratorQueueProps) {
               </button>
             </div>
 
+            {/* 🔴 WHERE THIS CAME FROM. C7, measured: get_mod_queue joins flags to
+                content with NO slice scoping, so a flagged post inside a private
+                community already surfaced its body here -- with nothing saying
+                whose space it was. Chris's tier split puts flags with platform
+                moderators on purpose, so the answer is to LABEL it and LOG the
+                read (the server does that), not to restrict the queue.
+                ⚠ The NAME IS A ROW VALUE and arrives from the query. Never a
+                  literal in src/ -- guard 92. */}
+            {item.community_name && (
+              <p className="text-xs text-gray-600 dark:text-gray-400">
+                In {item.community_name} · a private community
+              </p>
+            )}
+
             {/* Content card */}
             <div className="border-l-4 border-red-500 pl-4 bg-red-50 dark:bg-red-500/10 rounded-r p-3">
               <div className="flex items-center gap-2 mb-1">
                 <span className="text-xs font-medium bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300 px-1.5 py-0.5 rounded capitalize">
-                  {item.content_type}
+                  {item.item_type === 'appeal' ? 'appeal' : item.content_type}
                 </span>
                 {item.title && <p className="font-semibold text-gray-900 dark:text-gray-100">{item.title}</p>}
               </div>
-              <p className="text-sm text-gray-800 dark:text-gray-200">{item.body}</p>
+              {/* 🔴 AN APPEAL CARRIES NO BODY, AND MUST NOT. The post was removed;
+                  re-serving its words to every moderator who opens the queue would
+                  undo the removal. What an appeal needs read is the REASON it was
+                  filed under and the appellant's own case. */}
+              {item.item_type === 'appeal' ? (
+                <>
+                  <p className="text-sm text-gray-800 dark:text-gray-200">
+                    {item.appellant_name ?? 'A member'} is appealing a removal
+                    {item.reason_label ? ` filed under ${item.reason_label}` : ''}.
+                  </p>
+                  {item.appeal_statement && (
+                    <p className="mt-1.5 text-sm italic text-gray-700 dark:text-gray-300">
+                      &ldquo;{item.appeal_statement}&rdquo;
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="text-sm text-gray-800 dark:text-gray-200">{item.body}</p>
+              )}
               {/*
                 gray-600, not gray-500: this line sits on the card's red tint
                 rather than on white, where gray-500 measures 4.42:1 — under AA,
                 and only on this one surface, which is why reading the number off
                 the palette instead of the pixel would have passed it.
               */}
-              <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
-                by {item.author_id.slice(0, 8)}... · {new Date(item.post_created_at).toLocaleDateString()}
-              </p>
+              {/* ⚠ An appeal already names its appellant in the sentence above;
+                  repeating an id prefix beside it says nothing and looks like a
+                  second person. */}
+              {item.item_type === 'flag' && (
+                <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
+                  by {item.author_id.slice(0, 8)}... · {new Date(item.post_created_at).toLocaleDateString()}
+                </p>
+              )}
             </div>
 
-            {/* Flag metadata */}
+            {/* 🔴 FLAG METADATA, FOR A FLAG. Rendered on an appeal it reads
+                "NORMAL · 0 flags · First flagged <today>" about something nobody
+                flagged -- three true-looking statements, all of them about the
+                wrong kind of item. Seen in the harness shot, not in a test. */}
+            {item.item_type === 'flag' && (
             <div className="flex items-center gap-2 flex-wrap">
               <span className={`text-xs font-bold px-2 py-0.5 rounded ${
                 item.priority === 'high' ? COUNT_PILL : NEUTRAL_PILL
@@ -180,12 +230,33 @@ export default function ModeratorQueue({ onClose }: ModeratorQueueProps) {
                 First flagged {new Date(item.first_flagged_at).toLocaleDateString()}
               </span>
             </div>
+            )}
+
+            {/* An appeal's own metadata: when it was filed, and nothing that
+                pretends it was flagged. */}
+            {item.item_type === 'appeal' && (
+              <p className="text-xs text-gray-600 dark:text-gray-400">
+                Appealed {new Date(item.first_flagged_at).toLocaleDateString()}
+              </p>
+            )}
           </div>
         ) : null}
       </div>
 
+      {/* 🔴 AN APPEAL IS NOT A FLAG AND TAKES NEITHER OF THE FOUR FLAG ACTIONS.
+          Uphold and Reject arrive in task 6; until then the item is READ-ONLY and
+          says so, rather than offering a control that would call mod_action on a
+          'user' content_type. */}
+      {!isLoading && item?.item_type === 'appeal' && (
+        <div className="p-4 border-t border-gray-200 dark:border-gray-700 flex-shrink-0">
+          <p className="text-sm text-gray-700 dark:text-gray-300">
+            Deciding appeals is not available yet.
+          </p>
+        </div>
+      )}
+
       {/* Action bar — sticky bottom */}
-      {!isLoading && data.length > 0 && (
+      {!isLoading && data.length > 0 && item?.item_type === 'flag' && (
         <div className="flex gap-2 p-4 border-t border-gray-200 dark:border-gray-700 flex-shrink-0">
           {/*
             Remove and Warn are filled in a colour that already carries on both

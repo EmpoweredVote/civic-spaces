@@ -45,6 +45,21 @@ export default function NotificationList({
       // land on nothing, and the list says "no invitations waiting" honestly.
       navigate('/invitations')
       onClose()
+    } else if (
+      notification.event_type === 'moderation_removed' ||
+      notification.event_type === 'appeal_decided'
+    ) {
+      // 🔴 reference_id IS THE ACTION, NOT THE POST. An upheld appeal restores
+      // the post under that action, so a link to the post would point at a row
+      // whose removal has been undone -- with nothing to appeal and no record of
+      // what happened. The page reads the action under the viewer's own identity.
+      navigate('/appeal/' + notification.reference_id)
+      onClose()
+    } else if (notification.event_type === 'moderation_reversed') {
+      // The overruled moderator is sent to the same page: it is the one surface
+      // that states what was reversed and why, and they are entitled to read it.
+      navigate('/appeal/' + notification.reference_id)
+      onClose()
     }
   }
 

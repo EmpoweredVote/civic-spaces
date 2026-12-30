@@ -1,4 +1,4 @@
-import type { SliceType, SliceInfo, CommunityInfo, PostWithAuthor, BoostedPostWithAuthor, ConnectedProfile, ReplyWithAuthor, PendingInvite, RosterMember, SentInvite, HistoryEntry } from '../types/database'
+import type { SliceType, SliceInfo, CommunityInfo, PostWithAuthor, BoostedPostWithAuthor, ConnectedProfile, ReplyWithAuthor, PendingInvite, RosterMember, SentInvite, HistoryEntry, ModerationActionView } from '../types/database'
 import type { PoliticianFlatRecord } from '../types/representatives'
 import type { CompassTopic, CompassAnswer } from '../types/compass'
 import type { ElectionRecord } from '../hooks/useNextElection'
@@ -1835,6 +1835,24 @@ export const MOCK_HISTORY: HistoryEntry[] = [
     viewerIsModerator: false,
   })),
 ]
+
+/**
+ * The appeal page, on a fresh clone.
+ *
+ * ⚠ `appealStatus: null` is the state the page is FOR -- removed, not yet
+ *   appealed. The decided states are reachable by editing this one field, which
+ *   is why they are named in the type rather than left to a string.
+ */
+export const MOCK_MODERATION_ACTION: ModerationActionView = {
+  entryId: 'mock-action-1',
+  action: 'community_remove_member',
+  communityName: 'Neighbourhood Association',
+  reasonLabel: 'Harassment',
+  reasonNote: 'Repeated personal attacks after a warning.',
+  createdAt: '2026-12-29T18:20:00.000Z',
+  appealStatus: null,
+  decisionNote: null,
+}
 
 export const MOCK_SENT_INVITES: SentInvite[] = [
   { inviteId: 'mock-sent-1', inviteeName: 'Noor Haddad 12', inviterName: 'Ada Fairweather 1',

@@ -105,6 +105,19 @@ const PROBES = {
     ['Warn label', '[data-probe="actions"] > button:nth-child(3)', 4.5],
     ['Suspend label', '[data-probe="actions"] > button:nth-child(4)', 4.5],
   ],
+  // 🔴 THE SECOND ITEM TYPE, LOOKED AT RATHER THAN ASSUMED (plan 3 §8.4). An
+  //    appeal is an item in THIS queue beside a flag, and the queue it lands in
+  //    is the only surface a platform moderator who is not a super-admin gets.
+  //    It renders a different card (no body -- the post was removed) and a
+  //    different action bar, and both arms were invisible to a fixture set of
+  //    flags only.
+  'queue-appeal': [
+    ['heading', 'h2', 4.5],
+    ['community label', '[data-probe="community"]', 4.5],
+    ['appeal sentence', '[data-probe="card"] p.text-sm', 4.5],
+    ['appellant statement', '[data-probe="card"] p.italic', 4.5],
+    ['type chip', '[data-probe="card"] span', 4.5],
+  ],
   'queue-empty': [
     ['heading', 'h2', 4.5],
     ['empty sentence', '[data-probe="empty"] p', 4.5],
@@ -127,6 +140,7 @@ const TAG = () => {
   const panel = document.querySelector('.fixed.inset-0')
   if (!panel) return
   const body = panel.children[1]
+  body?.querySelector('p.text-xs')?.setAttribute('data-probe', 'community')
   const card = body?.querySelector('.border-l-4')
   if (card) {
     card.setAttribute('data-probe', 'card')
@@ -271,7 +285,7 @@ for (const kase of Object.keys(PROBES)) {
 
       // The harness page carries no theme bootstrap of its own; the class is the switch.
       await page.addInitScript((t) => localStorage.setItem('ev:color-scheme', t), theme)
-      await page.goto(`${base}?case=${kase}`, { waitUntil: 'networkidle' })
+      await page.goto(`${base}?case=${kase === 'queue-appeal' ? 'queue' : kase}`, { waitUntil: 'networkidle' })
       await page.evaluate((t) => document.documentElement.classList.toggle('dark', t === 'dark'), theme)
 
       // 🔴 Assert the theme took rather than trusting the toggle — a four-way run
@@ -280,6 +294,15 @@ for (const kase of Object.keys(PROBES)) {
       if (isDark !== (theme === 'dark')) {
         console.error(`${kase}/${theme}: theme did not take — ABORT`)
         process.exit(1)
+      }
+
+      // The appeal is the last fixture item; walk to it before tagging, so the
+      // probes resolve against the appeal card rather than the first flag.
+      if (kase === 'queue-appeal') {
+        for (let i = 0; i < 3; i += 1) {
+          await page.click('[aria-label="Next item"]')
+          await page.waitForTimeout(80)
+        }
       }
 
       await page.evaluate(TAG)

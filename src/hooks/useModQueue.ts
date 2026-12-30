@@ -11,6 +11,17 @@ const ACTION_MESSAGES: Record<ModAction, string> = {
   suspend: 'User suspended',
 }
 
+/**
+ * ⚠ NO FIXTURE BRANCH HERE, ON PURPOSE. The queue is reachable on a fresh clone
+ * through `src/dev/ModHarness.tsx`, which SEEDS React Query's cache from
+ * `src/mocks/modQueue.ts` rather than faking a network layer -- so the hook stays
+ * one code path and the harness exercises the real one. Adding a second fallback
+ * here would be two fixture sets to keep in step.
+ *
+ * ⚠ refetchInterval 30s is why the SERVER logs a queue read ONCE PER COMMUNITY
+ *   PER UTC DAY rather than once per call: a row per poll is 2,880 a day per
+ *   moderator, burying the removals the trail exists to show.
+ */
 export function useModQueue(filters?: { status?: string; category?: string }) {
   return useQuery({
     queryKey: ['mod-queue', filters],

@@ -272,6 +272,26 @@ export interface RosterMember {
 }
 
 /**
+ * What `my_moderation_action` tells the SUBJECT of a removal about it.
+ *
+ * 🔴 THE MODERATOR IS NOT IN THIS SHAPE, and that is the decision. §8.4's
+ * table names the moderator to the COMMUNITY (History) and on the tombstone; the
+ * appeal surface is about what happened to the person reading it. A field here
+ * would be a name the server deliberately did not send.
+ */
+export interface ModerationActionView {
+  entryId: string
+  action: 'community_remove_post' | 'community_remove_member'
+  communityName: string | null
+  reasonLabel: string | null
+  reasonNote: string | null
+  createdAt: string
+  /** null = never appealed. */
+  appealStatus: 'pending' | 'upheld' | 'rejected' | null
+  decisionNote: string | null
+}
+
+/**
  * One row of a community's History.
  *
  * 🔴 `subjectName` IS NULL WHERE THE VIEWER MAY NOT HAVE IT, decided and applied
@@ -345,8 +365,15 @@ export interface Block {
 }
 
 export interface ModQueueItem {
+  /**
+   * 🔴 THE QUEUE HOLDS TWO KINDS OF THING SINCE PLAN 3. An appeal is an item
+   * here beside a flag (§8.4) rather than a second surface, because a platform
+   * moderator who is not a super-admin needs it without the rest of the admin
+   * route -- and because two queues is two things to forget to work.
+   */
+  item_type: 'flag' | 'appeal'
   content_id: string
-  content_type: 'post' | 'reply'
+  content_type: 'post' | 'reply' | 'user'
   body: string
   title: string | null
   author_id: string
@@ -355,6 +382,20 @@ export interface ModQueueItem {
   flag_categories: FlagCategory[]
   first_flagged_at: string
   priority: 'high' | 'normal'
+  /**
+   * 🔴 WHICH COMMUNITY THIS CAME FROM, null for a geographic slice. C7: a
+   * flagged post inside a private community ALREADY surfaced its body to any
+   * platform moderator, unlabelled -- so a moderator could not tell whose space
+   * they were reading. The label is half the fix; the logged read is the other.
+   */
+  community_id: string | null
+  community_name: string | null
+  /** Appeal items only. */
+  appeal_id: string | null
+  appellant_name: string | null
+  appeal_statement: string | null
+  /** The reason the original removal was filed under. */
+  reason_label: string | null
 }
 
 /** What `mod_action` may be asked to do. Unchanged — the platform's four. */

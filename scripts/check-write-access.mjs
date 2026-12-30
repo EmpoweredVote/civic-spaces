@@ -2175,9 +2175,16 @@ check(
     // reported them and taking down their posts.
     'community_remove_post',
     'remove_community_member',
+    // Filing an appeal is a write a suspended account must not make either: an
+    // appeal is a claim on two platform moderators' attention.
+    'file_appeal',
   ]
+  // ⚠ get_mod_queue is deliberately NOT in this list, for leave_community's
+  //   reason: READING a queue is not a power over anyone, and a suspended
+  //   moderator who can still see it but cannot act in it is the correct shape.
+  //   mod_action already carries the gate on the acting half.
   const sql = ['20261229020100_invite_lifecycle', '20261229020200_roster_and_appointment',
-               '20261230000100_community_removal']
+               '20261230000100_community_removal', '20261230000400_appeals']
     .map((f) => {
       try {
         return readFileSync(new URL(`../supabase/migrations/${f}.sql`, import.meta.url), 'utf8')
@@ -2464,6 +2471,45 @@ check(
     /community_history/.test(historySrc) && /HISTORY_PAGE_LIMIT/.test(historySrc),
     'the file 117 scanned does not call the RPC it is supposed to page. 117 asserted nothing.')
 }
+
+// ── 119  One appeal per action, and the queue says where an item came from ─
+//
+// 🔴 C7, MEASURED: get_mod_queue joins flags to content with NO SLICE SCOPING,
+// so a flagged post inside a private community ALREADY surfaces its body to any
+// platform moderator -- unlogged and unlabelled. Chris's tier split (§8.1) puts
+// flags with platform moderators ON PURPOSE, so the fix is NOT to restrict the
+// queue: it is to LABEL each item with the community it came from and LOG the
+// read the same way §8.5 logs an admin opening one. Leaving it unlogged would
+// make the invitation card's "EV admins" true and anti-goal 3 ("an admin read
+// that leaves no trace") false at the same time.
+//
+// 🔴 AND ONE APPEAL PER ACTION. Two appeals on one removal is a queue the two
+// platform moderators cannot work, and a second uphold would write a membership
+// row that is already there.
+
+check(
+  119,
+  'one appeal per action; the queue labels its community and logs the read',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261230000400_appeals.sql', import.meta.url),
+        'utf8',
+      ).replace(/^\s*--.*$/gm, '')
+    } catch {
+      return false
+    }
+    const unique =
+      /action_log_id[^,\n]*\bUNIQUE\b/i.test(sql) || /UNIQUE\s*\(\s*action_log_id\s*\)/i.test(sql)
+    const labelled = /community_name/.test(sql) && /item_type/.test(sql)
+    const logged = /'queue_read'/.test(sql)
+    return unique && labelled && logged
+  })(),
+  'an unlabelled queue item is a private community\'s content read with nothing\n' +
+    '          saying whose it was; an unlogged one is the reach the invitation card\n' +
+    '          promises to record, unrecorded.',
+)
 
 // ── Result ───────────────────────────────────────────────────────────────────
 
