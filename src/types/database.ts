@@ -271,6 +271,24 @@ export interface RosterMember {
   canInvite: boolean
 }
 
+/**
+ * One row of a community's History.
+ *
+ * 🔴 `subjectName` IS NULL WHERE THE VIEWER MAY NOT HAVE IT, decided and applied
+ * by `community_history` server-side. It is not an optional field the client may
+ * choose to render -- a name that reaches the browser has reached the viewer.
+ */
+export interface HistoryEntry {
+  entryId: string
+  action: string
+  actorName: string | null
+  subjectName: string | null
+  reasonLabel: string | null
+  reasonNote: string | null
+  createdAt: string
+  viewerIsModerator: boolean
+}
+
 /** One row of `community_invite_list` -- what a moderator sees of what was sent. */
 export interface SentInvite {
   inviteId: string

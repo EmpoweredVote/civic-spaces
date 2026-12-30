@@ -116,7 +116,10 @@ for (const scheme of SCHEMES) {
     say(firstPage === 50, `${tag}: the roster's first page is 50 rows`,
       `counted ${firstPage}. The fixture holds 51 so that the 51st proves paging.`)
 
-    const more = page.getByRole('button', { name: /show more/i })
+    // ⚠ SCOPED BY TESTID, NOT BY LABEL. Since plan 3 the governance panel below
+    //   carries its own paged trail with its own "Show more", so a name-only
+    //   locator counts two and this assertion goes red on correct code.
+    const more = page.locator('[data-testid="roster-more"]:visible')
     say(await more.count() === 1, `${tag}: "Show more" offered because fetched === PAGE_LIMIT`,
       'with 51 fixtures and a limit of 50 there must be a second page.')
     if (await more.count()) {
@@ -203,6 +206,86 @@ for (const scheme of SCHEMES) {
     say(/winter clothing drive/i.test(feedText),
       `${tag}: CONTROL -- an ordinary post's body IS on the page`,
       'if this fails the feed did not render and every assertion above is vacuous.')
+
+    // ── History (plan 3 task 4) ─────────────────────────────────────
+    // 🔴 THE MEMBER-FACING TRAIL IS ALREADY ON SCREEN before the Manage tab is
+    //    touched: §8.1 lists "what has been removed and why" on the governance
+    //    page, for every member, not only for moderators.
+    say(/What has been removed here/i.test(feedText),
+      `${tag}: the governance panel carries the removal trail`,
+      'design §8.1 lists it there for MEMBERS, beside who moderates and the admin-read statement.')
+
+    say(/removed a member \u2014 Harassment/.test(feedText),
+      `${tag}: an UNNAMED removal renders "removed a member", not a gap`,
+      'subject_name is NULL for a member of an anonymous-roster community; a template literal over it reads "removed null".')
+
+    say(!/removed null/i.test(feedText) && !/removed undefined/i.test(feedText),
+      `${tag}: no history entry renders null or undefined`,
+      'the unnamed arm is the one that is easy to ship broken.')
+
+    say(/An Empowered\.vote administrator read this community/.test(feedText),
+      `${tag}: an admin read is stated plainly to members`,
+      '§8.5: the logging is what makes the reach legitimate rather than merely available.')
+
+    say(/Empowered\.vote reinstated a member/.test(feedText),
+      `${tag}: a reversal reads as a sentence a member can follow`,
+      'EV overruling a moderator is the highest-power act here and must not render as a status code.')
+
+    // \U0001f534 THE MEMBER PANEL SITS ABOVE THE FEED and must not bury it. Measured
+    //    before the cap: 51 fixture entries made the mobile page 7684px tall and
+    //    every post landed below them.
+    const govEntries = await page3.locator('[data-testid="community-governance"] li:visible').count()
+    say(govEntries > 0 && govEntries <= 5,
+      `${tag}: the member-facing trail shows a recent slice, not the whole thing (${govEntries})`,
+      'a panel above the feed that renders 50 entries buries the conversation the community is for.')
+
+    say(await page3.locator('[data-testid="history-expand"]:visible').count() === 1,
+      `${tag}: ...and offers the rest on a click`,
+      'the facts are the same facts; capping them without an expander would hide them.')
+
+    const feedBelow = await page3.evaluate(() => {
+      const gov = document.querySelector('[data-testid="community-governance"]')
+      const article = document.querySelector('article')
+      if (!gov || !article) return null
+      return Math.round(article.getBoundingClientRect().top - gov.getBoundingClientRect().bottom)
+    })
+    say(feedBelow !== null && feedBelow < 2400,
+      `${tag}: the first post is within reach of the governance panel (${feedBelow}px below it)`,
+      'this is the assertion the screenshot would not have given: the page LOOKED fine in every crop.')
+
+    // The Manage tab's three groups -- and History inside it.
+    const historyTab = page3.getByRole('tab', { name: /^History$/ })
+    say(await historyTab.count() === 1, `${tag}: Manage has a History group`, 'design §8.1: People · Settings · History.')
+    if (await historyTab.count()) {
+      // 🔴 elementFromPoint, not merely present: a control that renders
+      //    perfectly and cannot be clicked passes every screenshot.
+      // 🔴 SCROLL IT INTO VIEW FIRST. elementFromPoint takes VIEWPORT
+      //    coordinates, and the Manage card sits far down a long page -- an
+      //    off-screen element returns null and reads exactly like a control
+      //    covered by something.
+      await historyTab.scrollIntoViewIfNeeded()
+      await page3.waitForTimeout(150)
+      const box = await historyTab.boundingBox()
+      const hit = await page3.evaluate(([x, y]) => {
+        const el = document.elementFromPoint(x, y)
+        return el ? el.closest('[role="tab"]')?.textContent ?? el.tagName : null
+      }, [box.x + box.width / 2, box.y + box.height / 2])
+      say(hit === 'History', `${tag}: the History tab is reachable at its own centre`,
+        `elementFromPoint returned ${JSON.stringify(hit)}`)
+
+      await historyTab.click()
+      await page3.waitForTimeout(250)
+      const manageText = await page3.locator('body').innerText()
+      say(/Members see this too/i.test(manageText),
+        `${tag}: the moderator's History says members see the same facts`,
+        'design §8.1: "the moderator\'s view adds the controls, not the facts."')
+      // 51 fixtures, page size 50 -- the 51st is the pagination assertion.
+      // Scoped to the Manage card: the governance panel below renders the SAME
+      // component, so an unscoped count sees two and this goes red on correct code.
+      say(await page3.locator('[data-testid="community-manage"] [data-testid="history-more"]:visible').count() === 1,
+        `${tag}: the trail pages past its first 50 entries`,
+        'a 50-entry fixture renders identically whether paging works or not.')
+    }
 
     await page3.screenshot({ path: `manage-shots/manage-live-${scheme}-${vp.name}.png`, fullPage: true })
     await page3.close()

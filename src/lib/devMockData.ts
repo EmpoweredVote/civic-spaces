@@ -1,4 +1,4 @@
-import type { SliceType, SliceInfo, CommunityInfo, PostWithAuthor, BoostedPostWithAuthor, ConnectedProfile, ReplyWithAuthor, PendingInvite, RosterMember, SentInvite } from '../types/database'
+import type { SliceType, SliceInfo, CommunityInfo, PostWithAuthor, BoostedPostWithAuthor, ConnectedProfile, ReplyWithAuthor, PendingInvite, RosterMember, SentInvite, HistoryEntry } from '../types/database'
 import type { PoliticianFlatRecord } from '../types/representatives'
 import type { CompassTopic, CompassAnswer } from '../types/compass'
 import type { ElectionRecord } from '../hooks/useNextElection'
@@ -1745,6 +1745,97 @@ export const MOCK_ROSTER: RosterMember[] = Array.from({ length: 51 }, (_, i) => 
 }))
 
 /** Sent invites for the dev id's Manage tab — one of each status. */
+/**
+ * A community's action trail, on a fresh clone.
+ *
+ * 🔴 51 ENTRIES, ONE PAST HISTORY_PAGE_LIMIT. A 50-entry fixture renders
+ * identically whether paging works or not -- the same reason MOCK_ROSTER is 51.
+ *
+ * 🔴 THE COLLAPSE AND ITS BOUNDARY ARE BOTH IN HERE. Three reads by one
+ * administrator on one day must render as ONE entry, and a fourth read by the
+ * same administrator on ANOTHER day must render as a SECOND -- a fixture with
+ * only same-day reads cannot tell a working collapse from a broken one that
+ * drops everything after the first.
+ *
+ * ⚠ THE UNNAMED ROW IS THE POINT OF THE WHOLE SURFACE. `subjectName: null` is
+ *   what `community_history` really sends a member of an anonymous-roster
+ *   community; a fixture set where every removal is named would let the two-arm
+ *   rendering ship with one arm never drawn.
+ */
+export const MOCK_HISTORY: HistoryEntry[] = [
+  {
+    entryId: 'mock-history-1',
+    action: 'community_remove_member',
+    actorName: 'Ada Fairweather 1',
+    subjectName: null,
+    reasonLabel: 'Harassment',
+    reasonNote: 'Repeated personal attacks after a warning.',
+    createdAt: '2026-12-29T18:20:00.000Z',
+    viewerIsModerator: false,
+  },
+  {
+    entryId: 'mock-history-2',
+    action: 'community_remove_member',
+    actorName: 'Grace Okonkwo 2',
+    subjectName: 'Tomas Reyes 6',
+    reasonLabel: 'Spam',
+    reasonNote: null,
+    createdAt: '2026-12-29T16:05:00.000Z',
+    viewerIsModerator: false,
+  },
+  {
+    entryId: 'mock-history-3',
+    action: 'community_remove_post',
+    actorName: 'Ada Fairweather 1',
+    subjectName: null,
+    reasonLabel: 'Harassment',
+    reasonNote: null,
+    createdAt: '2026-12-29T12:00:00.000Z',
+    viewerIsModerator: false,
+  },
+  {
+    entryId: 'mock-history-4',
+    action: 'appeal_upheld',
+    actorName: 'Ada Fairweather 1',
+    subjectName: null,
+    reasonLabel: 'Harassment',
+    reasonNote: 'The post was quoting the harassment, not making it.',
+    createdAt: '2026-12-29T09:30:00.000Z',
+    viewerIsModerator: false,
+  },
+  {
+    entryId: 'mock-history-5',
+    action: 'admin_read',
+    actorName: 'Kadence',
+    subjectName: null,
+    reasonLabel: null,
+    reasonNote: null,
+    createdAt: '2026-12-28T20:00:00.000Z',
+    viewerIsModerator: false,
+  },
+  {
+    entryId: 'mock-history-6',
+    action: 'admin_read',
+    actorName: 'Kadence',
+    subjectName: null,
+    reasonLabel: null,
+    reasonNote: null,
+    createdAt: '2026-12-27T11:15:00.000Z',
+    viewerIsModerator: false,
+  },
+  // ...and enough removals behind them to push past one page.
+  ...Array.from({ length: 45 }, (_, i) => ({
+    entryId: `mock-history-bulk-${i + 1}`,
+    action: 'community_remove_post',
+    actorName: i % 2 === 0 ? 'Ada Fairweather 1' : 'Grace Okonkwo 2',
+    subjectName: null,
+    reasonLabel: i % 3 === 0 ? 'Spam' : 'Misinformation',
+    reasonNote: null,
+    createdAt: new Date(Date.UTC(2026, 11, 20, 12, 0, 0) - i * 3600_000).toISOString(),
+    viewerIsModerator: false,
+  })),
+]
+
 export const MOCK_SENT_INVITES: SentInvite[] = [
   { inviteId: 'mock-sent-1', inviteeName: 'Noor Haddad 12', inviterName: 'Ada Fairweather 1',
     status: 'pending', createdAt: new Date(Date.now() - 3 * 36e5).toISOString(), respondedAt: null },

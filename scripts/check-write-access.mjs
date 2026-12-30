@@ -97,6 +97,7 @@ import { buildSliceRecord } from '../src/lib/sliceRecord.ts'
 import { pickerOptions, resolveReasonLabel } from '../src/lib/moderationReasons.ts'
 import { CARD_COPY, moderatorByline } from '../src/lib/invitationCard.ts'
 import { tombstoneLine, tombstoneState, WITHDRAWN_SENTENCE } from '../src/lib/tombstone.ts'
+import { historyLine } from '../src/lib/communityHistory.ts'
 import { canRetryWrite, isWriteRefusal, TestAccountWriteError, writeErrorMessage } from '../src/lib/writeErrors.ts'
 import { isWriteRefused, noteWriteError, resetWriteRefused } from '../src/lib/writeRefusal.ts'
 
@@ -2341,6 +2342,128 @@ check(
     '          Reading these two columns as a boolean renders an accusation with a blank\n' +
     '          subject over all of them -- including posts their own authors withdrew.',
 )
+
+// ── 115  The member-facing History names nobody it may not name (plan 3) ──
+//
+// 🔴 THE ONE NEW LEAK THIS DESIGN COULD INTRODUCE (§10). Announcing "X was
+// removed, for this reason" to a community whose roster_visibility is
+// 'anonymous' tells everyone X was a member. For a regular poster that is no new
+// information; for a LURKER WHO NEVER POSTED, the announcement is the only thing
+// that ever revealed they were in the room, and it arrives on their way out with
+// a reason attached.
+//
+// 🔴 EXACTLY ONE SURFACE UNNAMES. §8.4's table keeps four others NAMED: the
+// notification to the removed member, the moderator's own History and Manage tab,
+// the super-admin console and action_log itself, and a tombstone on that member's
+// own removed post. A guard written as "no name anywhere" would go red on all
+// four, which is how a guard gets relaxed until it means nothing. Both arms are
+// asserted here for that reason.
+
+check(
+  115,
+  'a member-facing removal entry names nobody; the moderator arm names them',
+  (() => {
+    try {
+      const base = { action: 'community_remove_member', actorName: 'Ada',
+                     reasonLabel: 'Harassment', reasonNote: null }
+      return (
+        historyLine({ ...base, subjectName: null, viewerIsModerator: false })
+          === 'Ada removed a member \u2014 Harassment' &&
+        historyLine({ ...base, subjectName: 'Grace', viewerIsModerator: true })
+          === 'Ada removed Grace \u2014 Harassment' &&
+        // \U0001f534 NEVER THE WORD "null". A template literal over a nullable field is
+        //    how an unnamed entry becomes "Ada removed null".
+        !historyLine({ ...base, subjectName: null, viewerIsModerator: false }).includes('null') &&
+        // EV overruling a moderator is the highest-power act here and must read
+        // as a sentence a MEMBER can follow, not a status code.
+        historyLine({ action: 'appeal_upheld', actorName: 'Ada', subjectName: null,
+                      reasonLabel: 'Harassment', reasonNote: null, viewerIsModerator: false })
+          === 'Empowered.vote reinstated a member Ada removed \u2014 Harassment' &&
+        // An admin read is collapsed per admin per day and names no post.
+        historyLine({ action: 'admin_read', actorName: 'Ada', subjectName: null,
+                      reasonLabel: null, reasonNote: null, viewerIsModerator: false })
+          === 'An Empowered.vote administrator read this community' &&
+        // An action with no sentence must not render its raw key at a member.
+        !historyLine({ action: 'something_new', actorName: null, subjectName: null,
+                       reasonLabel: null, reasonNote: null, viewerIsModerator: false })
+          .includes('something_new')
+      )
+    } catch {
+      return false
+    }
+  })(),
+  "§8.4: named where roster_visibility = 'members', unnamed -- \"a member was\n" +
+    '          removed, for this reason\" -- where it is \'anonymous\'. The community still\n' +
+    "          sees the moderator's pattern, which is what the scrutiny is for, without\n" +
+    '          undoing a setting it had already made.',
+)
+
+// ── 116  ...and the SERVER is what withholds it ───────────────────────
+//
+// 🔴 115 PINS THE SENTENCE; THIS PINS THE PAYLOAD. A client that receives the
+// name and declines to paint it has already leaked it to anyone with a network
+// tab -- the same reason the discovery/attribution split had to move into
+// `discoverable_members` (CA_0749) rather than stay a client `.not(...)`.
+//
+// It also pins that the decision is read from the STORED flag rather than from
+// the community's current roster_visibility: deriving it at render means
+// flipping that setting to 'members' retroactively names everyone removed while
+// it was 'anonymous'.
+
+check(
+  116,
+  'community_history withholds the name server-side, from the STORED naming flag',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261230000300_community_history.sql', import.meta.url),
+        'utf8',
+      ).replace(/^\s*--.*$/gm, '')
+    } catch {
+      return false
+    }
+    const body = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
+      .find((b) => /^\s*civic_spaces\.community_history\b/.test(b)) ?? ''
+    // The stored flag is read, the name is nulled under a CASE that mentions it,
+    // and roster_visibility is NOT consulted here (that is the write side's job).
+    return (
+      /subject_named/.test(body) &&
+      /CASE\s+WHEN[\s\S]{0,400}subject_named[\s\S]{0,300}END/i.test(body) &&
+      !/roster_visibility/.test(body)
+    )
+  })(),
+  'a name the server sends is a name the viewer has, whatever the component does\n' +
+    '          with it. And reading roster_visibility HERE instead of the stored flag would\n' +
+    '          let one settings change rewrite every past removal announcement.',
+)
+
+// ── 117  The History pages on what it READ, not on what the collapse left ──
+//
+// 🔴 check:write-access 85 FOR THE FOURTH TIME, and the first where the thing
+// that shrinks the page is a COLLAPSE rather than a filter. community_history
+// folds an administrator's reads to one row per day, so a page of 50 rows can
+// render as 12 -- and "a short page is the last page" would stop a community's
+// trail at its first busy day and hide every removal older than it.
+//
+// 85 exists because useMemberDirectory paged on what survived a filter and would
+// have stopped the member directory at the first suspended member in user_id
+// order. Same shape, different scissors.
+
+{
+  const historySrc = readFileSync(new URL('../src/hooks/useCommunityHistory.ts', import.meta.url), 'utf8')
+
+  check(117, 'useCommunityHistory pages on what the query READ (fetched), not on the row count',
+    /fetched/.test(historySrc) &&
+      !/getNextPageParam[\s\S]{0,200}rows\.length/.test(historySrc) &&
+      /useInfiniteQuery/.test(historySrc),
+    'getNextPageParam reads the rendered length. One busy day in a community\'s\n' +
+      '          history would end its trail there.')
+
+  check(118, 'CONTROL: that file really is the history hook (an empty file would pass 117)',
+    /community_history/.test(historySrc) && /HISTORY_PAGE_LIMIT/.test(historySrc),
+    'the file 117 scanned does not call the RPC it is supposed to page. 117 asserted nothing.')
+}
 
 // ── Result ───────────────────────────────────────────────────────────────────
 

@@ -18,6 +18,13 @@ interface PostCardProps {
   currentUserId?: string
   onEdit?: (post: PostWithAuthor) => void
   onDelete?: (postId: string) => void
+  /**
+   * 🔴 PRESENT ONLY INSIDE A COMMUNITY THIS VIEWER MODERATES, and never on
+   * their own post -- their own Delete is a different act (a withdrawal, not a
+   * removal) and collapsing the two is what src/lib/tombstone.ts exists to stop.
+   * Its absence hides the control; `community_remove_post` is the authorisation.
+   */
+  onRemove?: (postId: string) => void
 }
 
 const ACTION =
@@ -59,7 +66,7 @@ async function sharePost(postId: string, headline: string) {
   }
 }
 
-export default function PostCard({ post, onClick, isOwnPost, currentUserId, onEdit, onDelete }: PostCardProps) {
+export default function PostCard({ post, onClick, isOwnPost, currentUserId, onEdit, onDelete, onRemove }: PostCardProps) {
   const [, navigate] = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -189,7 +196,24 @@ export default function PostCard({ post, onClick, isOwnPost, currentUserId, onEd
           Share
         </button>
         {currentUserId && !isOwnPost && (
-          <span className="relative z-10 ml-auto">
+          <span className="relative z-10 ml-auto flex items-center gap-1">
+            {/* 🔴 A MODERATOR'S REMOVE SITS BESIDE THE FLAG, not in the "···" menu:
+                that menu renders only for `isOwnPost`, and this is by definition
+                never one. The reason is collected in a confirm step by the
+                caller -- a one-click removal with no reason is the thing §2.1
+                is written against, and the database refuses it anyway. */}
+            {onRemove && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onRemove(post.id)
+                }}
+                className={ACTION}
+              >
+                Remove
+              </button>
+            )}
             <FlagButton contentId={post.id} contentType="post" userId={currentUserId} />
           </span>
         )}
