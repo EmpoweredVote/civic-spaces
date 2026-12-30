@@ -154,6 +154,33 @@ resolves the schema. Revoke it beside its own `CREATE FUNCTION`, the way `202610
 for all six of its own. `check:anon-read` asserts the anon-executable DEFINER set is exactly
 those four.
 
+🔴 **A migration that adds a callable function adds its `treasury.anon_execute_baseline` row in
+the same file.** A weekly sweep of the shared database (Mondays, 02:47 UTC) fails on any function
+`anon` or `authenticated` can EXECUTE that is not on that list, DEFINER or not (trigger functions
+are exempt). The 14 community functions shipped without rows and had to be accepted afterwards
+(treasury-tracker #531, 2026-12-30); until they were, a real new exposure would have hidden behind
+the same failure. Insert `signature`, a `reason` that says who may call it and what the body
+checks, and `accepted_anon_exec` (`false` unless signed-out visitors are meant to call it).
+⚠ `signature` is the sweep's own text, **argument names included**, so renaming or retyping an
+argument, or dropping the function, needs its old row replaced or deleted too. Copy it from
+`treasury.anon_executable_functions()`. End the migration with this, inside the transaction and
+after the grants and the insert, so that a missing row rolls the whole file back:
+
+```sql
+DO $$
+DECLARE v_missing text;
+BEGIN
+  SELECT string_agg(f.signature, ', ') INTO v_missing
+    FROM treasury.anon_executable_functions() f
+    LEFT JOIN treasury.anon_execute_baseline b USING (signature)
+   WHERE f.signature LIKE 'civic\_spaces.%'
+     AND (b.signature IS NULL OR (f.anon_exec AND NOT b.accepted_anon_exec));
+  IF v_missing IS NOT NULL THEN
+    RAISE EXCEPTION 'not accepted in treasury.anon_execute_baseline: %', v_missing;
+  END IF;
+END $$;
+```
+
 🔴 **A DEFINER inventory is not a DEFINER audit** (ev-accounts, reply 11 §5, 2026-12-13 —
 their phrase and their example). Their `CA_0349` enumerated nine `SECURITY DEFINER` functions
 and spared `civic_spaces.mod_action` on the correct answer to the question it asked: *does
