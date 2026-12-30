@@ -24,9 +24,18 @@
  * manual flag and puts Realtime on the same `freshAccessToken()` callback PostgREST uses —
  * the existing pattern for every civic_spaces read. Then subscribe only if what Realtime
  * now holds is a member's token: never the anon key, never the unsigned dev-guest token,
- * never nothing. If the channel still fails (Realtime refuses a token PostgREST accepts),
- * the channel is closed (no rejoin loop) and `onFallback` fires — the bell then polls its
- * query while the tab is visible.
+ * never nothing.
+ *
+ * A channel can fail two ways, and supabase-js reports both as CHANNEL_ERROR:
+ *   - REFUSED: the server answered the join with an error (it arrives with an `Error`). The
+ *     channel is closed for good — another join would only be refused again.
+ *   - DROPPED: the socket went away (laptop sleep, lost wifi, heartbeat timeout; no `Error`),
+ *     or the join timed out. The channel is closed and reopened after RETRY_MS.
+ * 🔴 We reopen it ourselves rather than let realtime-js rejoin: its rejoin takes whatever the
+ * token callback answers, which is the ANON KEY if the session check fails while the network
+ * is still coming back. Every open here passes the member-token check.
+ * Either way `onFallback` fires, and the bell polls its query while the tab is visible;
+ * `onRecover` fires when a dropped channel is live again.
  *
  * Pure and dependency-injected so `npm run check:realtime-auth` can drive it in Node
  * against a mocked client; it imports nothing from the app.
@@ -63,8 +72,12 @@ export interface MemberChannelOptions {
   isNonMemberToken: (token: string) => boolean
   /** A row matching the filter changed. */
   onChange: () => void
-  /** The channel was refused or timed out and has been closed: poll instead, if it matters. */
+  /** Live updates are down (refused or dropped): poll instead, if it matters. */
   onFallback?: () => void
+  /** A dropped channel is live again: stop polling, and refetch what was missed. */
+  onRecover?: () => void
+  /** Wait before reopening a dropped channel. */
+  retryMs?: number
 }
 
 /** A token Realtime may present for a member: present, not the anon key, not dev-guest. */
@@ -88,40 +101,74 @@ export async function startMemberChannel(
   opts: MemberChannelOptions,
   stopped: () => boolean = () => false,
 ): Promise<(() => void) | null> {
-  const { client, name, table, filter, anonKey, isNonMemberToken, onChange, onFallback } = opts
+  const { client, name, table, filter, anonKey, isNonMemberToken, onChange, onFallback, onRecover } = opts
+  const retryMs = opts.retryMs ?? RETRY_MS
 
-  // No argument: ask the token callback (freshAccessToken) and leave "manual" mode, so the
-  // heartbeat keeps the socket's token current from here on.
-  try {
-    await client.realtime.setAuth()
-  } catch {
-    return null
+  let ended = false
+  let down = false
+  let current: ChannelLike | null = null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const over = () => ended || stopped()
+
+  const retryLater = () => {
+    if (!over()) timer = setTimeout(() => void reopen(), retryMs)
   }
-  if (stopped()) return null
 
-  if (!isMemberToken(client.realtime.accessTokenValue, anonKey, isNonMemberToken)) return null
+  // True when a channel was opened; false when there is no member token to open it with.
+  const open = async (): Promise<boolean> => {
+    // No argument: ask the token callback (freshAccessToken) and leave "manual" mode, so the
+    // heartbeat keeps the socket's token current from here on.
+    try {
+      await client.realtime.setAuth()
+    } catch {
+      return false
+    }
+    if (over()) return false
+    if (!isMemberToken(client.realtime.accessTokenValue, anonKey, isNonMemberToken)) return false
 
-  let closed = false
-  const channel = client
-    .channel(name)
-    .on('postgres_changes', { event: '*', schema: 'civic_spaces', table, filter }, onChange)
-    .subscribe((status) => {
-      if (closed) return
-      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-        // Refused or unreachable. Do not let realtime-js rejoin in a loop — each rejoin is
-        // another line in the Postgres log — and keep the bell honest by polling instead.
-        closed = true
-        client.removeChannel(channel)
+    const channel = client
+      .channel(name)
+      .on('postgres_changes', { event: '*', schema: 'civic_spaces', table, filter }, onChange)
+    current = channel
+    channel.subscribe((status, err) => {
+      if (current !== channel) return
+      if (status === 'SUBSCRIBED' && down) {
+        down = false
+        onRecover?.()
+      }
+      if (status !== 'CHANNEL_ERROR' && status !== 'TIMED_OUT') return
+
+      current = null
+      const refused = status === 'CHANNEL_ERROR' && err instanceof Error
+      // Wait for the removal: client.channel(name) hands back the old channel until it is gone.
+      const removed = Promise.resolve(client.removeChannel(channel)).catch(() => {})
+      if (!refused) void removed.then(retryLater)
+      if (!down) {
+        down = true
         onFallback?.()
       }
     })
+    return true
+  }
+
+  const reopen = async () => {
+    if (!(await open())) retryLater()
+  }
+
+  if (!(await open())) return null
 
   return () => {
-    if (closed) return
-    closed = true
-    client.removeChannel(channel)
+    if (ended) return
+    ended = true
+    clearTimeout(timer)
+    const channel = current
+    current = null
+    if (channel) client.removeChannel(channel)
   }
 }
+
+/** How long to wait before reopening a dropped channel. */
+export const RETRY_MS = 15_000
 
 /** How often the bell polls when Realtime is unavailable, while the tab is visible. */
 export const NOTIFICATION_POLL_MS = 45_000

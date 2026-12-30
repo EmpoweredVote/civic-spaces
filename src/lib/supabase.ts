@@ -37,7 +37,7 @@ if (!import.meta.env.VITE_SUPABASE_URL || !import.meta.env.VITE_SUPABASE_ANON_KE
 // 🔴 Realtime does NOT follow this callback on its own. createClient calls it once, at
 // module load, and passes the answer to `realtime.setAuth(token)` as a fixed ("manual")
 // token that realtime-js never refreshes — the anon key, whenever the session arrived
-// later. `startNotificationWatch` (src/lib/realtimeNotifications.ts) calls
+// later. `startMemberChannel` (src/lib/realtimeAuth.ts) calls
 // `realtime.setAuth()` with no argument before it subscribes, which puts the socket back
 // on this callback. Any future Realtime subscription must go through it, or do the same.
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {

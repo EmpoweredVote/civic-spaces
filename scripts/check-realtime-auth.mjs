@@ -89,7 +89,7 @@ const isDevGuest = (t) => t.endsWith('.dev-signature')
 }
 
 // ── 2. startMemberChannel against a mocked client ───────────────────────────
-function mockClient(tokenFromCallback, { setAuthThrows = false, status = 'SUBSCRIBED' } = {}) {
+function mockClient(tokenFromCallback, { setAuthThrows = false, status = 'SUBSCRIBED', err } = {}) {
   const log = { channels: [], removed: 0, onArgs: null, tokenAtChannel: null }
   const realtime = {
     accessTokenValue: null,
@@ -104,7 +104,7 @@ function mockClient(tokenFromCallback, { setAuthThrows = false, status = 'SUBSCR
       return channel
     },
     subscribe(cb) {
-      queueMicrotask(() => cb?.(status))
+      queueMicrotask(() => cb?.(status, err))
       return channel
     },
   }
@@ -153,13 +153,14 @@ for (const [label, token] of [['the anon key (signed out)', ANON], ['null', null
   stop()
   check('2g stop removes the channel once', log.removed, 1)
 }
-for (const status of ['CHANNEL_ERROR', 'TIMED_OUT']) {
-  const { client, log } = mockClient(async () => MEMBER, { status })
+{
+  const { client, log } = mockClient(async () => MEMBER, { status: 'CHANNEL_ERROR', err: new Error('refused') })
   let fallback = 0
-  const stop = await startMemberChannel(base(client, { onFallback: () => (fallback += 1) }))
-  await tick()
+  const stop = await startMemberChannel(base(client, { retryMs: 5, onFallback: () => (fallback += 1) }))
+  await new Promise((r) => setTimeout(r, 40))
   stop()
-  check(`2h ${status} closes the channel (no rejoin loop) and starts polling`, { removed: log.removed, fallback }, { removed: 1, fallback: 1 })
+  check('2h a REFUSED channel closes, starts polling, and is never retried',
+    { opened: log.channels.length, removed: log.removed, fallback }, { opened: 1, removed: 1, fallback: 1 })
 }
 {
   const { client, log } = mockClient(async () => MEMBER)
@@ -172,6 +173,63 @@ for (const status of ['CHANNEL_ERROR', 'TIMED_OUT']) {
 check('2j isMemberToken: member yes; anon / dev-guest / null no',
   [isMemberToken(MEMBER, ANON, isDevGuest), isMemberToken(ANON, ANON, isDevGuest), isMemberToken(DEV_GUEST, ANON, isDevGuest), isMemberToken(null, ANON, isDevGuest)],
   [true, false, false, false])
+
+// ── 2k. A dropped connection, on the REAL supabase-js over a fake socket ─────
+// supabase-js reports a drop as CHANNEL_ERROR too. Closing for good on that would end live
+// updates for the rest of the visit after one laptop sleep.
+{
+  const sockets = []
+  const joins = []
+  class FakeSocket {
+    readyState = 0
+    constructor() {
+      sockets.push(this)
+      setTimeout(() => { this.readyState = 1; this.onopen?.({}) }, 0)
+    }
+    send(raw) {
+      const [joinRef, ref, topic, event, payload] = JSON.parse(raw)
+      let response = {}
+      if (event === 'phx_join') {
+        joins.push(payload.access_token)
+        response = { postgres_changes: payload.config.postgres_changes.map((c, i) => ({ ...c, id: i + 1 })) }
+      }
+      setTimeout(() => this.onmessage?.({ data: JSON.stringify([joinRef, ref, topic, 'phx_reply', { status: 'ok', response }]) }), 0)
+    }
+    close() { this.drop() }
+    drop() {
+      if (this.readyState === 3) return
+      this.readyState = 3
+      this.onclose?.({ code: 1006, wasClean: false })
+    }
+  }
+  const wait = async (cond) => { for (let i = 0; i < 300 && !cond(); i++) await new Promise((r) => setTimeout(r, 10)) }
+  let session = MEMBER
+  const client = createClient('https://example.invalid', ANON, {
+    accessToken: async () => session || ANON,
+    realtime: { transport: FakeSocket },
+  })
+  const events = []
+  const stop = await startMemberChannel(base(client, {
+    retryMs: 20, onFallback: () => events.push('down'), onRecover: () => events.push('live'),
+  }))
+  await wait(() => joins.length === 1)
+  await new Promise((r) => setTimeout(r, 30))
+  check('2k the real client joins once on the member token', { joins, events }, { joins: [MEMBER], events: [] })
+
+  session = null // the session check fails while the network is still coming back
+  sockets.at(-1).drop()
+  await new Promise((r) => setTimeout(r, 300))
+  check('2l dropped with no session: polling starts, and nothing rejoins as anon', { joins, events }, { joins: [MEMBER], events: ['down'] })
+
+  session = MEMBER_ROTATED
+  await wait(() => events.length === 2)
+  check('2m the session returns: live again, on the new member token', { joins, events }, { joins: [MEMBER, MEMBER_ROTATED], events: ['down', 'live'] })
+
+  stop()
+  await new Promise((r) => setTimeout(r, 100))
+  check('2n after stop nothing rejoins', joins.length, 2)
+  client.realtime.disconnect()
+}
 
 // ── 3. Every Realtime subscription goes through useMemberChannel ────────────
 function walk(dir) {
@@ -188,7 +246,7 @@ for (const f of ['src/hooks/useNotifications.ts', 'src/hooks/useRealtimeInvalida
 }
 {
   const n = readFileSync('src/hooks/useNotifications.ts', 'utf8')
-  check('3c the bell polls only after a fallback (refetchInterval gated on it)', /refetchInterval:\s*polling\s*\?\s*NOTIFICATION_POLL_MS\s*:\s*false/.test(n), true)
+  check('3c the bell polls only while Realtime is down (refetchInterval gated on it)', /refetchInterval:\s*polling\s*\?\s*NOTIFICATION_POLL_MS\s*:\s*false/.test(n), true)
   check('3d the bell still skips synthetic dev ids before any work', n.includes('!isSyntheticUserId(userId)'), true)
 }
 

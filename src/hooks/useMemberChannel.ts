@@ -19,10 +19,11 @@ export function useMemberChannel(
   spec: MemberChannelSpec | null,
   onChange: () => void,
   onFallback?: () => void,
+  onRecover?: () => void,
 ): void {
   // Latest callbacks without re-subscribing on every render.
-  const handlers = useRef({ onChange, onFallback })
-  handlers.current = { onChange, onFallback }
+  const handlers = useRef({ onChange, onFallback, onRecover })
+  handlers.current = { onChange, onFallback, onRecover }
 
   const name = spec?.name ?? null
   const table = spec?.table ?? null
@@ -44,6 +45,11 @@ export function useMemberChannel(
         onChange: () => handlers.current.onChange(),
         onFallback: () => {
           if (!stopped) handlers.current.onFallback?.()
+        },
+        onRecover: () => {
+          if (stopped) return
+          handlers.current.onRecover?.()
+          handlers.current.onChange() // changes made while the channel was down were missed
         },
       },
       () => stopped,

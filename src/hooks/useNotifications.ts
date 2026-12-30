@@ -37,6 +37,7 @@ export function useNotifications(): UseNotificationsResult {
       queryClient.invalidateQueries({ queryKey: ['notifications', userId] })
     },
     () => setPolling(true),
+    () => setPolling(false),
   )
 
   const { data, isLoading } = useQuery<Notification[]>({
@@ -53,7 +54,7 @@ export function useNotifications(): UseNotificationsResult {
     },
     enabled: !!userId,
     staleTime: 30_000,
-    // Only once Realtime has failed for this member; TanStack Query pauses an interval
+    // Only while Realtime is down for this member; TanStack Query pauses an interval
     // while the tab is hidden (refetchIntervalInBackground defaults to false).
     refetchInterval: polling ? NOTIFICATION_POLL_MS : false,
   })
