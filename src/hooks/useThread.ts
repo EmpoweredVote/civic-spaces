@@ -26,7 +26,14 @@ async function fetchPostWithAuthor(postId: string): Promise<PostWithAuthor> {
 
   if (postError) throw postError
 
-  const { data: profile, error: profileError } = await supabase
+  // 🔴 THE REMOVER IS A SECOND NAME THIS QUERY HAS TO RESOLVE, and it was one
+  //    `.eq(...).single()` before tombstones. The two feed RPCs join it
+  //    server-side; the thread reads `posts` directly, so it joins it here. Both
+  //    ids in ONE request -- a second round trip for a name that is NULL on every
+  //    ordinary post would be a request per post for nothing.
+  const wanted = [post.user_id, post.removed_by].filter(Boolean) as string[]
+
+  const { data: profiles, error: profileError } = await supabase
     .schema('civic_spaces')
     // 🔴 PUBLIC READER: see below. 18-02 asserts that anon cannot read
     // connected_profiles AT ALL, so any of these that ran for a reader with no
@@ -37,20 +44,35 @@ async function fetchPostWithAuthor(postId: string): Promise<PostWithAuthor> {
     // isPublic, so this query does not run; usePublicThread answers instead.
     .from('connected_profiles')
     .select('user_id, display_name, avatar_url')
-    .eq('user_id', post.user_id)
-    .single()
+    .in('user_id', wanted)
 
-  if (profileError) {
-    // Author profile not found — use fallback
-    return {
-      ...post,
-      author: { display_name: DELETED_MEMBER_NAME, avatar_url: null },
-    } as PostWithAuthor
+  const byId = new Map((profiles ?? []).map((p) => [p.user_id, p]))
+  const author = byId.get(post.user_id)
+
+  // 🔑 A REMOVED POST'S REASON LABEL, RESOLVED WITHOUT is_active. §8.7 retires a
+  //    reason with is_active = false and never a delete, precisely so a row filed
+  //    under it keeps resolving. This is the RESOLVER; the picker is the half
+  //    that honours the flag.
+  let reasonLabel: string | null = null
+  if (post.reason_key) {
+    const { data: reason } = await supabase
+      .schema('civic_spaces')
+      .from('moderation_reasons')
+      .select('key, label')
+      .eq('key', post.reason_key)
+      .maybeSingle()
+    reasonLabel = reason?.label ?? null
   }
 
   return {
     ...post,
-    author: { display_name: profile.display_name, avatar_url: profile.avatar_url },
+    // ⚠ A missing remover name is NOT an error state. `tombstoneLine` turns it
+    //   into "Removed by a moderator", never a blank subject.
+    remover_name: post.removed_by ? (byId.get(post.removed_by)?.display_name ?? null) : null,
+    reason_label: reasonLabel,
+    author: profileError || !author
+      ? { display_name: DELETED_MEMBER_NAME, avatar_url: null }
+      : { display_name: author.display_name, avatar_url: author.avatar_url },
   } as PostWithAuthor
 }
 

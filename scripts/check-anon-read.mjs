@@ -283,6 +283,23 @@ SELECT json_build_object(
                        ('public_author_is_visible', to_regprocedure('civic_spaces.public_author_is_visible(text,text,uuid)')),
                        ('public_author_is_blocked', to_regprocedure('civic_spaces.public_author_is_blocked(text,text)'))
                      ) AS h(name, oid)),
+  -- 🔴 3f: MEMBERS-ONLY TOMBSTONES ARE A DECISION, AND A DECISION NOTHING GUARDS IS A
+  -- DEFAULT WAITING TO BE CHANGED BY SOMEONE WHO NEVER READ THE DOCUMENT. Phase 20-02 plan 3
+  -- gives a removed post a visible marker naming who removed it and why -- to MEMBERS. Chris,
+  -- 2026-12-29: "members-only tombstones for now." The three public RPCs keep filtering
+  -- is_deleted, so a removal is ABSENT to a signed-out visitor rather than a marker carrying a
+  -- moderator's name. "For now" is the load-bearing half: opening it later is a change to three
+  -- functions, while going the other way would mean un-publishing a name from the open internet,
+  -- which cannot be done. This reads the three function bodies out of the catalog.
+  'public_filters', (SELECT COALESCE(json_agg(json_build_object(
+                            'name',   f.name,
+                            'exists', p.oid IS NOT NULL,
+                            'filters_deleted', COALESCE(p.prosrc LIKE '%is_deleted = false%', false),
+                            'mentions_removed_by', COALESCE(p.prosrc LIKE '%removed_by%', false))
+                          ORDER BY f.name), '[]'::json)
+                     FROM (VALUES ('get_public_feed'), ('get_public_post'), ('get_public_replies')) AS f(name)
+                     LEFT JOIN pg_proc p
+                       ON p.pronamespace = 'civic_spaces'::regnamespace AND p.proname = f.name),
   'relations',    (SELECT COALESCE(json_agg(row_to_json(t) ORDER BY t.relname), '[]'::json) FROM (
                      SELECT c.relname, c.relkind::text AS relkind,
                             (SELECT COALESCE(array_agg(q ORDER BY q), ARRAY[]::text[])
@@ -665,8 +682,30 @@ so 0 is consistent with both. Shape is no evidence at all, which is why 3d passe
     authors.length === 0
       ? 'the query returned zero authors. Either no public slice has an undeleted post, or the catalog read is blind. 3e asserts nothing.'
       : 'not one publicly visible author resolves to a profile row. 3e has already failed; this says the join itself is broken (wrong column, wrong schema), so do not read 3e as "one stray seeded author".')
+
+  // 3f: a REMOVED post is still absent to anon. Phase 20-02 plan 3 (§8.4).
+  const pf = catalog.public_filters ?? []
+  const pfMissing = pf.filter((f) => !f.exists).map((f) => f.name)
+  const pfUnfiltered = pf.filter((f) => f.exists && !f.filters_deleted).map((f) => f.name)
+  const pfLeaking = pf.filter((f) => f.mentions_removed_by).map((f) => f.name)
+
+  check(`3f  a removed post is ABSENT to anon: all three public RPCs still filter is_deleted (${pf.length} read)`,
+    pf.length === 3 && pfMissing.length === 0 && pfUnfiltered.length === 0 && pfLeaking.length === 0,
+    `${pfMissing.length ? `NOT FOUND: ${pfMissing.join(', ')}\n          ` : ''}` +
+      `${pfUnfiltered.length ? `NO is_deleted FILTER: ${pfUnfiltered.join(', ')}\n          ` : ''}` +
+      `${pfLeaking.length ? `RETURNS removed_by: ${pfLeaking.join(', ')}\n          ` : ''}` +
+      'Members-only tombstones are a DECISION (Chris, 2026-12-29: "members-only tombstones for\n' +
+      '          now"), not an accident of how the RPCs were written. A member sees a marker\n' +
+      "          naming who removed a post and why; a signed-out visitor sees the post's absence.\n" +
+      '          If this is red because tombstones were deliberately opened to the public, that is\n' +
+      '          a change to the spec and to this guard, in that order -- and it is the direction\n' +
+      "          that cannot be walked back: a moderator's name, once published, stays published.")
+
+  check('3f  CONTROL: the three RPCs were actually read from the catalog (an empty list would pass 3f vacuously)',
+    pf.length === 3 && pf.every((f) => f.exists),
+    'the catalog returned fewer than three public RPCs, so 3f asserted nothing about the ones it did not see.')
 } else {
-  skip('3a 3b 3c 3d 3e (catalog half: DEFINER set, table privileges, default ACL, public authors)', catalogSkip)
+  skip('3a 3b 3c 3d 3e 3f (catalog half: DEFINER set, table privileges, default ACL, public authors, tombstone absence)', catalogSkip)
 }
 
 // ── 4: the authenticated viewers ─────────────────────────────────────────────

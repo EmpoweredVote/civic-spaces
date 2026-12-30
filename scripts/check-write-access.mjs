@@ -96,6 +96,7 @@ import { communityTabKey, parseCommunityTab, resolveOwnTab } from '../src/lib/co
 import { buildSliceRecord } from '../src/lib/sliceRecord.ts'
 import { pickerOptions, resolveReasonLabel } from '../src/lib/moderationReasons.ts'
 import { CARD_COPY, moderatorByline } from '../src/lib/invitationCard.ts'
+import { tombstoneLine, tombstoneState, WITHDRAWN_SENTENCE } from '../src/lib/tombstone.ts'
 import { canRetryWrite, isWriteRefusal, TestAccountWriteError, writeErrorMessage } from '../src/lib/writeErrors.ts'
 import { isWriteRefused, noteWriteError, resetWriteRefused } from '../src/lib/writeRefusal.ts'
 
@@ -2288,6 +2289,57 @@ check(
   'a removal filed under a retired or flag-only key resolves to nothing on the\n' +
     '          member-facing History -- on the one surface whose promise is "every removal\n' +
     '          is shown to members, with the reason".',
+)
+
+// ── 114  A post with no remover renders what it renders TODAY (plan 3) ────
+//
+// 🔴 THIS IS THE ONE ABOUT LIVE DATA, NOT ABOUT A FUTURE INPUT. Measured on
+// production 2026-12-30: 4 posts, 2 of them soft-deleted, 0 of them with a
+// remover -- and there is NO BACKFILL, by decision (§8.4: "Posts already removed
+// stay invisible. They carry no reason and no actor, so a tombstone for them
+// would render an accusation with a blank subject"). So on the day this ships,
+// every soft-deleted post in the database is the middle state. A two-state
+// reading of these columns paints "Removed by  --  " over all of them, on the
+// first page load, in every slice.
+//
+// The middle state also covers a second case that must never be separated from
+// it: an author deleting their OWN post. `useDeletePost` sets exactly the bit
+// `mod_action`'s remove branch sets, so the data cannot tell the two apart, and
+// inventing a distinction would be inventing an accusation.
+//
+// The evaluation is wrapped because a module whose functions throw would
+// otherwise take the whole guard run down with it instead of failing here.
+
+check(
+  114,
+  'a post with no remover renders what it renders today -- three states, not two',
+  (() => {
+    try {
+      return (
+        tombstoneState({ is_deleted: false, removed_by: null }) === 'visible' &&
+        tombstoneState({ is_deleted: true, removed_by: null }) === 'withdrawn' &&
+        tombstoneState({ is_deleted: true, removed_by: 'u1' }) === 'removed' &&
+        // 🔴 BYTE FOR BYTE what PostCard rendered before tombstones existed. The
+        // middle state is not a new state and must not read as a new one.
+        WITHDRAWN_SENTENCE === '[Post deleted]' &&
+        // Both halves of a real tombstone, in one sentence.
+        tombstoneLine('Ada', 'Harassment') === 'Removed by Ada \u2014 Harassment' &&
+        // \U0001f534 AND THE DEGENERATE CASES NEVER RENDER A BLANK. remover_name comes
+        // from a LEFT JOIN on connected_profiles, so it is NULL for a moderator
+        // whose account was deleted -- a real row, not a hypothetical. The
+        // sentence degrades to something true instead of to "Removed by  \u2014 ".
+        tombstoneLine(null, 'Harassment') === 'Removed by a moderator \u2014 Harassment' &&
+        tombstoneLine('Ada', null) === 'Removed by Ada' &&
+        tombstoneLine(null, null) === 'Removed by a moderator' &&
+        !tombstoneLine(null, null).includes('\u2014')
+      )
+    } catch {
+      return false
+    }
+  })(),
+  'every soft-deleted post in production today carries no actor and no reason.\n' +
+    '          Reading these two columns as a boolean renders an accusation with a blank\n' +
+    '          subject over all of them -- including posts their own authors withdrew.',
 )
 
 // ── Result ───────────────────────────────────────────────────────────────────

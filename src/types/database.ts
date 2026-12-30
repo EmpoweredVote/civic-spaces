@@ -157,6 +157,18 @@ export type PostAuthor = Pick<ConnectedProfile, 'display_name' | 'avatar_url'> &
 export type PostWithAuthor = Omit<Post, 'user_id' | 'edit_history'> & {
   user_id: string | null
   edit_history?: EditHistoryEntry[]
+  /**
+   * The two DISPLAY halves of a tombstone, resolved server-side beside
+   * `removed_by` / `reason_key` (the two member feed RPCs) or client-side from
+   * the profiles a surface already fetched (the thread).
+   *
+   * 🔴 OPTIONAL, AND BOTH CAN BE NULL ON A GENUINE REMOVAL. `remover_name` comes
+   * from a LEFT JOIN on `connected_profiles`, so it is NULL for a moderator whose
+   * account was deleted. `tombstoneLine` degrades to a true sentence rather than
+   * to a blank subject; never render these two directly.
+   */
+  remover_name?: string | null
+  reason_label?: string | null
   author: PostAuthor
 }
 

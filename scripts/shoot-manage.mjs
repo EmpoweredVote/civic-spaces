@@ -1,7 +1,21 @@
 /**
  * Drives the Manage tab inside a community — Phase 20-02 plan 2, task 6.
  *
- * Run:  npm run with-dev -- "npm run shoot:manage -- --port {port}"
+ * Run:  VITE_SUPABASE_URL= VITE_SUPABASE_ANON_KEY= \\
+ *          npm run with-dev -- "npm run shoot:manage -- --port {port}"
+ *
+ * 🔴 BLANK THE TWO VITE VARS OR THIS HARNESS IS MEANINGLESS. Every fixture it
+ * drives lives behind the dev-guest id, and `useAuth` only enters dev-guest mode
+ * when VITE_SUPABASE_URL is UNSET. With a `.env.local` present the app renders
+ * the SIGNED-OUT WELCOME SCREEN instead, and the failures read exactly like a
+ * broken Manage tab: "counted 0 visible People headings", then a 30s timeout
+ * waiting for a button on a page that was never the app. Measured 2026-12-30 --
+ * it cost two full runs and a bisect against the base commit before the cause
+ * was the environment rather than the code. Process env beats `.env.local` in
+ * Vite, so nothing needs editing (and `.env.*` cannot be read by a session
+ * anyway). This is the `.env.local` arm trap CLAUDE.md records for the three
+ * BROWSER GUARDS; this harness is not one of them and is not run by CI, so the
+ * warning lives here.
  *
  * 🔴 THE FIXTURE IS THE POINT. `MOCK_COMMUNITIES` carries EV Volunteer Team with
  * `isModerator: true` and a slice whose type is still `volunteer`, which is the
@@ -159,6 +173,36 @@ for (const scheme of SCHEMES) {
     const gov = await page3.locator('h2:visible', { hasText: 'How communities work' }).count()
     say(gov === 1, `${tag}: "How communities work" renders for a member`,
       'design §8.1 lists it beside Invitations and Leave -- a member surface.')
+
+    // ── Tombstones (plan 3 task 3) ───────────────────────────────────
+    // The community feed fixture carries all FOUR cases on purpose: visible,
+    // withdrawn-by-its-author, removed-with-a-named-moderator, and removed-by-a
+    // -moderator-whose-account-is-gone. The middle one is live data in
+    // production (no backfill), and the last one is what a LEFT JOIN really
+    // returns.
+    const feedText = await page3.locator('body').innerText()
+
+    say(/Removed by Ada Fairweather 1 \u2014 Harassment/.test(feedText),
+      `${tag}: a removed post renders its actor AND its reason`,
+      'the invitation card promises "Every removal is shown to members, with the reason".')
+
+    say(/Removed by a moderator \u2014 Spam/.test(feedText),
+      `${tag}: a removal whose moderator's account is gone still says something true`,
+      'remover_name is a LEFT JOIN and can be NULL; a blank subject is the failure this guards.')
+
+    say(/\[Post deleted\]/.test(feedText),
+      `${tag}: an author's own withdrawal still reads "[Post deleted]"`,
+      'every post soft-deleted before 2026-12-30 is this state and there is NO backfill.')
+
+    say(!/Removed by\s+\u2014/.test(feedText) && !/Removed by\s*$/m.test(feedText),
+      `${tag}: no tombstone renders a blank subject`,
+      'this is the two-state reading of removed_by/reason_key, painted over live data.')
+
+    // 🔴 The REMOVED post's words must not be on the page at all. The server
+    //    blanks them; this is the half that proves nothing paints them anyway.
+    say(/winter clothing drive/i.test(feedText),
+      `${tag}: CONTROL -- an ordinary post's body IS on the page`,
+      'if this fails the feed did not render and every assertion above is vacuous.')
 
     await page3.screenshot({ path: `manage-shots/manage-live-${scheme}-${vp.name}.png`, fullPage: true })
     await page3.close()

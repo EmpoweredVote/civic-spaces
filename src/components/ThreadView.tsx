@@ -13,6 +13,8 @@ import { ReplyClosedNotice } from './ReplyClosedNotice'
 import { usePublicThread } from '../hooks/usePublicThread'
 import { authorPresentation, threadTree } from '../lib/publicProjection'
 import { splitHeadline } from '../lib/postHeadline'
+import RemovalTombstone from './RemovalTombstone'
+import { tombstoneState } from '../lib/tombstone'
 import type { NoWriteReason } from '../lib/writeAccess'
 
 /**
@@ -231,8 +233,14 @@ export default function ThreadView({ postId, onBack, scrollToLatest, isViewOnly 
   // and no excerpt, so the whole post lived in the <h1> and line-clamp-2 cut it to two
   // lines the moment the header stuck. For an untitled post the opening sentence now
   // appears twice, as a page title does above its own article.
-  const headline = post ? splitHeadline(post.title, post.body).headline : null
-  const bodyText = post?.body.trim() ?? ''
+  // 🔴 A REMOVED POST KEEPS ITS THREAD AND LOSES ITS WORDS -- including in the
+  //    sticky header. splitHeadline falls back to the BODY when there is no
+  //    title, so leaving this alone would have published the removed text in an
+  //    <h1> that follows the reader down the page: the one place on this screen
+  //    that is always visible. §8.4 keeps the replies, not the post.
+  const isRemoved = post ? tombstoneState(post) === 'removed' : false
+  const headline = post && !isRemoved ? splitHeadline(post.title, post.body).headline : null
+  const bodyText = isRemoved ? '' : (post?.body.trim() ?? '')
 
   return (
     <div className="flex flex-col h-full">
@@ -242,8 +250,17 @@ export default function ThreadView({ postId, onBack, scrollToLatest, isViewOnly 
       <TopicHeader headline={headline} placeName={placeName} onBack={onBack} stuck={isStuck} />
 
       <div className="flex-1 px-4 pb-8">
+        {/* 1a. ...or the marker that stands in for it. The replies below are
+            untouched: a conversation does not disappear because the thing it
+            started from was taken down. */}
+        {post && isRemoved && (
+          <div className="py-4">
+            <RemovalTombstone removerName={post.remover_name} reasonLabel={post.reason_label} />
+          </div>
+        )}
+
         {/* 1. The post — author, then the rest of what they wrote */}
-        {post && (
+        {post && !isRemoved && (
           <div className="py-4">
             {/* Same two-branch byline as PostCard and ReplyCard. See
                 authorPresentation: one body, because the fifth hand-written

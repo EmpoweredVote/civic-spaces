@@ -5,6 +5,8 @@ import type { PostWithAuthor } from '../types/database'
 import { isWithinEditWindow } from '../hooks/useEditPost'
 import EmpoweredBadge from './EmpoweredBadge'
 import FlagButton from './FlagButton'
+import RemovalTombstone from './RemovalTombstone'
+import { tombstoneState, WITHDRAWN_SENTENCE } from '../lib/tombstone'
 import { splitHeadline } from '../lib/postHeadline'
 import { authorPresentation } from '../lib/publicProjection'
 import { toast } from 'sonner'
@@ -76,10 +78,21 @@ export default function PostCard({ post, onClick, isOwnPost, currentUserId, onEd
     return () => document.removeEventListener('click', handleOutsideClick)
   }, [menuOpen])
 
-  if (post.is_deleted) {
+  // 🔴 THREE STATES, NOT TWO (src/lib/tombstone.ts). `is_deleted` alone cannot
+  //    tell an author withdrawing their own words from an authority taking them
+  //    down -- useDeletePost sets exactly the bit mod_action's remove branch sets.
+  //    Every post soft-deleted in production before 2026-12-30 carries no actor
+  //    and no reason and there is NO BACKFILL, so the middle branch is live data
+  //    on the first page load and must render byte-for-byte what it rendered
+  //    yesterday. check:write-access 114.
+  const removal = tombstoneState(post)
+  if (removal === 'removed') {
+    return <RemovalTombstone removerName={post.remover_name} reasonLabel={post.reason_label} />
+  }
+  if (removal === 'withdrawn') {
     return (
       <div className="w-full text-left rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4">
-        <p className="text-sm text-gray-500 dark:text-gray-500 italic">[Post deleted]</p>
+        <p className="text-sm text-gray-500 dark:text-gray-500 italic">{WITHDRAWN_SENTENCE}</p>
       </div>
     )
   }
