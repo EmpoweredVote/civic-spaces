@@ -2181,14 +2181,21 @@ check(
     // Deciding an appeal is the highest-power act in this design.
     'uphold_appeal',
     'reject_appeal',
+    // Handing someone mod_action -- which carries platform-wide suspend -- is
+    // the sharpest write in the schema.
+    'appoint_platform_moderator',
+    'remove_platform_moderator',
   ]
+  // ⚠ The four admin READ mirrors are deliberately NOT here. Reading is not a
+  //   power over anyone, and a suspended super-admin who can still look is the
+  //   correct shape -- the same judgement leave_community and get_mod_queue carry.
   // ⚠ get_mod_queue is deliberately NOT in this list, for leave_community's
   //   reason: READING a queue is not a power over anyone, and a suspended
   //   moderator who can still see it but cannot act in it is the correct shape.
   //   mod_action already carries the gate on the acting half.
   const sql = ['20261229020100_invite_lifecycle', '20261229020200_roster_and_appointment',
                '20261230000100_community_removal', '20261230000400_appeals',
-               '20261230000500_appeal_decisions']
+               '20261230000500_appeal_decisions', '20261230000600_admin_reach']
     .map((f) => {
       try {
         return readFileSync(new URL(`../supabase/migrations/${f}.sql`, import.meta.url), 'utf8')
@@ -2551,6 +2558,50 @@ check(
   })(),
   'as an OR it lets the moderator being appealed against decide the appeal; as an\n' +
     '          AND it lets nobody decide one. The gate is the platform tier alone.',
+)
+
+// ── 121  Every admin reach function leaves a trace ───────────────────
+//
+// 🔴 ANTI-GOAL 3: "an admin read that leaves no trace". §8.5: the log is what
+// makes the reach legitimate rather than merely available -- and it protects the
+// admin as much as the member. The invitation card says "EV admins" can read a
+// community, and the governance page says the fact is recorded; both are claims
+// this assertion is the only thing holding up.
+//
+// 🔴 A STABLE FUNCTION CANNOT INSERT, so a mirror quietly marked STABLE would
+// be a read that leaves no trace while still compiling and still returning the
+// right rows. The volatility is checked in the migration's own verify block; the
+// INSERT is checked here, because a reviewer reading the diff sees this file.
+
+check(
+  121,
+  'every admin reach function writes its own trail row, gated on the super-admin flag',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261230000600_admin_reach.sql', import.meta.url),
+        'utf8',
+      ).replace(/^\s*--.*$/gm, '')
+    } catch {
+      return false
+    }
+    const MIRRORS = ['admin_community_feed', 'admin_community_post',
+                     'admin_community_replies', 'admin_community_roster']
+    const bodies = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
+    const ok = MIRRORS.every((name) => {
+      const body = bodies.find((b) => new RegExp(`^\\s*civic_spaces\\.${name}\\b`).test(b))
+      return !!body && /log_admin_read/.test(body) && /is_super_admin/.test(body)
+    })
+    // \U0001f534 AND THE HELPER IS NOT CALLABLE BY A CLIENT. If it were, the logging
+    //    could be "moved" to a call site that is simply never made.
+    const helperShut = /REVOKE EXECUTE ON FUNCTION civic_spaces\.log_admin_read\(uuid\)[^;]*FROM PUBLIC, anon/.test(sql)
+      && !/GRANT EXECUTE ON FUNCTION civic_spaces\.log_admin_read/.test(sql)
+    return ok && helperShut
+  })(),
+  'a mirror that does not log is a read with no trace, which is the one thing\n' +
+    '          §8.5 says must not exist -- and a loggable-by-the-client helper is the\n' +
+    '          same hole with an extra step.',
 )
 
 // ── Result ───────────────────────────────────────────────────────────────────

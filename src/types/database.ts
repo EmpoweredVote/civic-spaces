@@ -272,6 +272,24 @@ export interface RosterMember {
 }
 
 /**
+ * One row of the super-admin's cross-community trail.
+ *
+ * 🔴 ALWAYS NAMED. §8.4's table: the super-admin console and `action_log`
+ * itself are two of the four surfaces the unnaming does NOT cover.
+ * `subject_named` governs what a COMMUNITY sees, not what an audit does.
+ */
+export interface AdminTrailEntry {
+  entryId: string
+  action: string
+  actorName: string | null
+  subjectName: string | null
+  communityName: string | null
+  reasonLabel: string | null
+  reasonNote: string | null
+  createdAt: string
+}
+
+/**
  * What `my_moderation_action` tells the SUBJECT of a removal about it.
  *
  * 🔴 THE MODERATOR IS NOT IN THIS SHAPE, and that is the decision. §8.4's

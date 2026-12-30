@@ -138,7 +138,12 @@ for (const scheme of SCHEMES) {
     // The fixture is 51 rows against PAGE_LIMIT 50: the first page must be 50,
     // and "Show more" must exist. A fixture of five would render a correct-looking
     // console and prove nothing about the boundary.
-    const firstPage = await page.locator('h2:visible').count()
+    // ⚠ SCOPED BY TESTID, NOT BY TAG. This counted `h2:visible` until plan 3
+    //   added two sections of its own to the console -- and then reported 52 for
+    //   a 50-row page, which reads exactly like broken pagination. A tag count is
+    //   a positional selector wearing a different hat: it outlives the thing it
+    //   was aimed at and keeps answering.
+    const firstPage = await page.locator('[data-testid="admin-community"]:visible').count()
     say(firstPage === 50, `${scheme}/${vp.name}: first page holds 50 rows, not the whole fixture`,
       `found ${firstPage}`)
 
@@ -148,8 +153,16 @@ for (const scheme of SCHEMES) {
 
     if (await showMore.count() === 1) {
       await showMore.click()
-      await page.waitForFunction(() => [...document.querySelectorAll('h2')].filter((h) => h.offsetParent !== null).length > 50, null, { timeout: 5000 })
-      const total = await page.locator('h2:visible').count()
+      // ⚠ The same tag-count trap one line down: this waited on `h2` > 50, which
+      //   plan 3's two extra sections made true BEFORE the click resolved -- so
+      //   the wait returned instantly and the assertion below read the first page.
+      await page.waitForFunction(
+        () => [...document.querySelectorAll('[data-testid="admin-community"]')]
+          .filter((h) => h.offsetParent !== null).length > 50,
+        null,
+        { timeout: 5000 },
+      )
+      const total = await page.locator('[data-testid="admin-community"]:visible').count()
       say(total === 51, `${scheme}/${vp.name}: the second page completes the list at 51`,
         `found ${total}`)
       say(await showMore.count() === 0, `${scheme}/${vp.name}: the short page ends the list`,

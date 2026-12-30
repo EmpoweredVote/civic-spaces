@@ -1,4 +1,4 @@
-import type { SliceType, SliceInfo, CommunityInfo, PostWithAuthor, BoostedPostWithAuthor, ConnectedProfile, ReplyWithAuthor, PendingInvite, RosterMember, SentInvite, HistoryEntry, ModerationActionView } from '../types/database'
+import type { SliceType, SliceInfo, CommunityInfo, PostWithAuthor, BoostedPostWithAuthor, ConnectedProfile, ReplyWithAuthor, PendingInvite, RosterMember, SentInvite, HistoryEntry, ModerationActionView, AdminTrailEntry } from '../types/database'
 import type { PoliticianFlatRecord } from '../types/representatives'
 import type { CompassTopic, CompassAnswer } from '../types/compass'
 import type { ElectionRecord } from '../hooks/useNextElection'
@@ -1843,6 +1843,59 @@ export const MOCK_HISTORY: HistoryEntry[] = [
  *   appealed. The decided states are reachable by editing this one field, which
  *   is why they are named in the type rather than left to a string.
  */
+/**
+ * The super-admin trail, UNGROUPED.
+ *
+ * ⚠ Three reads by one administrator on ONE day are three rows here and ONE
+ *   entry in that community's own History. Both fixtures exist so the difference
+ *   is visible rather than asserted: the collapse is display-only, and the trail
+ *   keeps every row because a gap in it is what an audit cannot recover.
+ */
+export const MOCK_ADMIN_TRAIL: AdminTrailEntry[] = [
+  {
+    entryId: 'mock-trail-1',
+    action: 'admin_read',
+    actorName: 'Kadence',
+    subjectName: null,
+    communityName: 'Neighbourhood Association',
+    reasonLabel: null,
+    reasonNote: null,
+    createdAt: '2026-12-29T20:10:00.000Z',
+  },
+  {
+    entryId: 'mock-trail-2',
+    action: 'admin_read',
+    actorName: 'Kadence',
+    subjectName: null,
+    communityName: 'Neighbourhood Association',
+    reasonLabel: null,
+    reasonNote: null,
+    createdAt: '2026-12-29T19:40:00.000Z',
+  },
+  {
+    entryId: 'mock-trail-3',
+    action: 'admin_read',
+    actorName: 'Kadence',
+    subjectName: null,
+    communityName: 'Neighbourhood Association',
+    reasonLabel: null,
+    reasonNote: null,
+    createdAt: '2026-12-29T19:05:00.000Z',
+  },
+  {
+    // \U0001f534 NAMED HERE even though the same removal is UNNAMED in that
+    //    community's own History: the audit sees what the community may not.
+    entryId: 'mock-trail-4',
+    action: 'community_remove_member',
+    actorName: 'Ada Fairweather 1',
+    subjectName: 'Noor Haddad 12',
+    communityName: 'Neighbourhood Association',
+    reasonLabel: 'Harassment',
+    reasonNote: 'Repeated personal attacks after a warning.',
+    createdAt: '2026-12-29T18:20:00.000Z',
+  },
+]
+
 export const MOCK_MODERATION_ACTION: ModerationActionView = {
   entryId: 'mock-action-1',
   action: 'community_remove_member',
