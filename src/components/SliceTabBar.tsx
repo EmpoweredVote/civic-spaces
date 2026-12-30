@@ -1,12 +1,14 @@
 import { useEffect, useRef } from 'react'
-import type { SliceType, TabKey, SliceInfo } from '../types/database'
+import type { SliceType, TabKey, SliceInfo, CommunityInfo } from '../types/database'
 import { useSliceNavLabel } from '../hooks/useJurisdictionName'
+import { communityTabKey } from '../lib/communityTabs'
 
 interface SliceTabBarProps {
   activeTab: TabKey
   onTabChange: (tab: TabKey) => void
   slices: Partial<Record<SliceType, SliceInfo>>
-  showVolunteerTab?: boolean
+  /** Empty while visiting a place — a community is not part of the place on screen. */
+  communities?: CommunityInfo[]
 }
 
 const LEFT_TABS: { key: TabKey; label: string }[] = [
@@ -17,9 +19,12 @@ const LEFT_TABS: { key: TabKey; label: string }[] = [
   { key: 'unified', label: 'Unified' },
 ]
 
-const RIGHT_TABS: { key: TabKey; label: string }[] = [
-  { key: 'volunteer', label: 'Volunteer team' },
-]
+/**
+ * 🔴 The right-hand group is built from the communities the member holds, not from a
+ * literal. Its label is `communities.name` and its key is the community's ID — two
+ * communities may share a name, and nothing below lg would be able to tell them apart
+ * if the key were the label.
+ */
 
 /**
  * The tab's name: the place, not the level — the same label the nav rail shows
@@ -38,7 +43,7 @@ function SliceTabLabel({ slice, levelLabel }: { slice: SliceInfo; levelLabel: st
   )
 }
 
-export default function SliceTabBar({ activeTab, onTabChange, slices, showVolunteerTab = false }: SliceTabBarProps) {
+export default function SliceTabBar({ activeTab, onTabChange, slices, communities = [] }: SliceTabBarProps) {
   const renderTab = (tab: { key: TabKey; label: string }) => {
     const isActive = tab.key === activeTab
     const sliceType = tab.key as SliceType
@@ -120,10 +125,12 @@ export default function SliceTabBar({ activeTab, onTabChange, slices, showVolunt
       {/* Separator */}
       <div className="flex-1" />
 
-      {/* Right group: Volunteer — only shown when user has volunteer slice */}
-      {showVolunteerTab && (
+      {/* Right group: the member's communities — absent while visiting a place. */}
+      {communities.length > 0 && (
         <div className="flex flex-row flex-nowrap gap-1 border-l border-gray-200 dark:border-gray-700 pl-2">
-          {RIGHT_TABS.map(renderTab)}
+          {communities.map((community) =>
+            renderTab({ key: communityTabKey(community.id), label: community.name }),
+          )}
         </div>
       )}
     </nav>

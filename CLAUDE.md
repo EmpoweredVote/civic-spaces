@@ -6,9 +6,16 @@ Conventions that are not obvious from the code and that are expensive to get wro
 short; if something needs a page, put it in `.planning/` and link it here.
 
 Civic Spaces is the **Connect** pillar's forum: a member is placed into civic "slices"
-(City, County, State, Federal, Unified, Volunteer) based on where they live, and each
+(City, County, State, Federal, Unified) based on where they live, and each
 slice has its own feed, posts and replies. Identity, location and representatives all come from
 **ev-accounts** — this repo owns none of that, it reads it.
+
+Since Phase 20 a member can also belong to **communities** — private, invite-only spaces that
+borrow the same slice machinery but are joined by invitation rather than by address. EV
+Volunteer Team and Braver Angels are the first two. A community is a row in
+`civic_spaces.communities` pointing at a `slices` row, so posts, replies, notifications, flags,
+the moderation queue and the suspension gate carry it with no second copy of any of them. See
+the Landmines section and `.planning/phases/20-communities/20-DESIGN.md`.
 
 ## Getting it running
 
@@ -87,7 +94,8 @@ meetings, compass topics — from the live ev-accounts API through the `/api` pr
 real officials for the mock city (Asheville, NC), from the public by-area lookup.
 `VITE_API_PROXY_TARGET` points the proxy at a local ev-accounts.
 
-Forum content is members-only to **write**, and Volunteer is members-only to read at all; the
+Forum content is members-only to **write**, and a community — `volunteer` and `community`
+alike — is members-only to read at all; the
 five public slice types became readable by anyone on 2026-11-02, through four RPCs and nothing
 else. It stays synthetic locally either way. Extend `devMockData.ts`; never hardcode posts in components, and
 never copy real members' posts or profiles into fixtures.
@@ -146,6 +154,33 @@ resolves the schema. Revoke it beside its own `CREATE FUNCTION`, the way `202610
 for all six of its own. `check:anon-read` asserts the anon-executable DEFINER set is exactly
 those four.
 
+🔴 **A migration that adds a callable function adds its `treasury.anon_execute_baseline` row in
+the same file.** A weekly sweep of the shared database (Mondays, 02:47 UTC) fails on any function
+`anon` or `authenticated` can EXECUTE that is not on that list, DEFINER or not (trigger functions
+are exempt). The 14 community functions shipped without rows and had to be accepted afterwards
+(treasury-tracker #531, 2026-12-30); until they were, a real new exposure would have hidden behind
+the same failure. Insert `signature`, a `reason` that says who may call it and what the body
+checks, and `accepted_anon_exec` (`false` unless signed-out visitors are meant to call it).
+⚠ `signature` is the sweep's own text, **argument names included**, so renaming or retyping an
+argument, or dropping the function, needs its old row replaced or deleted too. Copy it from
+`treasury.anon_executable_functions()`. End the migration with this, inside the transaction and
+after the grants and the insert, so that a missing row rolls the whole file back:
+
+```sql
+DO $$
+DECLARE v_missing text;
+BEGIN
+  SELECT string_agg(f.signature, ', ') INTO v_missing
+    FROM treasury.anon_executable_functions() f
+    LEFT JOIN treasury.anon_execute_baseline b USING (signature)
+   WHERE f.signature LIKE 'civic\_spaces.%'
+     AND (b.signature IS NULL OR (f.anon_exec AND NOT b.accepted_anon_exec));
+  IF v_missing IS NOT NULL THEN
+    RAISE EXCEPTION 'not accepted in treasury.anon_execute_baseline: %', v_missing;
+  END IF;
+END $$;
+```
+
 🔴 **A DEFINER inventory is not a DEFINER audit** (ev-accounts, reply 11 §5, 2026-12-13 —
 their phrase and their example). Their `CA_0349` enumerated nine `SECURITY DEFINER` functions
 and spared `civic_spaces.mod_action` on the correct answer to the question it asked: *does
@@ -156,6 +191,11 @@ is why the suspension gate needed a line inside the function and could not be a 
 questions have different answers and the first is no evidence about the second. Generalise it:
 any inventory that enumerates a surface by asking who **uses** it is silent about what it
 **bypasses**.
+
+🔴 **And a third question about the same function: *does what it writes mean anything?*** Its
+`suspend` branch wrote only our `connected_profiles` mirror, which enforcement never reads, so it
+suspended nobody. `20261229000000` makes it call `connect.suspend_member(uuid)` first. Our
+`account_standing` is a display copy: writing it alone is never a suspension.
 
 **`CREATE OR REPLACE` on an EXISTING function is the one case that is already safe** — it
 preserves the ACL, so replacing a pre-Phase-18 trigger function does not re-open it. Write the
@@ -348,7 +388,7 @@ hero banner spanning both on its own row. The sidebar track follows the space av
 than the breakpoint — 272px on tablets and laptops, 320px only from ~1440px. Each is a rounded
 card on a tinted page. The rail is pinned from `lg` up and becomes a slide-over drawer below
 it, where `SliceTabBar` carries navigation instead. The right sidebar is hidden below `md`
-(`SidebarMobile` takes over, above the feed) and hidden entirely on the Volunteer tab — where
+(`SidebarMobile` takes over, above the feed) and hidden entirely on a community tab — where
 the content grid also collapses to one column, or the sidebar track would survive as dead
 space. Both side panels also collapse by choice, remembered in `localStorage` under
 `cs_nav_collapsed` and `cs_sidebar_collapsed`: the rail to a 4rem icon-only track
@@ -367,10 +407,83 @@ and replayed after login, because the accounts hub is sent a fixed redirect with
 
 ## Landmines
 
+🔴 **A COMMUNITY IS NOT IN THE `slices` RECORD, and putting it there loses communities
+silently (Phase 20).** `useAllSlices` returns `Partial<Record<SliceType, SliceInfo>>` — keyed
+by slice **type** — and every community shares the type `community`, so two of them collapse
+into one slot and the second disappears with no error, no empty state and nothing in the
+console. They are an **array**, from `useCommunities`, hoisted to `AppShell`; a community's
+own slice is reached by id through `slicesById`. The mapping lives in `src/lib/sliceRecord.ts`
+so `check:write-access` can load it (93 pins exactly this, mutation-tested).
+
+🔴 That exclusion is also what keeps a community-only member from being **stranded**.
+`hasJurisdiction` decides whether `/assign` is ever called (`useEnsureSlices` takes
+`hasGeoSlices`), and `showFeedForMember` wants `hasJurisdiction || slices['unified']`. A
+community counting as a slice means someone whose first membership is a community reads as
+already placed, never gets a federal or unified row, and sits on `<LocationPrompt />` with
+their community behind it.
+
+🔴 **EV Volunteers' slice is still `slice_type = 'volunteer'` in the database, and must stay
+that way until ev-accounts stops calling `assignVolunteerIfEligible`.** They resolve it with
+`findActiveSliceForGeoid('volunteer', 'VOLUNTEER')` on every `/assign`; flip the type first
+and the engine finds no row, **creates a second volunteer slice**, and starts adding members
+to the wrong space, silently. On screen it is a community like any other — the UI reads the
+`communities` row, never the type. The order is in `.planning/phases/20-communities/20-DESIGN.md` §7.2.
+
+🔴 **`slices_select_authenticated` is NOT `USING (true)` any more, and restoring it republishes
+every private space (2026-12-28).** It was the blanket until `20261228000000`, which was
+harmless while every slice was a place — geographic slices are public anyway, served to `anon`
+through the four RPCs. Seeding a `community` slice put a row **naming a third-party
+organisation** behind it, and a signed-in account with no memberships at all read
+`{"slice_type":"community","geoid":"BRAVER_ANGELS","current_member_count":1}`. Everything else
+was already withheld; the leak was the `slices` row alone. The policy now reads *a place is
+readable by any member, a private space only by someone in it*, with **`volunteer` in the list
+so it survives A1** — flip that type without it and the leak returns silently.
+
+🔑 Two things make that narrowing safe, and both are worth knowing before you touch it. **RLS
+on `slices` constrains exactly one role**: the policy is `TO authenticated`, the ev-accounts
+engine connects as `civic_spaces_app` which holds **BYPASSRLS**, and `anon` holds no grant at
+all. And **`posts_select_sibling_slice` / `replies_select_sibling_slice` each join `slices`
+twice** — a policy subquery runs under the caller's own row security — but they cannot reach a
+community, because that needs membership in a slice sharing `(slice_type, geoid)` and a
+community has exactly one. ⚠ **That last part is load-bearing: give a community a second shard
+and the sibling arm opens it across shards.** `useSiblingSlices` is the only read in `src/`
+with no membership filter, which is why geographic types stay unrestricted. The full table of
+readers, and the 3 viewers × 8 metrics measured either side, are in
+`.planning/phases/20-communities/20-VERIFICATION.md`.
+
+🔴 **A community's name, tagline and mark are ROW VALUES.** "Volunteer team" → "EV Volunteer
+Team" was one `UPDATE`-shaped seed, not six string edits, and `check:write-access` **92** goes
+red if a community display name appears as a literal in `src/` — comments stripped first, both
+controls carried, and **`devMockData.ts` deliberately exempt**, because `MOCK_COMMUNITIES` is
+the dev copy of the row and has to carry a name to render at all. ⚠ So the name *does* reach
+`dist`: one occurrence, from that fixture, confirmed in the live bundle 2026-12-28. "Nowhere in
+`src/`" is the wrong summary of this rule, and the exemption is the whole reason the guard can
+be as strict as it is everywhere else. `icon_url` is **NULL** for a community with no licensed
+mark — the common case, not an error state: the row renders its name and a generic glyph, and
+never a placeholder or another group's logo.
+
+🔴 **92 COVERS THE NAMES THIS REPO SEEDS, AND SINCE 20-02 THAT IS NO LONGER ALL OF THEM.** A
+super-admin creates a community from a form now, so the set of real names is **unbounded and
+lives only in the database**, while the guard runs in CI with no database. It cannot assert "no
+string in `src/` equals a `communities.name`"; it asserts "no string in `src/` equals a name this
+repo's migrations seed", and the list is **derived from those migrations** rather than written
+out — 3 names as of 2026-12-30, with a third control that fails if the derivation stops finding
+the known ones, because an empty alternation would otherwise pass forever.
+⚠ **Until 2026-12-30 it was two hand-written spellings of ONE community** while calling itself
+"no community display name is hardcoded in src" — a planted `'Braver Angels'` literal passed it,
+measured. Same shape as guard 99's two-filename allowlist and the 43 banners nobody noticed.
+⛔ **Do not try to close the remaining gap with a cleverer pattern.** A regex that tried to tell a
+community name from any other capitalised string would fail on correct code and pass on the real
+thing. For a community created through the form, the protection is a **habit — read the name from
+the row** — not a check, and that is worth knowing before you trust a green run.
+
 🔴 **Every feed panel is mounted at once — a hook inside one fires 6×.** `AppShell` renders all
-five `FEED_TABS` plus Volunteer simultaneously and hides the inactive ones with CSS `hidden`.
+five `FEED_TABS` simultaneously and hides the inactive ones with CSS `hidden`.
 That is deliberate: it preserves scroll position and the React Query cache across tab switches.
 The consequence is that any hook you add inside `SliceFeedPanel` runs six times on load.
+⚠ **Communities deliberately do NOT follow that pattern** — only the active community's panel
+is mounted, because the design is for thousands of them. The price is scroll position across
+community switches, and it was paid knowingly (design §7.6).
 
 **So sidebar and shell data hooks are hoisted to `AppShell` and passed down as props.**
 `useRepresentatives` and `useCompassData` are each called once there, and `Sidebar` /
@@ -687,6 +800,56 @@ two PostGIS views, left alone on purpose), while `authenticated` is unchanged at
 🔴 The default privileges that created the problem are still in place, so the NEXT view created
 in `public` arrives anon-readable exactly as these did. `npm run check:grants` reads the catalog.
 `public.users_public` is deliberately left alone: it reads a `users` table this app does not own.
+
+🔴 **"Empowered badge" names two unrelated things, and confusing them nearly shipped a design
+decision (2026-12-16).** `EmpoweredBadge.tsx` is an **account-tier mark**. All nine of its call
+sites gate on `tier === 'empowered'` — the tier derived from an active `empower.empowered_profiles`
+row, under the live `CHECK (tier IN ('connected','inform','empowered'))` that
+`AccountsExplainer.tsx` already documents in this repo. The clearest proof is `ProfileHeader.tsx`,
+where the component **is one arm of a tier switch**: `TierBadge` returns it for `empowered` and a
+"Connected" pill for `connected`.
+
+⚠ **Eight of those nine call sites are live — `UserProfileCard.tsx` has NO importers** and is
+tree-shaken out of the bundle entirely; none of its strings reach `dist` (measured 2026-12-16). It
+is the most tempting file to cite, because it names the tier outright (`'Empowered Civic Leader'`
+against `'Connected'`, line 99). Reason about live behaviour from the other eight, and run
+`grep -rn UserProfileCard src` before treating anything in it as evidence.
+
+🔴 This used to end "…and because it holds **the only raw hex in `src/`**", which was false, and
+the way it was false is worth more than the sentence was. It came from a grep for two inline-style
+property names in `.tsx` files only — one hit, a correct answer to that question, reported as a
+claim about all of `src/`. The correction first offered was "315 hex literals across 37 files",
+which is also true and also answers nothing: **206 of them are in `src/assets/tools/*.svg` and
+`index.css`**, where an SVG `fill` cannot take a Tailwind class — and those 18 SVGs are **nine
+light/dark pairs**, the rule being obeyed and counted as breaking it. The top `.tsx` holder,
+`NeighborhoodScene`, writes `fill-[#12182A] dark:fill-[#0b0f1a]` across **30** `dark:` classes.
+Scoped to component code, comments excluded, it is **56 across 17 files** (2026-12-28) — mostly
+canvas `fillStyle` in `bobbits/`, which needs hex. ⚠ **A uniqueness claim needs a query that could
+have found a second one**, which is never the query that found the first; and a "violations" count
+that matches on syntax is a denylist in disguise — here it ranked the most carefully themed files
+highest. The clause that actually warns a reader is the one above it: no importers, tree-shaken.
+
+It is **not** part of
+[`EmpoweredVote/empowered-badges`](https://github.com/EmpoweredVote/empowered-badges), which is a
+separate learning product: lessons with a `KnowledgeCheck`, and a merit badge earned by passing
+one (`BadgeHub`, `BadgeEarned`, a single module in `housingModuleData.ts`). **No badge has been
+created there**, and no human has committed to it since 2026-12-01 — everything newer is
+dependabot, so a recent push date on that repo means nothing.
+
+The confusion is cheap to fall into and was not cheap to hold: #233 argued a contrast fix to
+`EmpoweredBadge` on the premise that it would "set the visual language of an undesigned badge
+system." It would not have. The mark carries a fully specified tier, and the explainer
+documenting that tier sits in the same directory as the component. **Read the call sites before
+reasoning about what this component means**, and never treat the two products' badges as one
+system.
+
+🟢 **The fix landed anyway, on its own merits — #233 merged 2026-12-16 as `993acf7`** — and that
+is the part worth keeping: it holds contrast measurements for the star against every surface it
+paints on, resolved through a canvas against rendered pixels rather than assumed from the
+Tailwind scale. `text-red-500` measured **2.74:1 on `gray-700`**, under the 3:1 floor WCAG 1.4.11
+sets for a graphic that carries meaning. It is now `text-brand-coral-text dark:text-brand-coral`,
+whose worst surface is 3.78:1 in light and 3.28:1 in dark. A wrong premise sat on top of a real
+defect, which is why the premise had to be answered rather than the PR closed.
 
 ## Talking to the rest of the platform
 

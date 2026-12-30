@@ -1,6 +1,39 @@
-export type SliceType = 'federal' | 'state' | 'county' | 'city' | 'unified' | 'volunteer'
+export type SliceType = 'federal' | 'state' | 'county' | 'city' | 'unified' | 'volunteer' | 'community'
 
-export type TabKey = 'city' | 'county' | 'state' | 'federal' | 'unified' | 'volunteer'
+/** The five geographic tabs. Closed, and it stays closed. */
+export type GeoTabKey = 'city' | 'county' | 'state' | 'federal' | 'unified'
+
+/**
+ * 🔴 `TabKey` IS NO LONGER A CLOSED UNION, and that is the point (Phase 20).
+ *
+ * A community is a row, so the set of tabs is data rather than a literal. Widening
+ * this is what makes `tsc -b` enumerate every site that assumed six strings — a
+ * better inventory than a grep, and the reason the widening came before the work.
+ *
+ * `volunteer` is deliberately ABSENT. EV Volunteers is a community now; its slice
+ * keeps `slice_type = 'volunteer'` in the database until increment A1, but on screen
+ * it is `community:<id>` like any other. A `cs_active_tab` of `'volunteer'` left in
+ * localStorage from before this phase parses to nothing and falls back — see
+ * `parseCommunityTab` in `src/lib/communityTabs.ts`.
+ */
+export type TabKey = GeoTabKey | `community:${string}`
+
+/**
+ * One community as the UI needs it: the row, plus whether this viewer moderates it.
+ *
+ * `iconUrl` is null for every community until an asset is licensed (Braver Angels'
+ * own brand guide forbids lifting their mark out of the lockup). A null icon is the
+ * COMMON CASE, not an error state — render the name, reserve nothing.
+ */
+export interface CommunityInfo {
+  id: string
+  sliceId: string
+  slug: string
+  name: string
+  tagline: string | null
+  iconUrl: string | null
+  isModerator: boolean
+}
 
 export interface SliceInfo {
   id: string
@@ -155,11 +188,89 @@ export type RelationshipState = 'none' | 'pending_sent' | 'pending_received' | '
 
 // ---- Phase 4: Notifications types ----
 
-export type NotificationEventType = 'reply' | 'friend_request' | 'friend_accepted' | 'warn'
+/**
+ * 🔴 A UNION, AND IT STAYS ONE -- unlike FlagCategory, which plan 1 widened to
+ * `string` on the opposite reasoning. The two look alike and are opposites: a
+ * moderation reason is DATA a super-admin adds as a row, while an event type
+ * needs a render branch in NotificationItem.tsx to mean anything, so a value
+ * with no branch is a bug this union correctly refuses. A notification written
+ * with a type the client cannot render is a blank row in the bell.
+ * check:write-access 105 pins this against the migration's CHECK and the branch.
+ */
+export type NotificationEventType =
+  | 'reply'
+  | 'friend_request'
+  | 'friend_accepted'
+  | 'warn'
+  | 'community_invite'
+
+/** A row of `civic_spaces.community_invites`, as a moderator reads it. */
+export interface CommunityInvite {
+  id: string
+  communityId: string
+  inviteeId: string
+  inviterId: string
+  status: 'pending' | 'accepted' | 'declined' | 'revoked'
+  createdAt: string
+  respondedAt: string | null
+}
+
+/**
+ * What `my_community_invites` returns -- the invitation CARD's shape, which is
+ * NOT the table row.
+ * 🔴 These are two types on purpose. The invitee cannot read `communities`,
+ * `community_moderators` or `slice_members`, so the name, the tagline and the
+ * moderator list cannot be joined client-side and arrive from the DEFINER
+ * instead. One merged type would have to make most fields optional and would
+ * then guarantee nothing on either path.
+ */
+/** One row of a community's roster. An ATTRIBUTION projection: suspended members are present. */
+export interface RosterMember {
+  userId: string
+  displayName: string
+  avatarUrl: string | null
+  tier: string | null
+  joinedAt: string
+  isModerator: boolean
+  canInvite: boolean
+}
+
+/** One row of `community_invite_list` -- what a moderator sees of what was sent. */
+export interface SentInvite {
+  inviteId: string
+  inviteeName: string
+  inviterName: string
+  status: 'pending' | 'accepted' | 'declined' | 'revoked'
+  createdAt: string
+  respondedAt: string | null
+}
+
+export interface PendingInvite {
+  inviteId: string
+  communityId: string
+  communityName: string
+  communityTagline: string | null
+  moderatorNames: string[]
+  inviterName: string
+  createdAt: string
+}
 
 // ---- Phase 5: Moderation & Safety types ----
 
-export type FlagCategory = 'spam' | 'harassment' | 'misinformation' | 'other'
+/**
+ * A key in `civic_spaces.moderation_reasons`, not a closed set.
+ *
+ * 🔴 THIS WAS A UNION OF THE FOUR SEED VALUES, AND THAT WAS A THIRD COPY OF THE
+ * VOCABULARY. Since 20261229010000 the list lives in one table and `flags.category`
+ * is an FK into it, so adding a reason is a row. A union here could not be kept in
+ * step with that table, and would not fail loudly when it drifted: the value arrives
+ * through a cast of `data`, so a fifth reason would simply be typed as something it
+ * is not. `check:write-access` 96 goes red if the union comes back.
+ *
+ * Use `useModerationReasons` for what may be chosen and `useReasonLabels` to resolve
+ * a key already written to a row — including retired ones.
+ */
+export type FlagCategory = string
 export type FlagStatus = 'pending' | 'resolved' | 'dismissed'
 
 export interface Flag {

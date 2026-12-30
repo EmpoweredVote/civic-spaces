@@ -33,6 +33,18 @@ export default function NotificationList({
     ) {
       navigate('/profile/' + notification.reference_id)
       onClose()
+    } else if (notification.event_type === 'community_invite') {
+      // 🔴 A RENDER BRANCH IS NOT A DESTINATION. This type shipped with a branch
+      // in NotificationItem and none here, so the bell said "Ada invited you to
+      // X", the row went from bold to normal on tap, and nothing happened — on
+      // the one notification whose entire job is to make someone go somewhere.
+      // check:write-access 110 now fails for any type that is rendered and not
+      // routable.
+      // It goes to the list rather than to `reference_id`'s own card: an invite
+      // that was revoked between the notification and the tap would otherwise
+      // land on nothing, and the list says "no invitations waiting" honestly.
+      navigate('/invitations')
+      onClose()
     }
   }
 

@@ -1,7 +1,8 @@
 import { useCallback } from 'react'
 import { supabase } from '../lib/supabase'
 import { isMockSliceId, getMockPostById, MOCK_SLICES } from '../lib/devMockData'
-import type { SliceType, SliceInfo, TabKey } from '../types/database'
+import type { SliceType, SliceInfo, TabKey, CommunityInfo } from '../types/database'
+import { resolveOwnTab } from '../lib/communityTabs'
 import type { SiblingSlice } from './useSiblingSlices'
 import { fetchPublicPost } from './usePublicThread'
 import { publicLocationFrom } from '../lib/publicProjection'
@@ -43,6 +44,13 @@ export type PostLocation =
  */
 export function useNotificationRouting(
   slices: Partial<Record<SliceType, SliceInfo>>,
+  /**
+   * 🔴 REQUIRED, and the member's OWN list — never the one AppShell empties while
+   * visiting a place. A notification about a post in a community has to resolve
+   * whatever else is on screen; emptying it here would make the link unavailable
+   * to its own member for as long as they were looking somewhere else.
+   */
+  communities: readonly CommunityInfo[],
 ) {
   /**
    * The member-scoped lookup, exactly as it was before Phase 18.
@@ -59,9 +67,8 @@ export function useNotificationRouting(
       if (isMockSliceId(postId)) {
         const mockPost = getMockPostById(postId)
         if (!mockPost) return { kind: 'unavailable' }
-        for (const [tabKey, info] of Object.entries(slices) as [SliceType, SliceInfo][]) {
-          if (info.id === mockPost.slice_id) return { kind: 'own', tab: tabKey as TabKey }
-        }
+        const mockTab = resolveOwnTab(mockPost.slice_id, slices, communities)
+        if (mockTab) return { kind: 'own', tab: mockTab }
         // A fixture sibling shard: find the tab whose own slice shares its type.
         for (const [tabKey, info] of Object.entries(MOCK_SLICES) as [SliceType, SliceInfo][]) {
           if (slices[tabKey]?.id && mockPost.slice_id.startsWith(info.id)) {
@@ -87,9 +94,13 @@ export function useNotificationRouting(
         // slice this member can read, so "no row" is the unreadable case too.
         if (postError || !post?.slice_id) return { kind: 'unavailable' }
 
-        for (const [tabKey, info] of Object.entries(slices) as [SliceType, SliceInfo][]) {
-          if (info.id === post.slice_id) return { kind: 'own', tab: tabKey as TabKey }
-        }
+        /**
+         * 🔴 Communities first — `resolveOwnTab` says why. EV Volunteers' slice is
+         * in the type-keyed record too (it is still typed 'volunteer' until A1), and
+         * resolving against the record would answer with a key that names no tab.
+         */
+        const ownTab = resolveOwnTab(post.slice_id, slices, communities)
+        if (ownTab) return { kind: 'own', tab: ownTab }
 
         // Not one of theirs, but RLS still returned it — so it is a sibling
         // shard of a jurisdiction they do belong to. Find which of their tabs
@@ -122,7 +133,7 @@ export function useNotificationRouting(
         return { kind: 'unavailable' }
       }
     },
-    [slices],
+    [slices, communities],
   )
 
   const locatePost = useCallback(

@@ -165,7 +165,7 @@ const COUNTY_NAMES: Record<string, string> = Object.fromEntries(
  * - state: "{State} State Capitol" (e.g. "California State Capitol" → building photo)
  * - county (5-digit county FIPS): returns '{County} County, {State}' if county is in
  *   our lookup table; returns null otherwise (hook will call Census API as fallback)
- * - city/unified/volunteer: returns null (use sliceCopy defaultPhoto, where set)
+ * - city/unified/volunteer/community: returns null (use sliceCopy defaultPhoto, where set)
  *
  * Returns null if no mapping is found (Wikipedia fetch will be skipped or
  * deferred to the offline geo-table fallback in useHeroBanner).
@@ -199,6 +199,7 @@ export function geoidToWikiTitle(sliceType: SliceType, geoid: string): string | 
 
     case 'city':
     case 'volunteer':
+    case 'community':
     default:
       return null
   }
@@ -236,8 +237,14 @@ export function geoidToDisplayName(sliceType: SliceType, geoid: string): string 
       return 'Unified'
 
     case 'volunteer':
-      // A team, not a place: the nav, the tab bar and the feed search all read this.
-      return 'Volunteer team'
+    case 'community':
+      /**
+       * 🔴 NULL, not a name. A community is a group of people, not a place, and its
+       * name is `communities.name` — a row value the team can edit. This used to
+       * return the literal 'Volunteer team', which is what made renaming it six
+       * separate edits. The caller passes the row's name as the fallback.
+       */
+      return null
 
     default:
       return null

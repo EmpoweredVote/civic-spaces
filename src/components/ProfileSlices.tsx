@@ -1,8 +1,17 @@
 import type { SliceType, SliceInfo } from '../types/database'
 
-const DISPLAY_ORDER: SliceType[] = ['city', 'county', 'state', 'federal', 'unified', 'volunteer']
+/**
+ * 🔴 NO COMMUNITY HERE, and that is the design, not an omission (Phase 20, §7.5).
+ * A community is private: whether a member shows one on their profile is their own
+ * choice, scoped and overridable by the community, and it is evaluated SERVER-SIDE
+ * in 20-04 — never by this component filtering a list it was already handed. Today
+ * it cannot leak anyway, because `useProfileSlices` reads another member's
+ * `slice_members` and the only policy on that table returns the caller's own rows.
+ * Do not "complete" this list.
+ */
+const DISPLAY_ORDER: Exclude<SliceType, 'community'>[] = ['city', 'county', 'state', 'federal', 'unified', 'volunteer']
 
-const LABEL_MAP: Record<SliceType, string> = {
+const LABEL_MAP: Record<Exclude<SliceType, 'community'>, string> = {
   city: 'City',
   county: 'County',
   state: 'State',

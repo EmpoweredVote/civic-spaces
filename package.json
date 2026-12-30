@@ -29,13 +29,17 @@
     "check:auth-session": "node scripts/check-auth-session.mjs",
     "check:debounce": "node scripts/check-debounce.mjs",
     "shoot:banners": "node scripts/shoot-banners.mjs",
+    "shoot:admin": "node scripts/shoot-admin.mjs",
     "shoot:panels": "node scripts/shoot-panels.mjs",
     "shoot:explore": "node scripts/shoot-explore.mjs",
     "shoot:app": "node scripts/shoot-app.mjs",
     "shoot:welcome": "node scripts/shoot-welcome.mjs",
+    "shoot:mod": "node scripts/shoot-mod.mjs",
     "gen:banners": "node scripts/generate-banners.mjs",
     "geo:generate": "node --env-file-if-exists=.env.local scripts/generate-geo-names.mjs",
-    "geo:check": "node --env-file-if-exists=.env.local scripts/generate-geo-names.mjs --check"
+    "geo:check": "node --env-file-if-exists=.env.local scripts/generate-geo-names.mjs --check",
+    "shoot:invitations": "node scripts/shoot-invitations.mjs",
+    "shoot:manage": "node scripts/shoot-manage.mjs"
   },
   "dependencies": {
     "@empoweredvote/ev-ui": "^0.22.0",

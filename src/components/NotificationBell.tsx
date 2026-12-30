@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { Sheet } from 'react-modal-sheet'
 import { useNotifications, useMarkAllNotificationsRead } from '../hooks/useNotifications'
 import NotificationList from './NotificationList'
+import { SHEET_CONTAINER } from './panelParts'
 
 interface NotificationBellProps {
   onNavigateToSliceThread: (postId: string) => void
@@ -103,7 +104,9 @@ export default function NotificationBell({
         onClose={() => setIsOpen(false)}
         snapPoints={[0.75]}
       >
-        <Sheet.Container>
+        {/* The list and its items theme themselves; the sheet's own surface did not,
+            because the library sets it inline. See SHEET_CONTAINER. */}
+        <Sheet.Container className={SHEET_CONTAINER}>
           <Sheet.Header />
           <Sheet.Content>
             <NotificationList

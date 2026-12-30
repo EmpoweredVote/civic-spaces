@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { useRepresentatives } from '../hooks/useRepresentatives'
 import { filterRepsByTab } from '../types/representatives'
+import { isCommunityTab } from '../lib/communityTabs'
 import { RepresentativesWidget } from './widgets/RepresentativesWidget'
 
 interface SidebarProps {
@@ -77,7 +78,9 @@ export function LocationCard({
 }
 
 export function Sidebar({ repsData, activeTab, events, about, whatsNew }: SidebarProps) {
-  if (activeTab === 'volunteer') return null
+  // 🔴 Not on a community tab: the sidebar is about a PLACE — its representatives,
+  // elections and meetings. A community has none of those.
+  if (isCommunityTab(activeTab)) return null
 
   const filteredReps = filterRepsByTab(repsData.data ?? [], activeTab)
   const showReps = repsData.isLoading || filteredReps.length > 0

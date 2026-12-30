@@ -1,7 +1,9 @@
-import type { SliceType, SliceInfo, PostWithAuthor, BoostedPostWithAuthor, ConnectedProfile, ReplyWithAuthor } from '../types/database'
+import type { SliceType, SliceInfo, CommunityInfo, PostWithAuthor, BoostedPostWithAuthor, ConnectedProfile, ReplyWithAuthor, PendingInvite, RosterMember, SentInvite } from '../types/database'
 import type { PoliticianFlatRecord } from '../types/representatives'
 import type { CompassTopic, CompassAnswer } from '../types/compass'
 import type { ElectionRecord } from '../hooks/useNextElection'
+import type { ModerationReason } from './moderationReasons'
+import type { AdminCommunityRow } from '../hooks/useAdminCommunities'
 
 /**
  * Local-only fallback data so `npm run dev` renders a populated dashboard
@@ -236,7 +238,7 @@ const DEV_PLACE_GEOIDS = DEV_PLACES[DEV_PLACE]
  * the fixtures need and they never vary; the geoid is the only thing the place
  * table changes.
  */
-const MOCK_SLICE_BASE: Record<SliceType, { id: string; memberCount: number; siblingIndex: number }> = {
+const MOCK_SLICE_BASE: Record<Exclude<SliceType, 'community'>, { id: string; memberCount: number; siblingIndex: number }> = {
   city:      { id: `${MOCK_ID_PREFIX}city`,      memberCount: 42,    siblingIndex: 1 },
   county:    { id: `${MOCK_ID_PREFIX}county`,    memberCount: 128,   siblingIndex: 1 },
   state:     { id: `${MOCK_ID_PREFIX}state`,     memberCount: 890,   siblingIndex: 1 },
@@ -294,6 +296,95 @@ export const MOCK_SLICES: Partial<Record<SliceType, SliceInfo>> = {
     photoUrl: null,
   },
 }
+
+/**
+ * Braver Angels' fixture slice. 🔴 Not in MOCK_SLICES: that record is keyed by slice
+ * TYPE and holds one row per type, so a second community would overwrite the first.
+ * It reaches the shell through MOCK_SLICES_BY_ID, the way a real one does.
+ */
+export const MOCK_LIVE_COMMUNITY_SLICE_ID = `${MOCK_ID_PREFIX}slice-neighbourhood`
+
+const MOCK_BRAVER_ANGELS_SLICE: SliceInfo = {
+  id: `${MOCK_ID_PREFIX}community-braver-angels`,
+  sliceType: 'community',
+  geoid: 'BRAVER_ANGELS',
+  memberCount: 1,
+  siblingIndex: 1,
+  photoUrl: null,
+}
+
+/**
+ * 🔴 THE FIXTURE THE HARNESS NEEDED. The other two communities are "moderated but
+ * volunteer-typed" (every membership control disabled by the A1 gate) and
+ * "community-typed but not moderated" (no Manage tab at all), so between them the
+ * ENABLED invite search, Invite, Revoke, Leave and the appoint/confirm flow were
+ * exercised in NO arm. 40/40 PASS was silent about every control that will be used
+ * on day one. This one is community-typed AND moderated, which is what Braver
+ * Angels is.
+ */
+const MOCK_LIVE_COMMUNITY_SLICE: SliceInfo = {
+  id: MOCK_LIVE_COMMUNITY_SLICE_ID,
+  sliceType: 'community',
+  geoid: 'NEIGHBOURHOOD_ASSOCIATION',
+  memberCount: 51,
+  siblingIndex: 1,
+  photoUrl: null,
+}
+
+/** Every fixture slice keyed by id — what `buildSliceRecord` returns for a real member. */
+export const MOCK_SLICES_BY_ID: Partial<Record<string, SliceInfo>> = {
+  ...Object.fromEntries(Object.values(MOCK_SLICES).map((slice) => [slice.id, slice])),
+  [MOCK_BRAVER_ANGELS_SLICE.id]: MOCK_BRAVER_ANGELS_SLICE,
+  [MOCK_LIVE_COMMUNITY_SLICE.id]: MOCK_LIVE_COMMUNITY_SLICE,
+}
+
+/**
+ * The communities dev-guest belongs to (Phase 20).
+ *
+ * 🔴 AN ARRAY, never a record keyed by slice type — two communities share the type
+ * `community`, which is the whole reason they left `MOCK_SLICES`.
+ *
+ * EV Volunteer Team points at the EXISTING volunteer fixture slice, so the dev feed,
+ * siblings and posts keyed on that id keep working and the rename is visible where it
+ * matters. Braver Angels points at a fixture slice of its own with no posts —
+ * `getMockFeedPage` answers `[]` for an unknown id, which is the real empty-community
+ * state and worth being able to look at.
+ *
+ * `isModerator` differs between them on purpose: both branches are reachable in dev
+ * without a production token.
+ */
+export const MOCK_COMMUNITIES: CommunityInfo[] = [
+  {
+    id: 'mock-community-braver-angels',
+    sliceId: MOCK_BRAVER_ANGELS_SLICE.id,
+    slug: 'braver-angels',
+    name: 'Braver Angels',
+    tagline: 'Coordinating meetings and debates across the alliance',
+    // 🔴 NULL, and it stays null until Braver Angels give written permission for a
+    // symbol-only file. Their brand guide forbids lifting the mark out of the lockup.
+    iconUrl: null,
+    isModerator: false,
+  },
+  {
+    id: 'mock-community-ev-volunteers',
+    sliceId: MOCK_SLICE_BASE.volunteer.id,
+    slug: 'ev-volunteers',
+    name: 'EV Volunteer Team',
+    tagline: 'Where the Empowered.vote volunteer team plans, shares updates and asks for help',
+    // EV's own favicon, served from /public — what the migration seeds for this row.
+    iconUrl: '/favicon.png',
+    isModerator: true,
+  },
+  {
+    id: 'mock-community-neighbourhood-live',
+    sliceId: `${MOCK_ID_PREFIX}slice-neighbourhood`,
+    slug: 'neighbourhood-association',
+    name: 'Neighbourhood Association',
+    tagline: 'Block captains, street trees and the parking survey',
+    iconUrl: null,
+    isModerator: true,
+  },
+]
 
 export const MOCK_PROFILE: ConnectedProfile = {
   user_id: 'dev-guest',
@@ -1385,4 +1476,139 @@ export const MOCK_ELECTIONS: ElectionRecord[] = [
     election_date: '2026-11-03',
     election_type: 'general',
   },
+]
+
+// ---------------------------------------------------------------------------
+// The moderation vocabulary (fresh clone, no VITE_SUPABASE_URL)
+//
+// NOT INVENTED: these are the four rows 20261229010000_moderation_reasons.sql
+// seeds, which are in turn exactly the four values the live CHECK constraint on
+// civic_spaces.flags allowed before it became an FK. They are a copy of a seed,
+// not a second vocabulary — the table is the source of truth the moment there is
+// a Supabase to read it from.
+//
+// A fixture here is NOT the thing check:write-access 92 forbids: 92 bans a
+// community DISPLAY NAME as a literal in src/, and devMockData is exempt for the
+// same reason it carries MOCK_COMMUNITIES — a fixture is the dev copy of a row,
+// and has to carry values to render at all.
+// ---------------------------------------------------------------------------
+
+export const MOCK_MODERATION_REASONS: ModerationReason[] = [
+  { key: 'spam',           label: 'Spam',           appliesTo: ['flag', 'removal'], sortOrder: 10, isActive: true },
+  { key: 'harassment',     label: 'Harassment',     appliesTo: ['flag', 'removal'], sortOrder: 20, isActive: true },
+  { key: 'misinformation', label: 'Misinformation', appliesTo: ['flag', 'removal'], sortOrder: 30, isActive: true },
+  { key: 'other',          label: 'Other',          appliesTo: ['flag', 'removal'], sortOrder: 40, isActive: true },
+]
+
+// ---------------------------------------------------------------------------
+// The super-admin console's community list (fresh clone, no VITE_SUPABASE_URL)
+//
+// 51 rows, and the number is the point: PAGE_LIMIT is 50, so this fixture is
+// ONE PAST the page boundary. A fixture of five would render a correct-looking
+// console and exercise none of the pagination that check:write-access 100 is
+// about -- the empty case and the boundary case are the two a list gets wrong.
+// Set this to [] to see the zero-community state.
+//
+// The two real communities come first so the console looks like production;
+// the rest are synthetic and named as such. No real member id appears here.
+// ---------------------------------------------------------------------------
+
+export const MOCK_ADMIN_COMMUNITIES: AdminCommunityRow[] = [
+  { id: 'mock-ba', slug: 'braver-angels', name: 'Braver Angels',
+    tagline: 'Coordinating meetings and debates across the alliance',
+    sliceId: 'mock-slice-ba', memberCount: 1, moderatorCount: 1, createdAt: '2026-12-27T00:00:00Z' },
+  { id: 'mock-ev', slug: 'ev-volunteers', name: 'EV Volunteer Team',
+    tagline: 'Where the Empowered.vote volunteer team plans, shares updates and asks for help',
+    sliceId: 'mock-slice-ev', memberCount: 6, moderatorCount: 2, createdAt: '2026-12-27T00:00:00Z' },
+  ...Array.from({ length: 49 }, (_, i) => ({
+    id: 'mock-c' + (i + 1),
+    slug: 'sample-community-' + (i + 1),
+    name: 'Sample Community ' + (i + 1),
+    tagline: null,
+    sliceId: 'mock-slice-' + (i + 1),
+    memberCount: (i * 7) % 40,
+    moderatorCount: 1,
+    createdAt: '2026-12-29T00:00:00Z',
+  })),
+]
+
+/**
+ * Pending invitations for the dev id — Phase 20-02 plan 2.
+ *
+ * 🔴 THREE FIXTURES, AT ONE, TWO AND THREE MODERATORS, deliberately. The
+ * invitation card's byline is generated (`moderatorByline`), and the plural case
+ * is LIVE today — EV Volunteer Team has two moderators. A fixture set that only
+ * ever exercised the singular case would let the two- and three-name forms ship
+ * unseen by anyone driving the app on a fresh clone, which is
+ * `feedback_assertions_that_pass_on_one_case` in fixture form.
+ *
+ * ⚠ These names are invented people, not members. Never copy a real member's
+ * profile into a fixture.
+ */
+export const MOCK_PENDING_INVITES: PendingInvite[] = [
+  {
+    inviteId: 'mock-invite-1',
+    communityId: 'mock-community-neighbourhood',
+    communityName: 'Neighbourhood Association',
+    communityTagline: 'Block captains, street trees and the parking survey',
+    moderatorNames: ['Ada Fairweather'],
+    inviterName: 'Ada Fairweather',
+    createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+  },
+  {
+    inviteId: 'mock-invite-2',
+    communityId: 'mock-community-library',
+    communityName: 'Library Friends',
+    communityTagline: null,
+    moderatorNames: ['Grace Okonkwo', 'Idris Bell'],
+    inviterName: 'Grace Okonkwo',
+    createdAt: new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString(),
+  },
+  {
+    inviteId: 'mock-invite-3',
+    communityId: 'mock-community-watershed',
+    communityName: 'Watershed Council',
+    communityTagline: 'Upstream of everyone',
+    moderatorNames: ['Edsger Lund', 'Mira Castellanos', 'Tomas Reyes'],
+    inviterName: 'Mira Castellanos',
+    createdAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
+  },
+]
+
+/**
+ * A community roster for the dev id — Phase 20-02 plan 2.
+ *
+ * 🔴 FIFTY-ONE ROWS, one past `PAGE_LIMIT` (50), and that single extra row is
+ * the whole assertion. A 50-row fixture renders identically whether pagination
+ * works or not; the 51st is what makes "there is another page" falsifiable.
+ *
+ * ⚠ Invented people. Never copy a real member's profile into a fixture.
+ */
+export const MOCK_ROSTER: RosterMember[] = Array.from({ length: 51 }, (_, i) => ({
+  userId: `${MOCK_ID_PREFIX}roster-${i + 1}`,
+  displayName: `${['Ada', 'Grace', 'Idris', 'Edsger', 'Mira', 'Tomas', 'Noor', 'Kwame'][i % 8]} ${
+    ['Fairweather', 'Okonkwo', 'Bell', 'Lund', 'Castellanos', 'Reyes', 'Haddad', 'Mensah'][
+      Math.floor(i / 8) % 8
+    ]
+  } ${i + 1}`,
+  avatarUrl: null,
+  tier: 'connected',
+  joinedAt: new Date(Date.now() - (i + 1) * 36e5).toISOString(),
+  isModerator: i === 0 || i === 1,
+  canInvite: i === 0,
+}))
+
+/** Sent invites for the dev id's Manage tab — one of each status. */
+export const MOCK_SENT_INVITES: SentInvite[] = [
+  { inviteId: 'mock-sent-1', inviteeName: 'Noor Haddad 12', inviterName: 'Ada Fairweather 1',
+    status: 'pending', createdAt: new Date(Date.now() - 3 * 36e5).toISOString(), respondedAt: null },
+  { inviteId: 'mock-sent-2', inviteeName: 'Kwame Mensah 20', inviterName: 'Ada Fairweather 1',
+    status: 'accepted', createdAt: new Date(Date.now() - 48 * 36e5).toISOString(),
+    respondedAt: new Date(Date.now() - 40 * 36e5).toISOString() },
+  { inviteId: 'mock-sent-3', inviteeName: 'Mira Castellanos 5', inviterName: 'Grace Okonkwo 2',
+    status: 'declined', createdAt: new Date(Date.now() - 96 * 36e5).toISOString(),
+    respondedAt: new Date(Date.now() - 90 * 36e5).toISOString() },
+  { inviteId: 'mock-sent-4', inviteeName: 'Tomas Reyes 6', inviterName: 'Ada Fairweather 1',
+    status: 'revoked', createdAt: new Date(Date.now() - 120 * 36e5).toISOString(),
+    respondedAt: new Date(Date.now() - 100 * 36e5).toISOString() },
 ]
