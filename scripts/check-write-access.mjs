@@ -2775,6 +2775,54 @@ check(
   )
 }
 
+// ── 124  The appeal read is logged BEFORE it answers, and stays narrow ──────
+//
+// 🔴 THE ORDER IS THE WHOLE OF THE ACCOUNTABILITY. A client that abandons the
+// request mid-stream has still left the trace, which is what makes the reach
+// legitimate rather than merely available — the rule the four admin mirrors
+// already follow. Logging after the rows means a moderator who closes the tab
+// read a removed post and the community was never told.
+//
+// 🔴 AND THE TWO SCOPE TERMS, because losing either one quietly turns this into
+// a different function:
+//   - `'pending'`: without it, appeal_read_post is a permanent reader of every
+//     post ever removed, which is admin reach wearing an appeal's name.
+//   - `'community_remove_post'`: without it, a member-removal appeal reaches
+//     `target_id::uuid` on a user id.
+//   - NO `IF NOT EXISTS`: that is admin_read's per-day collapse, and inheriting
+//     it here hides a SECOND moderator reading the same evidence.
+
+check(
+  124,
+  'appeal_read_post logs before it returns, and stays scoped to one pending post appeal',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261230000800_appeal_read.sql', import.meta.url),
+        'utf8',
+      ).replace(/^\s*--.*$/gm, '')
+    } catch {
+      return false
+    }
+    const fn = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
+      .find((b) => /^\s*civic_spaces\.appeal_read_post\b/.test(b)) ?? ''
+    const insertAt = fn.search(/INSERT INTO civic_spaces\.action_log/)
+    const returnAt = fn.search(/RETURN QUERY/)
+    return (
+      insertAt > -1 &&
+      returnAt > -1 &&
+      insertAt < returnAt &&
+      /'appeal_read'/.test(fn) &&
+      /'pending'/.test(fn) &&
+      /'community_remove_post'/.test(fn) &&
+      !/IF NOT EXISTS/i.test(fn)
+    )
+  })(),
+  'the trace is what makes the reach legitimate, so it is written first and\n' +
+    '          unconditionally. A read logged after the rows is a read a closed tab erases.',
+)
+
 // ── Result ───────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed} PASS, ${failed} FAIL`)

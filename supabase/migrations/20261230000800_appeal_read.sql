@@ -65,4 +65,104 @@ ALTER TABLE civic_spaces.action_log ADD CONSTRAINT action_log_action_check
     'appeal_read'
   ));
 
+-- ---------------------------------------------------------------------------
+-- 2. The read itself.
+--
+--    THREE CONDITIONS, ONE REFUSAL. A caller who is not a platform moderator, an
+--    appeal that is not pending, and an action that is not a post removal all
+--    raise the SAME `forbidden`. Distinguishable refusals would answer "does
+--    this appeal exist" and "has it been decided" to someone who may not read
+--    either — the conflation `locatePost`'s `unavailable` already makes for the
+--    same reason.
+--
+-- 🔑 PLATFORM MODERATOR, NOT SUPER-ADMIN. The people who decide appeals are
+--    platform moderators: uphold_appeal and reject_appeal authorise on
+--    civic_spaces.moderators. A read only a super-admin could make would leave
+--    the actual deciders exactly where they were, and this is already the tier
+--    the flag queue serves bodies to (§8.5, C7).
+--
+-- 🔑 PENDING ONLY. The window is the decision, not forever. Without it this is
+--    a permanent reader of every post ever removed, which is admin reach
+--    wearing an appeal's name — and admin reach has its own four functions,
+--    its own flag and its own trail rows.
+--
+-- 🔑 NO connect.caller_may_write() GATE, deliberately. Reading is not a power
+--    over anyone; the judgement already made for get_mod_queue and the four
+--    admin mirrors, and recorded in check:write-access 111's own comment. A
+--    suspended moderator who can still look but cannot act is the correct
+--    shape, and the gate sits on uphold_appeal / reject_appeal where the acting
+--    happens.
+--
+-- 🔴 ONE POST. Not the thread, not the feed, not the roster. If this ever grows
+--    a second query the call in the spec was wrong — see §8 anti-goal 3.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION civic_spaces.appeal_read_post(p_appeal_id uuid)
+RETURNS TABLE (post_id uuid, title text, body text, created_at timestamptz)
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_target       text;
+  v_action       text;
+  v_status       text;
+  v_community_id uuid;
+  v_post_id      uuid;
+BEGIN
+  IF NOT civic_spaces.is_moderator() THEN
+    RAISE EXCEPTION 'forbidden';
+  END IF;
+
+  -- ⚠ READ THE THREE FACTS, THEN JUDGE THEM — never filter in the WHERE and
+  --   cast in the same SELECT. `target_id` is TEXT and a member removal holds a
+  --   user id there, so `target_id::uuid` evaluated beside the action filter is
+  --   an invalid-input error rather than a refusal, on exactly the input this
+  --   function exists to refuse.
+  SELECT al.target_id, al.action, a.status, al.community_id
+    INTO v_target, v_action, v_status, v_community_id
+    FROM civic_spaces.appeals a
+    JOIN civic_spaces.action_log al ON al.id = a.action_log_id
+   WHERE a.id = p_appeal_id;
+
+  IF v_target IS NULL
+     OR v_status <> 'pending'
+     OR v_action <> 'community_remove_post' THEN
+    RAISE EXCEPTION 'forbidden';
+  END IF;
+
+  v_post_id := v_target::uuid;
+
+  -- 🔴 LOG, THEN RETURN. The admin mirrors' rule: a client that abandons the
+  --    request mid-stream has still left the trace, and the trace is what makes
+  --    the reach legitimate rather than merely available.
+  --
+  -- 🔑 UNCONDITIONAL. No `IF NOT EXISTS` day-collapse: that is what admin_read
+  --    and queue_read do, for a reason that does not apply here (an admin can
+  --    flood a History by navigating; this is one press against one post). A
+  --    collapse would hide a second moderator reading the same evidence.
+  INSERT INTO civic_spaces.action_log (moderator_id, action, target_type, target_id, community_id)
+  VALUES (civic_spaces.current_user_id(), 'appeal_read', 'post', v_target, v_community_id);
+
+  RETURN QUERY
+  SELECT p.id, p.title, p.body, p.created_at
+    FROM civic_spaces.posts p
+   WHERE p.id = v_post_id;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION civic_spaces.appeal_read_post(uuid) FROM PUBLIC, anon;
+GRANT  EXECUTE ON FUNCTION civic_spaces.appeal_read_post(uuid) TO authenticated;
+
+DO $verify$
+BEGIN
+  IF has_function_privilege('anon', 'civic_spaces.appeal_read_post(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'anon can execute appeal_read_post — the REVOKE did not take';
+  END IF;
+  IF NOT has_function_privilege('authenticated', 'civic_spaces.appeal_read_post(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'authenticated cannot execute appeal_read_post — the GRANT did not take';
+  END IF;
+END;
+$verify$;
+
 COMMIT;
