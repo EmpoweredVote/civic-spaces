@@ -1,4 +1,4 @@
-import type { SliceType, SliceInfo, CommunityInfo, PostWithAuthor, BoostedPostWithAuthor, ConnectedProfile, ReplyWithAuthor } from '../types/database'
+import type { SliceType, SliceInfo, CommunityInfo, PostWithAuthor, BoostedPostWithAuthor, ConnectedProfile, ReplyWithAuthor, PendingInvite } from '../types/database'
 import type { PoliticianFlatRecord } from '../types/representatives'
 import type { CompassTopic, CompassAnswer } from '../types/compass'
 import type { ElectionRecord } from '../hooks/useNextElection'
@@ -1500,4 +1500,47 @@ export const MOCK_ADMIN_COMMUNITIES: AdminCommunityRow[] = [
     moderatorCount: 1,
     createdAt: '2026-12-29T00:00:00Z',
   })),
+]
+
+/**
+ * Pending invitations for the dev id — Phase 20-02 plan 2.
+ *
+ * 🔴 THREE FIXTURES, AT ONE, TWO AND THREE MODERATORS, deliberately. The
+ * invitation card's byline is generated (`moderatorByline`), and the plural case
+ * is LIVE today — EV Volunteer Team has two moderators. A fixture set that only
+ * ever exercised the singular case would let the two- and three-name forms ship
+ * unseen by anyone driving the app on a fresh clone, which is
+ * `feedback_assertions_that_pass_on_one_case` in fixture form.
+ *
+ * ⚠ These names are invented people, not members. Never copy a real member's
+ * profile into a fixture.
+ */
+export const MOCK_PENDING_INVITES: PendingInvite[] = [
+  {
+    inviteId: 'mock-invite-1',
+    communityId: 'mock-community-neighbourhood',
+    communityName: 'Neighbourhood Association',
+    communityTagline: 'Block captains, street trees and the parking survey',
+    moderatorNames: ['Ada Fairweather'],
+    inviterName: 'Ada Fairweather',
+    createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+  },
+  {
+    inviteId: 'mock-invite-2',
+    communityId: 'mock-community-library',
+    communityName: 'Library Friends',
+    communityTagline: null,
+    moderatorNames: ['Grace Okonkwo', 'Idris Bell'],
+    inviterName: 'Grace Okonkwo',
+    createdAt: new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString(),
+  },
+  {
+    inviteId: 'mock-invite-3',
+    communityId: 'mock-community-watershed',
+    communityName: 'Watershed Council',
+    communityTagline: 'Upstream of everyone',
+    moderatorNames: ['Edsger Lund', 'Mira Castellanos', 'Tomas Reyes'],
+    inviterName: 'Mira Castellanos',
+    createdAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
+  },
 ]

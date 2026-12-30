@@ -1974,6 +1974,46 @@ check(
     '          the invite lets an invite sent before a type change be accepted after it.',
 )
 
+// ── 107  The roster is an ATTRIBUTION read (Phase 20-02 plan 2) ──────────────
+//
+// 🔴 §8.8: "A moderator must see every member in order to remove one, suspended
+// members included." The roster must NOT go through `discoverable_members` and
+// must NOT filter on is_suspended. The invite SEARCH is the opposite and stays
+// on that RPC (C3) — the two sit on opposite sides of the same distinction.
+//
+// 🔴 THIS GUARD READS THE SQL, NOT THE HOOK, AND THAT IS THE POINT. Guard 82
+// enumerates files that read `connected_profiles` directly or call
+// `discoverable_members`; `useCommunityRoster` does neither, because the names
+// are resolved inside the DEFINER. So 82 cannot see this reader at all, and
+// adding it to 82's ROLE map would make that guard fail as "classified but not
+// found". The decision moved into SQL, so the check moves with it.
+
+check(
+  107,
+  'community_roster is an attribution read: no discoverable_members, no suspension filter',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261229020200_roster_and_appointment.sql', import.meta.url),
+        'utf8',
+      )
+    } catch {
+      return false
+    }
+    const i = sql.indexOf('FUNCTION civic_spaces.community_roster')
+    if (i < 0) return false
+    // The body ends at the next CREATE OR REPLACE, or at the REVOKE block.
+    const rest = sql.slice(i)
+    const end = rest.indexOf('CREATE OR REPLACE FUNCTION', 10)
+    const body = (end > 0 ? rest.slice(0, end) : rest).replace(/^\s*--.*$/gm, '')
+    return !/discoverable_members/.test(body) && !/is_suspended/.test(body)
+  })(),
+  'a suspension filter here takes a suspended member off the roster, which is the one\n' +
+    '          list a moderator needs them on in order to act. Routing it through\n' +
+    '          discoverable_members does the same thing by another route.',
+)
+
 // ── Result ───────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed} PASS, ${failed} FAIL`)
