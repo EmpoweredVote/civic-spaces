@@ -416,6 +416,8 @@ const MOCK_FEDERAL_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-08T16:00:00.000Z',
     updated_at: '2026-04-08T16:00:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('CivicParticipant'),
   },
   {
@@ -429,6 +431,8 @@ const MOCK_FEDERAL_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-05T14:00:00.000Z',
     updated_at: '2026-04-05T14:00:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('Kades'),
   },
   {
@@ -442,6 +446,8 @@ const MOCK_FEDERAL_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-06T09:30:00.000Z',
     updated_at: '2026-04-06T09:30:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('MonroeNeighbor'),
   },
   {
@@ -455,6 +461,8 @@ const MOCK_FEDERAL_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-07T18:15:00.000Z',
     updated_at: '2026-04-07T18:15:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('CivicParticipant'),
   },
 ]
@@ -476,6 +484,8 @@ const MOCK_STATE_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-10T13:00:00.000Z',
     updated_at: '2026-04-10T13:00:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('StateWatcher'),
   },
   {
@@ -489,6 +499,8 @@ const MOCK_STATE_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-11T10:00:00.000Z',
     updated_at: '2026-04-11T10:00:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('CivicSpacesTeam'),
   },
 ]
@@ -505,6 +517,8 @@ const MOCK_COUNTY_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-12T15:00:00.000Z',
     updated_at: '2026-04-12T15:00:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('CountyNeighbor'),
   },
 ]
@@ -521,6 +535,8 @@ const MOCK_CITY_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-13T09:00:00.000Z',
     updated_at: '2026-04-13T09:00:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('LocalNeighbor'),
   },
 ]
@@ -545,6 +561,8 @@ const MOCK_FEDERAL_SIBLING_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-06T12:00:00.000Z',
     updated_at: '2026-04-06T12:00:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('SecondShardMember'),
   },
 ]
@@ -581,6 +599,8 @@ const MOCK_CITY_SIBLING_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-14T10:30:00.000Z',
     updated_at: '2026-04-14T10:30:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('SecondCityShardMember'),
   },
   {
@@ -594,6 +614,8 @@ const MOCK_CITY_SIBLING_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-14T11:15:00.000Z',
     updated_at: '2026-04-14T11:15:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('SecondCityShardMember'),
   },
 ]
@@ -665,6 +687,8 @@ const MOCK_PUBLIC_POSTS: PostWithAuthor[] = [
     created_at: '2026-10-28T15:30:00.000Z',
     updated_at: '2026-10-28T15:30:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('RiverwardResident'),
   },
   {
@@ -680,6 +704,8 @@ const MOCK_PUBLIC_POSTS: PostWithAuthor[] = [
     created_at: '2026-10-27T11:05:00.000Z',
     updated_at: '2026-10-27T11:05:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: { display_name: 'QuietCorner', avatar_url: null },
   },
   {
@@ -693,6 +719,8 @@ const MOCK_PUBLIC_POSTS: PostWithAuthor[] = [
     created_at: '2026-10-26T08:40:00.000Z',
     updated_at: '2026-10-26T08:40:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: { display_name: 'Unknown', avatar_url: null },
   },
 ]

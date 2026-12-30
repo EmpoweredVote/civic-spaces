@@ -2193,6 +2193,47 @@ check(
       '          moderator keeps the power unless the function refuses in its own body.')
 }
 
+// ── 112  The record cannot hold a reasonless removal (Phase 20-02 plan 3) ───
+//
+// 🔴 §2.1: "a prose field nobody was forced to fill is a blank row with a
+// timestamp, and no jury can read it." The required reason is the substrate a
+// Community Council would later read, so the requirement lives in a CHECK
+// CONSTRAINT rather than only in the two removal functions: a function is ONE
+// writer and the table is EVERY writer, including the next one somebody adds.
+//
+// `subject_named` is the second half. Whether a removal named the person it was
+// about is decided from roster_visibility AT THE MOMENT OF REMOVAL and stored --
+// never derived at render from the community's CURRENT setting, or flipping
+// roster_visibility to 'members' retroactively names everyone removed while it
+// was 'anonymous', to the whole community, about people who had no say in it.
+
+check(
+  112,
+  'the TABLE refuses a reasonless removal, and records whether it named its subject',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261230000000_the_record.sql', import.meta.url),
+        'utf8',
+      ).replace(/^\s*--.*$/gm, '')
+    } catch {
+      // Absent reads as empty, which fails below rather than throwing and taking
+      // the whole run with it.
+      return false
+    }
+    return (
+      /action_log_removal_needs_a_reason/.test(sql) &&
+      /action_log_member_removal_records_naming/.test(sql) &&
+      /community_remove_post/.test(sql) &&
+      /community_remove_member/.test(sql)
+    )
+  })(),
+  'a removal with no reason breaks the invitation card\'s own promise -- "Every removal\n' +
+    '          is shown to members, with the reason" -- and leaves a Council a timestamp to\n' +
+    '          read. The CHECK is what makes it impossible rather than merely discouraged.',
+)
+
 // ── Result ───────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed} PASS, ${failed} FAIL`)

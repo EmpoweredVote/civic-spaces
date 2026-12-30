@@ -98,6 +98,19 @@ export interface Post {
   created_at: string
   updated_at: string
   is_deleted: boolean
+  /**
+   * 🔴 THE THIRD STATE. `is_deleted` alone cannot tell an author withdrawing
+   * their own words from an authority taking them down — `useDeletePost` sets
+   * exactly the bit `mod_action`'s remove branch sets. A removal sets this too.
+   *
+   * NULL on every post removed before 20261230000000, deliberately and with no
+   * backfill: those rows carry no actor and no reason, so a marker drawn from
+   * them would render an accusation with a blank subject. `src/lib/tombstone.ts`
+   * is the only thing that may read these two; never branch on them inline.
+   */
+  removed_by: string | null
+  /** Set with `removed_by` and never without it (CHECK `posts_removal_is_whole`). */
+  reason_key: string | null
 }
 
 export interface Reply {
@@ -203,6 +216,17 @@ export type NotificationEventType =
   | 'friend_accepted'
   | 'warn'
   | 'community_invite'
+  // ── Phase 20-02 plan 3 ──────────────────────────────────────────────────
+  // 🔑 THREE, not the two §8.4 names. Its list leaves the REMOVAL notification
+  // §8.4 itself requires with no type of its own, and `warn` cannot serve it:
+  // assertion 110 lists `warn` TERMINAL precisely because it has no destination,
+  // and this one's whole job is to carry an Appeal action.
+  /** To the person a removal happened to — a post or a membership, with the reason. */
+  | 'moderation_removed'
+  /** To the appellant, upheld or rejected. */
+  | 'appeal_decided'
+  /** To the moderator who was overruled, and why. */
+  | 'moderation_reversed'
 
 /** A row of `civic_spaces.community_invites`, as a moderator reads it. */
 export interface CommunityInvite {
@@ -303,16 +327,50 @@ export interface ModQueueItem {
   priority: 'high' | 'normal'
 }
 
+/** What `mod_action` may be asked to do. Unchanged — the platform's four. */
 export type ModAction = 'remove' | 'dismiss' | 'warn' | 'suspend'
+
+/**
+ * Everything the ONE trail can record (C6, §8.4, §8.5). Wider than `ModAction`
+ * because a community moderator's removals, an EV admin's reads and an appeal's
+ * two outcomes all land in the same table — anti-goal: "a second audit trail."
+ */
+export type LoggedAction =
+  | ModAction
+  | 'community_remove_post'
+  | 'community_remove_member'
+  | 'admin_read'
+  | 'queue_read'
+  | 'appeal_upheld'
+  | 'appeal_rejected'
 
 export interface ActionLogEntry {
   id: string
   moderator_id: string
-  action: ModAction
-  target_type: 'post' | 'user'
+  action: LoggedAction
+  target_type: 'post' | 'reply' | 'user' | 'community'
   target_id: string
   flag_ids: string[]
+  /**
+   * The prose half of a reason. 🔑 There is no `reason_note` column: `mod_action`
+   * already wrote `notes`, and a second prose column gives a reason two places to
+   * hide and a Community Council two columns to read.
+   */
   notes: string | null
+  /** NULL for a platform action; the community for everything a moderator does inside one. */
+  community_id: string | null
+  /**
+   * Required by CHECK for the two removal actions, NULL for everything else.
+   * 🔴 Resolve it WITHOUT filtering `is_active` — a retired reason must keep
+   * resolving for the rows already filed under it (§8.7).
+   */
+  reason_key: string | null
+  /**
+   * Whether this removal may name its subject: `roster_visibility = 'members'`
+   * **as it was at the moment of removal**. Stored, never re-derived, so flipping
+   * that setting cannot retroactively name someone removed under the other one.
+   */
+  subject_named: boolean | null
   created_at: string
 }
 

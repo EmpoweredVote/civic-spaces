@@ -107,6 +107,15 @@ function author(row: { author_display_name: string; author_avatar_url: string | 
  * 🔴 `is_deleted: false` is a fact, not a guess: every public RPC filters
  * `is_deleted = false` before returning, so a row that reached here is not deleted.
  * `edit_history` is left UNDEFINED rather than `[]` — see the type's own note.
+ *
+ * 🔴 `removed_by: null` is a fact for the SAME REASON, and it is the one that
+ * carries a decision. Tombstones are MEMBERS-ONLY (§8.4, Chris 2026-12-29:
+ * "members-only tombstones for now"), so a removed post is ABSENT to a public
+ * reader rather than present as a marker naming a moderator — which is why the
+ * filter above is load-bearing and `check:anon-read` asserts it. If these ever
+ * become non-null here, tombstones have been opened to the open internet, and
+ * that direction cannot be walked back: a moderator's name, once published, stays
+ * published.
  */
 export function mapPublicPostRow(row: PublicFeedRow | PublicPostRow): PostWithAuthor {
   return {
@@ -119,6 +128,8 @@ export function mapPublicPostRow(row: PublicFeedRow | PublicPostRow): PostWithAu
     created_at: row.created_at,
     updated_at: row.updated_at,
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author(row),
   }
 }
