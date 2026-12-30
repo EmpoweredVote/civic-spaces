@@ -56,3 +56,5 @@ refusal-shots/
 # local moderation + upgrade-prompt visual check output (scripts/shoot-mod.mjs)
 mod-shots*/
 admin-shots*/
+invite-shots*/
+manage-shots*/

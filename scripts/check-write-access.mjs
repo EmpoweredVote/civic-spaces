@@ -95,6 +95,7 @@ import {
 import { communityTabKey, parseCommunityTab, resolveOwnTab } from '../src/lib/communityTabs.ts'
 import { buildSliceRecord } from '../src/lib/sliceRecord.ts'
 import { pickerOptions, resolveReasonLabel } from '../src/lib/moderationReasons.ts'
+import { CARD_COPY, moderatorByline } from '../src/lib/invitationCard.ts'
 import { canRetryWrite, isWriteRefusal, TestAccountWriteError, writeErrorMessage } from '../src/lib/writeErrors.ts'
 import { isWriteRefused, noteWriteError, resetWriteRefused } from '../src/lib/writeRefusal.ts'
 
@@ -1834,6 +1835,306 @@ check(
     /useInfiniteQuery/.test(src) && /admin_list_communities/.test(src),
     'useAdminCommunities.ts is missing, or no longer contains useInfiniteQuery and an\n' +
       '          admin_list_communities call. 100 is asserting about the wrong file.')
+}
+
+// ── 102-104  The invitation card (Phase 20-02 plan 2) ────────────────────────
+//
+// 🔴 THIS IS THE ONE STRING IN THE DESIGN THAT CANNOT BE REVISED LATER, and not
+// because it is hard to edit: changing it changes the terms on people who already
+// accepted on the strength of it. Chris chose the full-terms form on 2026-12-29
+// over two shorter drafts, and edited it. Design §8.3.
+//
+// Same precedent as 49a/49b: the copy lives in a pure module so a check can reach
+// it. A sentence inlined in JSX is a sentence no check can reach, which is exactly
+// how replyClosedFallbackSentence drifted and told a member on the FEED that
+// replying was unavailable.
+
+check(
+  102,
+  "the invitation card's headings and both moderation bullets are Chris's words, verbatim",
+  CARD_COPY.whoCanRead === 'WHO CAN READ THIS' &&
+    CARD_COPY.whoCant === "WHO CAN'T" &&
+    CARD_COPY.howModerationWorks === 'HOW MODERATION WORKS' &&
+    CARD_COPY.moderationBullets[0] === 'Moderators can remove posts and remove members' &&
+    CARD_COPY.moderationBullets[1] === 'Every removal is shown to members, with the reason' &&
+    CARD_COPY.profileLine === 'Your membership stays off your profile unless you turn it on.' &&
+    // 🔴 `evAdminsBullet` CARRIES NO QUALIFIER, and that is the single most
+    //    deliberate edit on this card. An earlier draft read "EV admins —
+    //    recorded each time"; Chris cut it because it "wasn't very clearly
+    //    explained". Unpinned, anyone could restore it and every check would
+    //    stay green while the terms changed.
+    CARD_COPY.evAdminsBullet === 'EV admins' &&
+    CARD_COPY.cantBullets.length === 1 &&
+    CARD_COPY.cantBullets[0] === 'Everyone else, signed in or not' &&
+    CARD_COPY.link === 'How communities work' &&
+    CARD_COPY.accept === 'Accept' &&
+    CARD_COPY.decline === 'Decline',
+  'this copy is the terms people accept on. Changing it changes the terms for\n' +
+    '          everyone who already did. The moderation block states the power and the\n' +
+    "          transparency TOGETHER — the reach is not worth stating without the check on\n" +
+    '          it, and the check is not credible without the reach.',
+)
+
+check(
+  103,
+  'the moderator byline is GENERATED at 0, 1, 2 and 3+ moderators',
+  moderatorByline([]) === 'Moderated by this community' &&
+    moderatorByline(['Ada']) === 'Moderated by Ada' &&
+    moderatorByline(['Ada', 'Grace']) === 'Moderated by Ada and Grace' &&
+    moderatorByline(['Ada', 'Grace', 'Edsger']) === 'Moderated by Ada and 2 others',
+  'the plural case is LIVE in EV Volunteers today (two moderators), so a byline that\n' +
+    '          only ever sees one is an assertion that passes on the one case that works.\n' +
+    '          The zero case is a community whose moderators have all left: it must not\n' +
+    '          render "Moderated by" and then nothing.',
+)
+
+check(
+  104,
+  'no person or community display name is a literal in the card module',
+  (() => {
+    const src = readFileSync(new URL('../src/lib/invitationCard.ts', import.meta.url), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '')
+    return !/Kades|chrisandrewsedu|Braver\s*Angels|EV\s*Volunteer/i.test(src)
+  })(),
+  'guard 92 forbids a COMMUNITY display name in src/; a PERSON\'s name is the same\n' +
+    '          rule (design §8.3: "no name is a literal in src/"). Every name on this card —\n' +
+    '          the byline, the community, the A1 notice — arrives as an argument.',
+)
+
+// ── 105  The invite notification type (Phase 20-02 plan 2) ───────────────────
+//
+// 🔴 TWO COPIES THAT MUST AGREE, and unlike the moderation vocabulary this one is
+// CORRECTLY two copies. `NotificationEventType` stays a TypeScript union where
+// `FlagCategory` was widened to `string` in plan 1, and the two cases are
+// opposites: a moderation reason is DATA a super-admin adds as a row, while an
+// event type needs a render branch in NotificationItem.tsx to mean anything, so a
+// value with no branch is a bug the union correctly refuses. Do not "finish plan
+// 1's job" by widening this one — a notification written with a type the client
+// cannot render is a blank row in the bell.
+
+check(
+  105,
+  "NotificationEventType, the migration's CHECK and NotificationItem all know 'community_invite'",
+  (() => {
+    const ts = readFileSync(new URL('../src/types/database.ts', import.meta.url), 'utf8')
+    const item = readFileSync(new URL('../src/components/NotificationItem.tsx', import.meta.url), 'utf8')
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261229020000_community_invites.sql', import.meta.url),
+        'utf8',
+      )
+    } catch {
+      // Absent reads as empty, which fails below rather than throwing and taking
+      // the whole run with it.
+    }
+    return /'community_invite'/.test(ts) && /'community_invite'/.test(sql) && /'community_invite'/.test(item)
+  })(),
+  "the CHECK constraint, the union and the render branch are three places one event\n" +
+    '          type has to exist. Two of three ships a notification nobody can read.',
+)
+
+// ── 106  The A1 gate (Phase 20-02 plan 2) ────────────────────────────────────
+//
+// 🔴 C10, AND IT IS A CORRECTNESS REQUIREMENT, NOT A PREFERENCE. The ev-accounts
+// engine reconciles the volunteer roster on EVERY /assign, deleting a membership
+// whose role grant is absent and re-inserting it where it is present. So against
+// a community whose slice is still `volunteer`, an accepted invite is SILENTLY
+// DELETED on the invitee's next /assign — and later, a removal is silently undone
+// AFTER it has already been announced with a reason attached. A member would be
+// told they were removed, and still be in the room.
+//
+// Both membership writers must refuse, server-side. The UI notice is a courtesy;
+// this is the gate.
+
+check(
+  106,
+  'both membership writers gate on the slice actually being a community (C10)',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261229020100_invite_lifecycle.sql', import.meta.url),
+        'utf8',
+      ).replace(/^\s*--.*$/gm, '')
+    } catch {
+      return false
+    }
+    const bodies = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
+    const writers = bodies.filter((b) =>
+      /^\s*civic_spaces\.(invite_to_community|accept_community_invite)\b/.test(b),
+    )
+    // 🔴 ASSERT THE GATE, NOT ONE PHRASING OF IT. The plan's draft of this check
+    // looked for the literal `slice_type = 'community'`; the implementation reads
+    // the type into a variable so it can tell "no such community" from "wrong
+    // type" and give different errors. A guard pinned to a spelling fails on
+    // correct code and passes on a comment, so it asserts the three things that
+    // have to be present together: the column is read, the refusal is raised, and
+    // it is raised with the sentence a moderator can act on.
+    return (
+      writers.length === 2 &&
+      writers.every(
+        (b) =>
+          /slice_type/.test(b) &&
+          /this community is still managed elsewhere/.test(b),
+      )
+    )
+  })(),
+  "invite_to_community and accept_community_invite must BOTH check it. Gating only\n" +
+    '          the invite lets an invite sent before a type change be accepted after it.',
+)
+
+// ── 107  The roster is an ATTRIBUTION read (Phase 20-02 plan 2) ──────────────
+//
+// 🔴 §8.8: "A moderator must see every member in order to remove one, suspended
+// members included." The roster must NOT go through `discoverable_members` and
+// must NOT filter on is_suspended. The invite SEARCH is the opposite and stays
+// on that RPC (C3) — the two sit on opposite sides of the same distinction.
+//
+// 🔴 THIS GUARD READS THE SQL, NOT THE HOOK, AND THAT IS THE POINT. Guard 82
+// enumerates files that read `connected_profiles` directly or call
+// `discoverable_members`; `useCommunityRoster` does neither, because the names
+// are resolved inside the DEFINER. So 82 cannot see this reader at all, and
+// adding it to 82's ROLE map would make that guard fail as "classified but not
+// found". The decision moved into SQL, so the check moves with it.
+
+check(
+  107,
+  'community_roster is an attribution read: no discoverable_members, no suspension filter',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261229020200_roster_and_appointment.sql', import.meta.url),
+        'utf8',
+      )
+    } catch {
+      return false
+    }
+    const i = sql.indexOf('FUNCTION civic_spaces.community_roster')
+    if (i < 0) return false
+    // The body ends at the next CREATE OR REPLACE, or at the REVOKE block.
+    const rest = sql.slice(i)
+    const end = rest.indexOf('CREATE OR REPLACE FUNCTION', 10)
+    const body = (end > 0 ? rest.slice(0, end) : rest).replace(/^\s*--.*$/gm, '')
+    return !/discoverable_members/.test(body) && !/is_suspended/.test(body)
+  })(),
+  'a suspension filter here takes a suspended member off the roster, which is the one\n' +
+    '          list a moderator needs them on in order to act. Routing it through\n' +
+    '          discoverable_members does the same thing by another route.',
+)
+
+// ── 108-109  The roster's pagination (Phase 20-02 plan 2) ────────────────────
+//
+// 🔴 THE SAME SHAPE AS 85 AND 100, AND IT BREAKS THE SAME WAY. The roster pages
+// on slice_members and resolves profiles alongside, so "a short page is the last
+// page" measured on the mapped array ends the list at the first row anything
+// shortened. Page on what the paged query READ — `fetched` — which is why
+// community_roster returns it at all (§8.6).
+{
+  let src = ''
+  try {
+    src = readFileSync(new URL('../src/hooks/useCommunityRoster.ts', import.meta.url), 'utf8')
+  } catch {
+    // Absent reads as empty; 109 is what makes that a FAIL rather than a pass.
+  }
+
+  check(108, 'useCommunityRoster pages on what the query READ (fetched), not on the row count',
+    /lastPage\.fetched\s*<\s*PAGE_LIMIT/.test(src) && !/lastPage\.rows\.length/.test(src),
+    `fetched-rule ${/lastPage\.fetched\s*<\s*PAGE_LIMIT/.test(src)}, length-rule present ${/lastPage\.rows\.length/.test(src)}\n` +
+      '          A length-based rule stops the roster at the first page anything shortened,\n' +
+      '          hiding every member after it — the exact failure 85 was written for.')
+
+  check(109, 'CONTROL: that file really is the roster hook (an empty file would pass 108)',
+    /useInfiniteQuery/.test(src) && /community_roster/.test(src),
+    'useCommunityRoster.ts is missing, or no longer contains useInfiniteQuery and a\n' +
+      '          community_roster call. 108 is asserting about the wrong file.')
+}
+
+// ── 110  Every notification type can be ACTED ON, not just rendered ──────────
+//
+// 🔴 A RENDER BRANCH IS NOT A DESTINATION. `community_invite` had a branch in
+// NotificationItem and none in NotificationList's tap handler, so the bell said
+// "Ada invited you to X", the row went from bold to normal on tap, and nothing
+// happened — on the one notification whose entire job is to make someone go
+// somewhere. The route existed and nothing linked to it; the harness reached it
+// with page.goto and so could not see the gap.
+//
+// This asserts the pair for every type: a type the client can receive must have
+// somewhere to send the reader, or be deliberately listed as terminal.
+
+{
+  const item = readFileSync(new URL('../src/components/NotificationItem.tsx', import.meta.url), 'utf8')
+  const list = readFileSync(new URL('../src/components/NotificationList.tsx', import.meta.url), 'utf8')
+  const types = readFileSync(new URL('../src/types/database.ts', import.meta.url), 'utf8')
+
+  const union = types.match(/export type NotificationEventType =([\s\S]*?)\n\n/)?.[1] ?? ''
+  const declared = [...union.matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
+
+  // `warn` is terminal ON PURPOSE: it reports a moderator decision about the
+  // reader's own post and there is no surface to open for it yet. Listed, not
+  // inferred, so adding a type never lands here silently.
+  const TERMINAL = ['warn']
+
+  const unroutable = declared.filter((t) => !TERMINAL.includes(t) && !list.includes(`'${t}'`))
+  const unrendered = declared.filter((t) => !item.includes(`'${t}'`))
+
+  check(110, `every notification type is both rendered and routable (${declared.length} declared)`,
+    declared.length >= 5 && unroutable.length === 0 && unrendered.length === 0,
+    `${unroutable.length ? `NO TAP DESTINATION: ${unroutable.join(', ')}\n          The bell shows it, the reader taps it, and nothing happens.\n          ` : ''}` +
+      `${unrendered.length ? `NO RENDER BRANCH: ${unrendered.join(', ')} — a blank row in the bell.\n          ` : ''}` +
+      `${declared.length < 5 ? 'the union did not parse; this assertion proved nothing.' : ''}`)
+}
+
+// ── 111  The suspension gate reaches the new DEFINERs ────────────────────────
+//
+// 🔴 THE TWELFTH PATH (20261213000000 §"no policy can reach it"). These
+// functions are SECURITY DEFINER owned by `postgres`, which holds BYPASSRLS, so
+// their bodies run with all thirteen RESTRICTIVE suspension policies SKIPPED.
+// The gate has to be a line inside the function — which is exactly what
+// 20261229000000 added to `mod_action`, and what every moderator-power function
+// added since has to carry too.
+//
+// Scenario this exists for: a moderator is suspended for harassment inside a
+// community, and still removes the co-moderator who reported them, revokes
+// their invites, and invites two allies. Nothing refuses.
+//
+// ⚠ `leave_community` is deliberately NOT in this list — see the ledger. Leaving
+//   is not a power over anyone else, and a suspended member who wants out of a
+//   room should not be held in it.
+
+{
+  const GATED = [
+    'invite_to_community',
+    'accept_community_invite',
+    'revoke_community_invite',
+    'appoint_community_moderator',
+    'remove_community_moderator',
+    'set_moderator_can_invite',
+  ]
+  const sql = ['20261229020100_invite_lifecycle', '20261229020200_roster_and_appointment']
+    .map((f) => {
+      try {
+        return readFileSync(new URL(`../supabase/migrations/${f}.sql`, import.meta.url), 'utf8')
+      } catch {
+        return ''
+      }
+    })
+    .join('\n')
+    .replace(/^\s*--.*$/gm, '')
+
+  const bodies = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
+  const missing = GATED.filter((name) => {
+    const body = bodies.find((b) => new RegExp(`^\\s*civic_spaces\\.${name}\\b`).test(b))
+    return !body || !/connect\.caller_may_write\(\)/.test(body)
+  })
+
+  check(111, `every new moderator-power DEFINER calls connect.caller_may_write() (${GATED.length} checked)`,
+    bodies.length > 0 && missing.length === 0,
+    `${missing.length ? `NOT GATED: ${missing.join(', ')}\n          ` : ''}` +
+      'these run with every RESTRICTIVE suspension policy skipped, so a suspended\n' +
+      '          moderator keeps the power unless the function refuses in its own body.')
 }
 
 // ── Result ───────────────────────────────────────────────────────────────────

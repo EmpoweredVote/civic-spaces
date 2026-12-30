@@ -4,11 +4,13 @@ import AppShell from './components/AppShell'
 import ProfilePage from './components/ProfilePage'
 import AccountsExplainer from './components/AccountsExplainer'
 import AdminConsole from './components/AdminConsole'
+import InvitationsPage from './components/InvitationsPage'
 
 function AppContent() {
   const [isProfileRoute] = useRoute('/profile/:userId')
   const [isAccountsRoute] = useRoute('/accounts')
   const [isAdminRoute] = useRoute('/admin')
+  const [isInvitationsRoute] = useRoute('/invitations')
 
   return (
     <>
@@ -30,8 +32,14 @@ function AppContent() {
       <Route path="/admin">
         <AdminConsole />
       </Route>
+      {/* Invitations. A full screen, because these are terms someone is agreeing
+          to rather than a notice to glance at — see InvitationsPage. It hides
+          the shell for the same reason the routes above do. */}
+      <Route path="/invitations">
+        <InvitationsPage />
+      </Route>
       <div
-        style={{ display: isProfileRoute || isAccountsRoute || isAdminRoute ? 'none' : undefined }}
+        style={{ display: isProfileRoute || isAccountsRoute || isAdminRoute || isInvitationsRoute ? 'none' : undefined }}
         className="flex flex-col min-h-screen"
       >
         <AppShell />
