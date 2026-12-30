@@ -1857,7 +1857,18 @@ check(
     CARD_COPY.howModerationWorks === 'HOW MODERATION WORKS' &&
     CARD_COPY.moderationBullets[0] === 'Moderators can remove posts and remove members' &&
     CARD_COPY.moderationBullets[1] === 'Every removal is shown to members, with the reason' &&
-    CARD_COPY.profileLine === 'Your membership stays off your profile unless you turn it on.',
+    CARD_COPY.profileLine === 'Your membership stays off your profile unless you turn it on.' &&
+    // 🔴 `evAdminsBullet` CARRIES NO QUALIFIER, and that is the single most
+    //    deliberate edit on this card. An earlier draft read "EV admins —
+    //    recorded each time"; Chris cut it because it "wasn't very clearly
+    //    explained". Unpinned, anyone could restore it and every check would
+    //    stay green while the terms changed.
+    CARD_COPY.evAdminsBullet === 'EV admins' &&
+    CARD_COPY.cantBullets.length === 1 &&
+    CARD_COPY.cantBullets[0] === 'Everyone else, signed in or not' &&
+    CARD_COPY.link === 'How communities work' &&
+    CARD_COPY.accept === 'Accept' &&
+    CARD_COPY.decline === 'Decline',
   'this copy is the terms people accept on. Changing it changes the terms for\n' +
     '          everyone who already did. The moderation block states the power and the\n' +
     "          transparency TOGETHER — the reach is not worth stating without the check on\n" +
@@ -2039,6 +2050,91 @@ check(
     /useInfiniteQuery/.test(src) && /community_roster/.test(src),
     'useCommunityRoster.ts is missing, or no longer contains useInfiniteQuery and a\n' +
       '          community_roster call. 108 is asserting about the wrong file.')
+}
+
+// ── 110  Every notification type can be ACTED ON, not just rendered ──────────
+//
+// 🔴 A RENDER BRANCH IS NOT A DESTINATION. `community_invite` had a branch in
+// NotificationItem and none in NotificationList's tap handler, so the bell said
+// "Ada invited you to X", the row went from bold to normal on tap, and nothing
+// happened — on the one notification whose entire job is to make someone go
+// somewhere. The route existed and nothing linked to it; the harness reached it
+// with page.goto and so could not see the gap.
+//
+// This asserts the pair for every type: a type the client can receive must have
+// somewhere to send the reader, or be deliberately listed as terminal.
+
+{
+  const item = readFileSync(new URL('../src/components/NotificationItem.tsx', import.meta.url), 'utf8')
+  const list = readFileSync(new URL('../src/components/NotificationList.tsx', import.meta.url), 'utf8')
+  const types = readFileSync(new URL('../src/types/database.ts', import.meta.url), 'utf8')
+
+  const union = types.match(/export type NotificationEventType =([\s\S]*?)\n\n/)?.[1] ?? ''
+  const declared = [...union.matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
+
+  // `warn` is terminal ON PURPOSE: it reports a moderator decision about the
+  // reader's own post and there is no surface to open for it yet. Listed, not
+  // inferred, so adding a type never lands here silently.
+  const TERMINAL = ['warn']
+
+  const unroutable = declared.filter((t) => !TERMINAL.includes(t) && !list.includes(`'${t}'`))
+  const unrendered = declared.filter((t) => !item.includes(`'${t}'`))
+
+  check(110, `every notification type is both rendered and routable (${declared.length} declared)`,
+    declared.length >= 5 && unroutable.length === 0 && unrendered.length === 0,
+    `${unroutable.length ? `NO TAP DESTINATION: ${unroutable.join(', ')}\n          The bell shows it, the reader taps it, and nothing happens.\n          ` : ''}` +
+      `${unrendered.length ? `NO RENDER BRANCH: ${unrendered.join(', ')} — a blank row in the bell.\n          ` : ''}` +
+      `${declared.length < 5 ? 'the union did not parse; this assertion proved nothing.' : ''}`)
+}
+
+// ── 111  The suspension gate reaches the new DEFINERs ────────────────────────
+//
+// 🔴 THE TWELFTH PATH (20261213000000 §"no policy can reach it"). These
+// functions are SECURITY DEFINER owned by `postgres`, which holds BYPASSRLS, so
+// their bodies run with all thirteen RESTRICTIVE suspension policies SKIPPED.
+// The gate has to be a line inside the function — which is exactly what
+// 20261229000000 added to `mod_action`, and what every moderator-power function
+// added since has to carry too.
+//
+// Scenario this exists for: a moderator is suspended for harassment inside a
+// community, and still removes the co-moderator who reported them, revokes
+// their invites, and invites two allies. Nothing refuses.
+//
+// ⚠ `leave_community` is deliberately NOT in this list — see the ledger. Leaving
+//   is not a power over anyone else, and a suspended member who wants out of a
+//   room should not be held in it.
+
+{
+  const GATED = [
+    'invite_to_community',
+    'accept_community_invite',
+    'revoke_community_invite',
+    'appoint_community_moderator',
+    'remove_community_moderator',
+    'set_moderator_can_invite',
+  ]
+  const sql = ['20261229020100_invite_lifecycle', '20261229020200_roster_and_appointment']
+    .map((f) => {
+      try {
+        return readFileSync(new URL(`../supabase/migrations/${f}.sql`, import.meta.url), 'utf8')
+      } catch {
+        return ''
+      }
+    })
+    .join('\n')
+    .replace(/^\s*--.*$/gm, '')
+
+  const bodies = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
+  const missing = GATED.filter((name) => {
+    const body = bodies.find((b) => new RegExp(`^\\s*civic_spaces\\.${name}\\b`).test(b))
+    return !body || !/connect\.caller_may_write\(\)/.test(body)
+  })
+
+  check(111, `every new moderator-power DEFINER calls connect.caller_may_write() (${GATED.length} checked)`,
+    bodies.length > 0 && missing.length === 0,
+    `${missing.length ? `NOT GATED: ${missing.join(', ')}\n          ` : ''}` +
+      'these run with every RESTRICTIVE suspension policy skipped, so a suspended\n' +
+      '          moderator keeps the power unless the function refuses in its own body.')
 }
 
 // ── Result ───────────────────────────────────────────────────────────────────

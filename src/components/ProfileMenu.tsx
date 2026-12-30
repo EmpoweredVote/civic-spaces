@@ -1,6 +1,9 @@
 import { useState, useRef, useEffect } from 'react'
 import { toast } from 'sonner'
+import { useLocation } from 'wouter'
 import { signOut } from '../lib/auth'
+import { useAuth } from '../hooks/useAuth'
+import { useMyInvites } from '../hooks/useMyInvites'
 
 interface ProfileMenuProps {
   isAuthenticated: boolean
@@ -12,6 +15,10 @@ interface ProfileMenuProps {
 export function ProfileMenu({ isAuthenticated, isLoading = false, loginUrl }: ProfileMenuProps) {
   const [open, setOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
+  const [, navigate] = useLocation()
+  const { userId } = useAuth()
+  const { invites } = useMyInvites(isAuthenticated ? userId : null)
+  const inviteCount = invites.length
 
   async function handleSignOut() {
     setSigningOut(true)
@@ -70,6 +77,30 @@ export function ProfileMenu({ isAuthenticated, isLoading = false, loginUrl }: Pr
               </svg>
               <span>Account Settings</span>
             </a>
+            {/* 🔴 THE ONLY WAY IN WITHOUT A NOTIFICATION. `/invitations` shipped
+                as a route nothing linked to: the bell's tap handler had no
+                branch for `community_invite` and no menu carried it, so the
+                card was reachable only by typing the URL. The harness used
+                page.goto and could not see that. The count is shown when there
+                is one, because an empty menu item invites no one to look. */}
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                navigate('/invitations')
+              }}
+              className="w-full flex items-center gap-3 px-4 py-3 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3 8l9 6 9-6M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+              </svg>
+              <span>Invitations</span>
+              {inviteCount > 0 && (
+                <span className="ml-auto rounded-full bg-brand-btn px-2 py-0.5 text-xs font-semibold text-white">
+                  {inviteCount}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={handleSignOut}

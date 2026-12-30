@@ -9,6 +9,15 @@ export const PAGE_LIMIT = 50
 interface RosterPage {
   rows: RosterMember[]
   /**
+   * 🔴 COMMUNITY-WIDE, from the server. The client used to derive this by
+   * filtering the LOADED, SEARCH-FILTERED rows, so typing a name into the roster
+   * box made a three-moderator community report one and disable "Step down"
+   * with a sentence that was untrue. §8.6's rule -- derive from what the query
+   * read, never from what survived a filter -- applies to a count as much as to
+   * a page.
+   */
+  moderatorCount: number
+  /**
    * 🔴 WHAT THE PAGED QUERY READ, not what survived anything. This is the only
    * honest input to "is there another page" — see check:write-access 85, where
    * paging on a filtered length stopped the member directory at the first
@@ -51,7 +60,11 @@ export function useCommunityRoster(
         )
         const offset = pageParam as number
         const rows = all.slice(offset, offset + PAGE_LIMIT)
-        return { rows, fetched: rows.length }
+        return {
+          rows,
+          fetched: rows.length,
+          moderatorCount: MOCK_ROSTER.filter((m) => m.isModerator).length,
+        }
       }
 
       const { data, error } = await supabase
@@ -78,6 +91,7 @@ export function useCommunityRoster(
         })),
         // Every row carries the same `fetched`; an empty page means zero read.
         fetched: Number(raw[0]?.fetched ?? raw.length),
+        moderatorCount: Number(raw[0]?.moderator_count ?? 0),
       }
     },
   })

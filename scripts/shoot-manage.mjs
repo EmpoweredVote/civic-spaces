@@ -31,6 +31,11 @@ mkdirSync('manage-shots', { recursive: true })
 
 const MODERATED = 'mock-community-ev-volunteers'   // isModerator: true, slice_type volunteer
 const UNMODERATED = 'mock-community-braver-angels' // isModerator: false
+// 🔴 community-typed AND moderated -- the arm that was missing. Between the two
+// above, every ENABLED membership control was exercised in NO arm: the first is
+// A1-disabled throughout, the second has no Manage tab at all. ALL PASS was
+// silent about every control that will be used on day one.
+const LIVE = 'mock-community-neighbourhood-live'
 
 const VIEWPORTS = [
   { name: 'desktop', width: 1440, height: 1000 },
@@ -117,6 +122,46 @@ for (const scheme of SCHEMES) {
     say(manage2 === 0, `${tag}: no Manage tab in a community the viewer does not moderate`,
       `counted ${manage2} — the control proving the tab is gated at all.`)
     await page2.close()
+
+    // ---- the ENABLED arm -------------------------------------------------
+    const page3 = await open(context, LIVE)
+
+    const notice3 = await page3.locator('[data-testid="managed-elsewhere"]:visible').count()
+    say(notice3 === 0, `${tag}: no A1 notice on a community-typed community`,
+      'the gate must not fire where membership really is ours to move.')
+
+    const leave3 = page3.getByRole('button', { name: /leave this community/i })
+    say(await leave3.isEnabled(), `${tag}: Leave is ENABLED on a community-typed community`,
+      'this is the arm the first two fixtures could not reach.')
+
+    const invite3 = page3.getByLabel('Search members to invite')
+    say(await invite3.isEnabled(), `${tag}: the invite search is ENABLED there`,
+      'disabled here would mean nobody can be invited to a real community.')
+
+    // The appoint flow: the irreversibility has to be in the CONFIRM step,
+    // not a tooltip (design §8.3).
+    const makeMod = page3.getByRole('button', { name: /^make moderator$/i }).first()
+    say(await makeMod.count() > 0, `${tag}: non-moderator members offer "Make moderator"`,
+      'with 51 fixture members and 2 moderators there must be some.')
+    if (await makeMod.count()) {
+      await makeMod.click()
+      await page3.waitForTimeout(150)
+      const body3 = await page3.locator('body').innerText()
+      say(/Only\s+another moderator can undo this/i.test(body3),
+        `${tag}: the confirm step states the irreversibility`,
+        'handing someone the keys is not something to learn about by hovering.')
+      say(await page3.getByRole('button', { name: /^confirm$/i }).count() === 1,
+        `${tag}: a Confirm step exists rather than a bare click`, 'appointing is one click away otherwise.')
+      await page3.getByRole('button', { name: /^cancel$/i }).first().click()
+    }
+
+    // The governance panel is a MEMBER surface, not only an invite one.
+    const gov = await page3.locator('h2:visible', { hasText: 'How communities work' }).count()
+    say(gov === 1, `${tag}: "How communities work" renders for a member`,
+      'design §8.1 lists it beside Invitations and Leave -- a member surface.')
+
+    await page3.screenshot({ path: `manage-shots/manage-live-${scheme}-${vp.name}.png`, fullPage: true })
+    await page3.close()
 
     await context.close()
   }

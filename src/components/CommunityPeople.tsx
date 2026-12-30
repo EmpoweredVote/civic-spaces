@@ -48,7 +48,19 @@ export default function CommunityPeople({
 
   const members = roster.data?.pages.flatMap((p) => p.rows) ?? []
   const sent = invites.data?.pages.flatMap((p) => p.rows) ?? []
-  const moderatorCount = members.filter((m) => m.isModerator).length
+  // 🔴 FROM THE SERVER, community-wide. Deriving it from `members` counted only
+  //    the LOADED, SEARCH-FILTERED rows, so typing a name into the roster box
+  //    made a three-moderator community report one and disabled "Step down"
+  //    with a sentence that was simply untrue.
+  // Pending to the top; the rest keep their recency order behind them.
+  const ordered = [...sent].sort((a, b) => {
+    if (a.status === b.status) return 0
+    if (a.status === 'pending') return -1
+    if (b.status === 'pending') return 1
+    return 0
+  })
+
+  const moderatorCount = roster.data?.pages[0]?.moderatorCount ?? 0
 
   const fail = (e: Error) => toast.error(e.message || 'That did not go through.')
 
@@ -109,11 +121,17 @@ export default function CommunityPeople({
         <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
           Invitations sent
         </h3>
+        {/* 🔴 PENDING FIRST, ALWAYS. The list is ordered created_at DESC and
+            capped at a page, so a community that has sent 60 invites -- 45 of
+            them declined or revoked -- could push an early PENDING invite past
+            row 50, and the Revoke button exists only on rows that render. An
+            invite nobody can revoke is the one state this surface must not
+            reach. */}
         {sent.length === 0 ? (
           <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">None yet.</p>
         ) : (
           <ul className="mt-2 divide-y divide-gray-100 dark:divide-gray-800">
-            {sent.map((i) => (
+            {ordered.map((i) => (
               <li key={i.inviteId} className="flex items-center justify-between gap-3 py-2 text-sm">
                 <span className="text-gray-800 dark:text-gray-200">{i.inviteeName}</span>
                 <span className="flex items-center gap-3">
@@ -133,6 +151,16 @@ export default function CommunityPeople({
               </li>
             ))}
           </ul>
+        )}
+        {invites.hasNextPage && (
+          <button
+            type="button"
+            onClick={() => void invites.fetchNextPage()}
+            disabled={invites.isFetchingNextPage}
+            className="mt-3 rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+          >
+            {invites.isFetchingNextPage ? 'Loading…' : 'Show more'}
+          </button>
         )}
       </section>
 

@@ -7,6 +7,7 @@ import {
   moderatorByline,
 } from '../lib/invitationCard'
 import { useInviteActions } from '../hooks/useMyInvites'
+import HowCommunitiesWork from './HowCommunitiesWork'
 import type { PendingInvite } from '../types/database'
 
 /**
@@ -100,7 +101,7 @@ export default function InvitationCard({ invite }: { invite: PendingInvite }) {
         {CARD_COPY.link} {showGovernance ? '↑' : '→'}
       </button>
 
-      {showGovernance && <GovernanceDetail moderatorNames={invite.moderatorNames} />}
+      {showGovernance && <HowCommunitiesWork moderatorNames={invite.moderatorNames} className="mt-4" />}
 
       <div className="mt-6 flex flex-wrap gap-3">
         <button
@@ -129,42 +130,5 @@ export default function InvitationCard({ invite }: { invite: PendingInvite }) {
         </button>
       </div>
     </article>
-  )
-}
-
-/**
- * "How communities work", inline rather than a route.
- *
- * 🔴 THE FOUR WORDS CHRIS CUT FROM THE CARD LIVE HERE. An earlier draft of the
- * card read "EV admins — recorded each time"; he cut it on 2026-12-29 because
- * "recorded each time wasn't very clearly explained." The logging was NOT cut —
- * design §8.5 is unchanged. What was cut is four words trying to carry it on a
- * card with no room to explain them, and this is the room.
- *
- * ⚠ This is the MINIMAL version. It carries the three things that are true
- * today: who moderates here, who can read, and what an admin read records. The
- * removal trail is plan 3's, and is deliberately absent rather than stubbed —
- * an empty "nothing has been removed" list would be true now and would quietly
- * become a lie the day removal ships.
- */
-function GovernanceDetail({ moderatorNames }: { moderatorNames: string[] }) {
-  return (
-    <div className="mt-4 space-y-3 rounded-lg bg-gray-50 p-4 text-sm text-gray-700 dark:bg-gray-800/60 dark:text-gray-300">
-      <p>
-        {moderatorByline(moderatorNames)}. Moderators are members of this community who can
-        remove posts and remove members. Every removal is shown to members, with the reason
-        given for it.
-      </p>
-      <p>
-        Empowered.vote administrators can read inside this community. That is how a report
-        about a moderator can be looked into at all — a space where only its own moderators
-        could see would leave a member with nowhere to appeal to.
-      </p>
-      <p>
-        When an administrator reads inside a community, the fact that they did is recorded:
-        who read, which community, and when. The record is kept so that the reach can be
-        reviewed rather than taken on trust.
-      </p>
-    </div>
   )
 }

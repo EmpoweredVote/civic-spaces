@@ -68,7 +68,8 @@ import { CivicSpacesMark } from './CivicSpacesMark'
 import type { TabKey, GeoTabKey, SliceType, SliceInfo, CommunityInfo } from '../types/database'
 import { parseCommunityTab, isCommunityTab } from '../lib/communityTabs'
 import { useCommunities } from '../hooks/useCommunities'
-import CommunityManage from './CommunityManage'
+import CommunityManage from './CommunityManage'
+import CommunityGovernance from './CommunityGovernance'
 import type { ExploreTopic } from '../types/explore'
 import type { ComponentProps } from 'react'
 
@@ -2490,6 +2491,18 @@ export default function AppShell() {
                             🔴 Hiding it is courtesy, not authorisation: every
                             call it makes is re-checked inside its own DEFINER
                             under current_user_id(). */}
+                        {/* 🔴 FOR EVERY MEMBER, not only moderators. Design §8.1
+                            lists "How communities work" beside Invitations and
+                            Leave -- a MEMBER surface. It shipped as a private
+                            function inside InvitationCard, so someone who
+                            accepted and later wanted to re-read the terms had
+                            nowhere to go: the card was gone. */}
+                        {!activePostIds[activeTab] && (
+                          <CommunityGovernance
+                            communityId={activeCommunity.id}
+                            userId={userId}
+                          />
+                        )}
                         {activeCommunity.isModerator && !activePostIds[activeTab] && (
                           <CommunityManage
                             community={activeCommunity}

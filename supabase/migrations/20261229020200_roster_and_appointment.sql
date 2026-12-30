@@ -75,6 +75,15 @@ BEGIN
   ) INTO v_is_mod;
 
   IF v_is_mod THEN
+    -- 🔴 LOCK THE SET BEFORE COUNTING IT. A bare count is read-then-branch-then-
+    --    delete, and two moderators leaving at the same moment both read 2, both
+    --    pass the test, and both delete DIFFERENT rows -- no lock conflict, no
+    --    error, and the community lands on ZERO moderators: the exact state the
+    --    RED probe measured before this guard existed. FOR UPDATE makes the
+    --    second transaction wait and re-read 1.
+    PERFORM 1 FROM civic_spaces.community_moderators
+      WHERE community_id = p_community_id FOR UPDATE;
+
     SELECT count(*) INTO v_mods
       FROM civic_spaces.community_moderators WHERE community_id = p_community_id;
 
@@ -110,7 +119,14 @@ CREATE OR REPLACE FUNCTION civic_spaces.community_roster(
     joined_at    timestamptz,
     is_moderator boolean,
     can_invite   boolean,
-    fetched      integer
+    fetched      integer,
+    -- 🔴 COMMUNITY-WIDE, not "how many moderators are on this page". The client
+    --    was deriving it from the loaded, SEARCH-FILTERED rows, so typing a name
+    --    into the roster box made a three-moderator community report one and
+    --    disable "Step down" with a sentence that was simply untrue. §8.6's rule
+    --    -- derive from what the query read, never from what survived a filter --
+    --    applies to a count as much as to a page.
+    moderator_count integer
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -122,15 +138,24 @@ DECLARE
   v_limit    integer := least(greatest(coalesce(p_limit, 50), 1), 200);
   v_offset   integer := greatest(coalesce(p_offset, 0), 0);
   v_term     text    := nullif(btrim(coalesce(p_search, '')), '');
+  v_visibility text;
+  v_is_mod   boolean;
 BEGIN
-  SELECT c.slice_id INTO v_slice_id
+  SELECT c.slice_id, c.roster_visibility INTO v_slice_id, v_visibility
     FROM civic_spaces.communities c WHERE c.id = p_community_id;
 
   IF v_slice_id IS NULL THEN
     RAISE EXCEPTION 'forbidden';
   END IF;
 
-  -- A member of this community, a moderator of it, or any platform moderator.
+  -- 🔴 roster_visibility IS ENFORCED HERE, and its default is the CLOSED one.
+  --    20261227000000 documents the column as "anonymous (default) = nobody but
+  --    a moderator; members = any member", and both alpha communities carry the
+  --    default. A roster readable by any member of an 'anonymous' community is
+  --    the §8.8 anti-goal exactly: "for the PTA case that is a list of parents at
+  --    a named school". The Manage tab is moderator-gated on screen, but hiding
+  --    is courtesy -- this function is the authorisation, and anyone can call an
+  --    RPC from a console.
   --
   -- 🔴 EVERY TABLE REFERENCE IN THIS FUNCTION IS ALIASED, and that is not style.
   --    `RETURNS TABLE (user_id text, …)` declares OUT parameters, so inside the
@@ -139,15 +164,23 @@ BEGIN
   --    user_id is ambiguous" at CALL time, not at CREATE time. Measured here on
   --    2026-12-29: the function created cleanly and every caller failed. Nothing
   --    short of running it finds this.
-  IF NOT EXISTS (
-        SELECT 1 FROM civic_spaces.slice_members sm
-         WHERE sm.slice_id = v_slice_id AND sm.user_id = v_caller
-      )
-     AND NOT EXISTS (
-        SELECT 1 FROM civic_spaces.moderators m WHERE m.user_id = v_caller
-      )
-  THEN
-    RAISE EXCEPTION 'forbidden';
+  v_is_mod := EXISTS (
+    SELECT 1 FROM civic_spaces.community_moderators cm
+     WHERE cm.community_id = p_community_id AND cm.user_id = v_caller
+  ) OR EXISTS (
+    SELECT 1 FROM civic_spaces.moderators m WHERE m.user_id = v_caller
+  );
+
+  IF NOT v_is_mod THEN
+    -- A plain member reads the roster only where the community publishes it.
+    IF v_visibility IS DISTINCT FROM 'members'
+       OR NOT EXISTS (
+            SELECT 1 FROM civic_spaces.slice_members sm
+             WHERE sm.slice_id = v_slice_id AND sm.user_id = v_caller
+          )
+    THEN
+      RAISE EXCEPTION 'forbidden';
+    END IF;
   END IF;
 
   RETURN QUERY
@@ -173,7 +206,9 @@ BEGIN
                     WHERE cm.community_id = p_community_id AND cm.user_id = pg.uid), false),
          -- `fetched`: what the paged query READ, before anything else happened to
          -- the rows. The only honest input to "is there another page" (§8.6).
-         (SELECT count(*)::integer FROM page)
+         (SELECT count(*)::integer FROM page),
+         (SELECT count(*)::integer FROM civic_spaces.community_moderators cmc
+           WHERE cmc.community_id = p_community_id)
     FROM page pg
    ORDER BY pg.dn, pg.uid;
 END;
@@ -209,6 +244,14 @@ BEGIN
       )
      AND NOT EXISTS (SELECT 1 FROM civic_spaces.moderators WHERE user_id = v_caller)
   THEN
+    RAISE EXCEPTION 'forbidden';
+  END IF;
+
+  -- Suspension gate (20261213000000). THE TWELFTH PATH: DEFINER owned by
+  -- postgres (BYPASSRLS), so every RESTRICTIVE suspension policy is skipped in
+  -- this body and the gate has to be a line inside it. Same generic message as
+  -- the authority check, so the error discloses no account standing.
+  IF NOT connect.caller_may_write() THEN
     RAISE EXCEPTION 'forbidden';
   END IF;
 
@@ -249,12 +292,25 @@ BEGIN
     RAISE EXCEPTION 'forbidden';
   END IF;
 
+  -- Suspension gate (20261213000000). THE TWELFTH PATH: DEFINER owned by
+  -- postgres (BYPASSRLS), so every RESTRICTIVE suspension policy is skipped in
+  -- this body and the gate has to be a line inside it. Same generic message as
+  -- the authority check, so the error discloses no account standing.
+  IF NOT connect.caller_may_write() THEN
+    RAISE EXCEPTION 'forbidden';
+  END IF;
+
   IF NOT EXISTS (
     SELECT 1 FROM civic_spaces.community_moderators
      WHERE community_id = p_community_id AND user_id = p_user_id
   ) THEN
     RAISE EXCEPTION 'forbidden';
   END IF;
+
+  -- 🔴 Lock before counting -- see leave_community. Two moderators removing each
+  --    other at the same moment would otherwise both read 2 and both succeed.
+  PERFORM 1 FROM civic_spaces.community_moderators
+    WHERE community_id = p_community_id FOR UPDATE;
 
   SELECT count(*) INTO v_mods
     FROM civic_spaces.community_moderators WHERE community_id = p_community_id;
@@ -291,6 +347,24 @@ BEGIN
     RAISE EXCEPTION 'forbidden';
   END IF;
 
+  -- Suspension gate (20261213000000). THE TWELFTH PATH: DEFINER owned by
+  -- postgres (BYPASSRLS), so every RESTRICTIVE suspension policy is skipped in
+  -- this body and the gate has to be a line inside it. Same generic message as
+  -- the authority check, so the error discloses no account standing.
+  IF NOT connect.caller_may_write() THEN
+    RAISE EXCEPTION 'forbidden';
+  END IF;
+
+  -- 🔴 A MODERATOR MAY NOT SET THEIR OWN can_invite, or the gate is decorative:
+  --    whoever turned it off is one call away from being overruled by the person
+  --    they turned it off for. A PLATFORM moderator may, because their authority
+  --    does not come from the community_moderators row being edited.
+  IF p_user_id = v_caller
+     AND NOT EXISTS (SELECT 1 FROM civic_spaces.moderators m WHERE m.user_id = v_caller)
+  THEN
+    RAISE EXCEPTION 'another moderator has to change your own invite permission';
+  END IF;
+
   UPDATE civic_spaces.community_moderators
      SET can_invite = coalesce(p_can_invite, false)
    WHERE community_id = p_community_id AND user_id = p_user_id;
@@ -303,8 +377,60 @@ END;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- 3b. The moderator byline, for a MEMBER.
+--
+--    🔴 WHY THIS IS NOT THE ROSTER. community_roster now honours
+--       roster_visibility, so a member of an 'anonymous' community cannot read
+--       it -- and community_moderators_select_own returns only the caller's own
+--       row. Without this, someone who accepted an invitation could no longer
+--       see who moderates the space, though the invitation card had told them
+--       before they joined. That is backwards.
+--    🔑 It discloses strictly LESS than the card already does to a NON-member:
+--       names only, no ids, no membership, no counts of anyone else.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION civic_spaces.community_moderator_names(
+    p_community_id uuid
+) RETURNS text[]
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_caller   text := civic_spaces.current_user_id();
+  v_slice_id uuid;
+BEGIN
+  SELECT c.slice_id INTO v_slice_id
+    FROM civic_spaces.communities c WHERE c.id = p_community_id;
+
+  IF v_slice_id IS NULL THEN
+    RAISE EXCEPTION 'forbidden';
+  END IF;
+
+  IF NOT EXISTS (
+        SELECT 1 FROM civic_spaces.slice_members sm
+         WHERE sm.slice_id = v_slice_id AND sm.user_id = v_caller
+      )
+     AND NOT EXISTS (SELECT 1 FROM civic_spaces.moderators m WHERE m.user_id = v_caller)
+  THEN
+    RAISE EXCEPTION 'forbidden';
+  END IF;
+
+  RETURN COALESCE(
+    (SELECT array_agg(p.display_name ORDER BY cm.granted_at, p.display_name)
+       FROM civic_spaces.community_moderators cm
+       JOIN civic_spaces.connected_profiles p ON p.user_id = cm.user_id
+      WHERE cm.community_id = p_community_id),
+    ARRAY[]::text[]
+  );
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- 4. 🔴 C5: revoke beside the CREATEs.
 -- ---------------------------------------------------------------------------
+REVOKE EXECUTE ON FUNCTION civic_spaces.community_moderator_names(uuid) FROM PUBLIC, anon;
+GRANT  EXECUTE ON FUNCTION civic_spaces.community_moderator_names(uuid) TO authenticated;
+
 REVOKE EXECUTE ON FUNCTION civic_spaces.leave_community(uuid) FROM PUBLIC, anon;
 GRANT  EXECUTE ON FUNCTION civic_spaces.leave_community(uuid) TO authenticated;
 
@@ -328,6 +454,7 @@ DECLARE
   v_sig  text;
   v_sigs text[] := ARRAY[
     'civic_spaces.leave_community(uuid)',
+    'civic_spaces.community_moderator_names(uuid)',
     'civic_spaces.community_roster(uuid, text, integer, integer)',
     'civic_spaces.appoint_community_moderator(uuid, text)',
     'civic_spaces.remove_community_moderator(uuid, text)',

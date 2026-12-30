@@ -302,6 +302,8 @@ export const MOCK_SLICES: Partial<Record<SliceType, SliceInfo>> = {
  * TYPE and holds one row per type, so a second community would overwrite the first.
  * It reaches the shell through MOCK_SLICES_BY_ID, the way a real one does.
  */
+export const MOCK_LIVE_COMMUNITY_SLICE_ID = `${MOCK_ID_PREFIX}slice-neighbourhood`
+
 const MOCK_BRAVER_ANGELS_SLICE: SliceInfo = {
   id: `${MOCK_ID_PREFIX}community-braver-angels`,
   sliceType: 'community',
@@ -311,10 +313,29 @@ const MOCK_BRAVER_ANGELS_SLICE: SliceInfo = {
   photoUrl: null,
 }
 
+/**
+ * 🔴 THE FIXTURE THE HARNESS NEEDED. The other two communities are "moderated but
+ * volunteer-typed" (every membership control disabled by the A1 gate) and
+ * "community-typed but not moderated" (no Manage tab at all), so between them the
+ * ENABLED invite search, Invite, Revoke, Leave and the appoint/confirm flow were
+ * exercised in NO arm. 40/40 PASS was silent about every control that will be used
+ * on day one. This one is community-typed AND moderated, which is what Braver
+ * Angels is.
+ */
+const MOCK_LIVE_COMMUNITY_SLICE: SliceInfo = {
+  id: MOCK_LIVE_COMMUNITY_SLICE_ID,
+  sliceType: 'community',
+  geoid: 'NEIGHBOURHOOD_ASSOCIATION',
+  memberCount: 51,
+  siblingIndex: 1,
+  photoUrl: null,
+}
+
 /** Every fixture slice keyed by id — what `buildSliceRecord` returns for a real member. */
 export const MOCK_SLICES_BY_ID: Partial<Record<string, SliceInfo>> = {
   ...Object.fromEntries(Object.values(MOCK_SLICES).map((slice) => [slice.id, slice])),
   [MOCK_BRAVER_ANGELS_SLICE.id]: MOCK_BRAVER_ANGELS_SLICE,
+  [MOCK_LIVE_COMMUNITY_SLICE.id]: MOCK_LIVE_COMMUNITY_SLICE,
 }
 
 /**
@@ -352,6 +373,15 @@ export const MOCK_COMMUNITIES: CommunityInfo[] = [
     tagline: 'Where the Empowered.vote volunteer team plans, shares updates and asks for help',
     // EV's own favicon, served from /public — what the migration seeds for this row.
     iconUrl: '/favicon.png',
+    isModerator: true,
+  },
+  {
+    id: 'mock-community-neighbourhood-live',
+    sliceId: `${MOCK_ID_PREFIX}slice-neighbourhood`,
+    slug: 'neighbourhood-association',
+    name: 'Neighbourhood Association',
+    tagline: 'Block captains, street trees and the parking survey',
+    iconUrl: null,
     isModerator: true,
   },
 ]

@@ -114,3 +114,38 @@ export function moderatorByline(names: readonly string[]): string {
 export function managedElsewhereNotice(communityName: string): string {
   return `${communityName} is still managed by the accounts system. Membership here moves once that changes.`
 }
+
+/**
+ * "How communities work" — the page the card links to, and a surface a member
+ * keeps after they accept.
+ *
+ * 🔴 THIS COPY LIVES HERE FOR THE SAME REASON THE CARD'S DOES. The first version
+ * of it was three paragraphs inline in `InvitationCard.tsx`, six lines below the
+ * canonical bullets, PARAPHRASING both of them with four words added — in a
+ * component whose own docblock says it writes no copy of its own. That is
+ * `replyClosedFallbackSentence` again: prose inline in JSX is prose no check can
+ * reach, and two statements of one rule drift apart silently.
+ *
+ * 🔴 THE MODERATION SENTENCE REUSES `moderationBullets` VERBATIM rather than
+ * restating them, so there is exactly one copy of what a moderator can do and
+ * what is shown to members. Guard 102 pins the bullets; this reuses them.
+ *
+ * 🔴 IT IS WHERE "recorded each time" WENT. Chris cut those four words from the
+ * card on 2026-12-29 — "recorded each time wasn't very clearly explained" — and
+ * the logging was NOT cut with them (design §8.5). The third paragraph is the
+ * explanation the card had no room for.
+ */
+export const GOVERNANCE_COPY = {
+  heading: 'How communities work',
+
+  moderation: (byline: string) =>
+    `${byline}. Moderators are members of this community. ${CARD_COPY.moderationBullets[0]}; ${
+      CARD_COPY.moderationBullets[1].charAt(0).toLowerCase() + CARD_COPY.moderationBullets[1].slice(1)
+    }.`,
+
+  adminRead:
+    'Empowered.vote administrators can read inside this community. That is how a report about a moderator can be looked into at all — a space where only its own moderators could see would leave a member with nowhere to appeal to.',
+
+  recorded:
+    'When an administrator reads inside a community, the fact that they did is recorded: who read, which community, and when. The record is kept so that the reach can be reviewed rather than taken on trust.',
+} as const

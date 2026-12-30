@@ -56,6 +56,16 @@ BEGIN
     RAISE EXCEPTION 'forbidden';
   END IF;
 
+  -- Suspension gate (20261213000000). THE TWELFTH PATH: this function is
+  -- SECURITY DEFINER owned by postgres, which holds BYPASSRLS, so its body runs
+  -- with all thirteen RESTRICTIVE suspension policies SKIPPED. The gate has to be
+  -- a line inside the function -- the same line 20261229000000 added to
+  -- mod_action. Same generic message as the authority check above, on purpose: a
+  -- distinct one would disclose the caller's account standing.
+  IF NOT connect.caller_may_write() THEN
+    RAISE EXCEPTION 'forbidden';
+  END IF;
+
   SELECT s.id, s.slice_type INTO v_slice_id, v_type
     FROM civic_spaces.communities c
     JOIN civic_spaces.slices s ON s.id = c.slice_id
@@ -80,10 +90,14 @@ BEGIN
     RAISE EXCEPTION 'that member does not exist';
   END IF;
 
-  -- 🔴 ALREADY A MEMBER. Without this the obvious path writes a SECOND
-  --    slice_members row and the member counts twice in the roster and in every
-  --    count derived from it. There is no unique constraint on
-  --    (user_id, slice_id) to catch it.
+  -- 🔴 ALREADY A MEMBER -- a NAMED error, not a constraint violation.
+  --    ⚠ An earlier version of this comment claimed there was no unique
+  --      constraint on (user_id, slice_id). That was FALSE:
+  --      slice_members_user_slice_key has existed since 20260327000001. So a
+  --      double membership was never reachable, and the real value of this check
+  --      is that a moderator reads "already a member" instead of a raw 23505.
+  --      Recorded because the false version would have justified deleting both
+  --      this check and the belt-and-braces one in accept_community_invite.
   IF EXISTS (
     SELECT 1 FROM civic_spaces.slice_members
      WHERE slice_id = v_slice_id AND user_id = p_invitee_id
@@ -116,7 +130,6 @@ DECLARE
   v_community_id uuid;
   v_slice_id     uuid;
   v_type         text;
-  v_suspended    boolean;
 BEGIN
   -- 🔴 THE WHOLE TRANSITION IS ONE STATEMENT. `status = 'pending'` lives in the
   --    WHERE clause, not in an IF above it: two concurrent accepts both pass a
@@ -145,13 +158,14 @@ BEGIN
 
   -- 🔴 SUSPENDED ACCOUNTS CANNOT ACCEPT. `discoverable_members` hides a suspended
   --    account from SEARCH, which says nothing about an invite that already
-  --    exists — it may have been sent before the suspension. This function is a
-  --    DEFINER and may read is_suspended; a client may not (C4), which is exactly
-  --    why the check has to live here.
-  SELECT is_suspended INTO v_suspended
-    FROM civic_spaces.connected_profiles WHERE user_id = v_caller;
-
-  IF v_suspended IS TRUE THEN
+  --    exists — it may have been sent before the suspension.
+  --    ⚠ This asks connect.caller_may_write(), NOT our own is_suspended mirror.
+  --      Our account_standing is a DISPLAY COPY written after connect's inside a
+  --      try/catch that never rethrows, so it is sound when true and unreliable
+  --      when false. connect's table is the fact. This function is also the
+  --      twelfth path -- DEFINER owned by postgres, BYPASSRLS, every RESTRICTIVE
+  --      suspension policy skipped -- so the gate must be a line in the body.
+  IF NOT connect.caller_may_write() THEN
     RAISE EXCEPTION 'forbidden';
   END IF;
 
@@ -221,6 +235,16 @@ BEGIN
       )
      AND NOT EXISTS (SELECT 1 FROM civic_spaces.moderators WHERE user_id = v_caller)
   THEN
+    RAISE EXCEPTION 'forbidden';
+  END IF;
+
+  -- Suspension gate (20261213000000). THE TWELFTH PATH: this function is
+  -- SECURITY DEFINER owned by postgres, which holds BYPASSRLS, so its body runs
+  -- with all thirteen RESTRICTIVE suspension policies SKIPPED. The gate has to be
+  -- a line inside the function -- the same line 20261229000000 added to
+  -- mod_action. Same generic message as the authority check above, on purpose: a
+  -- distinct one would disclose the caller's account standing.
+  IF NOT connect.caller_may_write() THEN
     RAISE EXCEPTION 'forbidden';
   END IF;
 
