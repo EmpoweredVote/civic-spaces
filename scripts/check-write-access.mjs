@@ -2687,6 +2687,94 @@ check(
     '          in one function -- a client that receives the row has already received it.',
 )
 
+// ── 123  Every action_log action has a sentence a member can read ───────────
+//
+// 🔴 A NEW ACTION IS SILENT AT A MEMBER. `historyLine`'s default branch returns
+// "A moderation action was recorded" -- correct as a floor, useless as a report
+// -- so widening the action CHECK and forgetting the sentence leaves a
+// community's History affirming that SOMETHING happened and naming nothing. The
+// surface whose whole job is scrutiny degrades to a row count, and nothing goes
+// red.
+//
+// This is assertion 110's shape pointed at the History instead of the bell: 110
+// pins every notification type to a render branch AND a tap destination; this
+// pins every action value to a sentence. The History has no tap destination, so
+// there is only the one half.
+//
+// 🔑 THE `>= 10` TERM IS THE CONTROL AND IT IS NOT PADDING. A parse that found
+// nothing -- a renamed constraint, a reformatted CHECK, a file moved -- would
+// satisfy "every action has a sentence" vacuously and go on passing forever.
+// That is guard 92's two-spellings failure and guard 99's two-filename
+// allowlist, and the only thing that catches it is a floor under the count.
+
+{
+  const FILES = [
+    '20261230000000_the_record.sql',
+    // Plan 20-03 task 1. Absent until it is written, and read as '' until then —
+    // which is what makes step 2 of that task a real control run.
+    '20261230000800_appeal_read.sql',
+  ]
+  const sql = FILES.map((f) => {
+    try {
+      return readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), 'utf8')
+    } catch {
+      return ''
+    }
+  })
+    .join('\n')
+    .replace(/^\s*--.*$/gm, '')
+
+  // 🔴 THE LAST DEFINITION WINS, in file order, because a later migration DROPs
+  // the constraint and re-adds it. Reading the first would assert about a
+  // constraint that is no longer on the table.
+  const blocks = [...sql.matchAll(/ADD CONSTRAINT action_log_action_check\s+CHECK\s*\(\s*action IN \(([\s\S]*?)\)\s*\)/g)]
+  const last = blocks.length ? blocks[blocks.length - 1][1] : ''
+  const actions = [...last.matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
+
+  let history = ''
+  try {
+    history = readFileSync(new URL('../src/lib/communityHistory.ts', import.meta.url), 'utf8')
+  } catch { /* absent reads as empty and fails below */ }
+
+  // 🔴 FOUR ACTIONS CANNOT REACH THIS SURFACE, and they are LISTED rather than
+  // inferred -- 110's TERMINAL rule, for the same reason: a rule ("anything
+  // older than plan 3") readmits the next one silently. `mod_action` writes
+  // these four and does NOT write `community_id`, and `community_history`
+  // selects `WHERE al.community_id = p_community_id`, so such a row is not in
+  // any community's History to be rendered. Giving them sentences would put
+  // four dead branches in a file whose every branch is otherwise load-bearing.
+  const MOD_ACTION_ONLY = ['remove', 'dismiss', 'warn', 'suspend']
+
+  // ...AND THE PREMISE IS CHECKED, because it is the whole of the exclusion. If
+  // mod_action ever starts carrying community_id, those rows appear in a
+  // community's History the same day and this list becomes four silent
+  // fall-throughs on the platform's own removals.
+  let modAction = ''
+  try {
+    modAction = readFileSync(
+      new URL('../supabase/migrations/20261229000000_mod_action_suspends_the_member.sql', import.meta.url),
+      'utf8',
+    ).replace(/^\s*--.*$/gm, '')
+  } catch { /* absent reads as empty, and the premise check below fails */ }
+  const modInsert = modAction.match(/INSERT INTO civic_spaces\.action_log\s*\(([^)]*)\)/)?.[1] ?? ''
+  const premiseHolds = modInsert.length > 0 && !/community_id/.test(modInsert)
+
+  const unrendered = actions
+    .filter((a) => !MOD_ACTION_ONLY.includes(a))
+    .filter((a) => !history.includes(`case '${a}':`))
+
+  check(
+    123,
+    `every action_log action that can reach a community's History has a sentence (${actions.length} declared, ${MOD_ACTION_ONLY.length} excluded)`,
+    actions.length >= 10 && unrendered.length === 0 && premiseHolds,
+    `${unrendered.length ? `NO SENTENCE: ${unrendered.join(', ')}\n          ` : ''}` +
+      `${actions.length < 10 ? `PARSED ONLY ${actions.length} actions — the CHECK was not found where this looks\n          ` : ''}` +
+      `${premiseHolds ? '' : `mod_action's action_log INSERT now reads (${modInsert.trim() || 'NOT FOUND'}) —\n          the four excluded actions can reach a community History and need sentences\n          `}` +
+      'historyLine falls through to "A moderation action was recorded", so a member\n' +
+      '          reading their community\'s History is told something happened and not what.',
+  )
+}
+
 // ── Result ───────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed} PASS, ${failed} FAIL`)
