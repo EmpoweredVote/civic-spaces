@@ -46,6 +46,41 @@ export function useModerationAction(actionId: string | null, userId: string | nu
 }
 
 /**
+ * Decide one.
+ *
+ * 🔴 THE AUTHORISATION IS NOT HERE AND CANNOT BE. uphold_appeal is a PLATFORM
+ * moderator writing into a community they do not moderate -- the one place this
+ * design crosses community scope on purpose -- and its gate is a line inside the
+ * function. Measured 2026-12-30: the community's OWN moderator is refused
+ * `forbidden`, and the appeal is still `pending` afterwards.
+ */
+export function useDecideAppeal() {
+  const queryClient = useQueryClient()
+  const settle = () => {
+    void queryClient.invalidateQueries({ queryKey: ['mod-queue'] })
+    void queryClient.invalidateQueries({ queryKey: ['community-history'] })
+    void queryClient.invalidateQueries({ queryKey: ['community-roster'] })
+    void queryClient.invalidateQueries({ queryKey: ['boosted-feed'] })
+    void queryClient.invalidateQueries({ queryKey: ['feed'] })
+  }
+  const call = async (fn: string, appealId: string, note: string | null) => {
+    const { error } = await supabase
+      .schema('civic_spaces')
+      .rpc(fn, { p_appeal_id: appealId, p_reason_note: note })
+    if (error) throw error
+  }
+  const uphold = useMutation<void, Error, { appealId: string; note: string | null }>({
+    mutationFn: ({ appealId, note }) => call('uphold_appeal', appealId, note),
+    onSuccess: settle,
+  })
+  const reject = useMutation<void, Error, { appealId: string; note: string | null }>({
+    mutationFn: ({ appealId, note }) => call('reject_appeal', appealId, note),
+    onSuccess: settle,
+  })
+  return { uphold, reject }
+}
+
+/**
  * File one.
  *
  * ⚠ No `noteWriteError`. That latch closes the composer page-wide on a `42501`

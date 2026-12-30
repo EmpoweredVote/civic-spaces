@@ -1,6 +1,8 @@
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { useModQueue, useModAction } from '../hooks/useModQueue'
 import { useModerationReasons } from '../hooks/useModerationReasons'
+import { useDecideAppeal } from '../hooks/useAppeal'
 import type { ModAction, FlagCategory } from '../types/database'
 
 interface ModeratorQueueProps {
@@ -31,6 +33,8 @@ export default function ModeratorQueue({ onClose }: ModeratorQueueProps) {
     category: categoryFilter || undefined,
   })
   const modAction = useModAction()
+  const decide = useDecideAppeal()
+  const [decisionNote, setDecisionNote] = useState('')
 
   function handleAction(action: ModAction) {
     const item = data[currentIndex]
@@ -244,14 +248,76 @@ export default function ModeratorQueue({ onClose }: ModeratorQueueProps) {
       </div>
 
       {/* 🔴 AN APPEAL IS NOT A FLAG AND TAKES NEITHER OF THE FOUR FLAG ACTIONS.
-          Uphold and Reject arrive in task 6; until then the item is READ-ONLY and
-          says so, rather than offering a control that would call mod_action on a
-          'user' content_type. */}
-      {!isLoading && item?.item_type === 'appeal' && (
-        <div className="p-4 border-t border-gray-200 dark:border-gray-700 flex-shrink-0">
-          <p className="text-sm text-gray-700 dark:text-gray-300">
-            Deciding appeals is not available yet.
+          Its own two are Uphold and Reject, and BOTH REQUIRE A NOTE -- the same
+          rule a removal follows, pointed upward. §2's fourth consequence only
+          holds if the most powerful act is the most legible one. */}
+      {!isLoading && item?.item_type === 'appeal' && item.appeal_id && (
+        <div className="p-4 border-t border-gray-200 dark:border-gray-700 flex-shrink-0 space-y-2">
+          <label className="block text-xs font-medium text-gray-700 dark:text-gray-300">
+            Why (both sides are told this)
+            <textarea
+              value={decisionNote}
+              onChange={(e) => setDecisionNote(e.target.value)}
+              rows={2}
+              className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
+            />
+          </label>
+          {/* 🔴 THE CONSEQUENCE IS IN THE CONTROL, not a tooltip: upholding
+              reinstates, restores the post, AND TELLS THE MODERATOR they were
+              overruled. A platform moderator who does not know that is true will
+              write a note they would not have written. */}
+          <p className="text-xs text-gray-600 dark:text-gray-400">
+            Upholding reinstates the member or restores the post, and tells the community&rsquo;s
+            moderator they were overruled and why. Both appear in that community&rsquo;s history.
           </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={!decisionNote.trim() || decide.uphold.isPending}
+              onClick={() =>
+                decide.uphold.mutate(
+                  { appealId: item.appeal_id!, note: decisionNote.trim() },
+                  {
+                    onError: (e) => toast.error(e.message || 'That did not go through.'),
+                    onSuccess: () => {
+                      setDecisionNote('')
+                      toast.success('Appeal upheld. The removal has been reversed.')
+                    },
+                  },
+                )
+              }
+              className={
+                !decisionNote.trim() || decide.uphold.isPending
+                  ? 'flex-1 rounded border border-gray-300 bg-gray-100 py-2 text-sm font-medium text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400'
+                  : 'flex-1 rounded bg-brand-btn py-2 text-sm font-medium text-white hover:bg-brand-hover'
+              }
+            >
+              Uphold
+            </button>
+            <button
+              type="button"
+              disabled={!decisionNote.trim() || decide.reject.isPending}
+              onClick={() =>
+                decide.reject.mutate(
+                  { appealId: item.appeal_id!, note: decisionNote.trim() },
+                  {
+                    onError: (e) => toast.error(e.message || 'That did not go through.'),
+                    onSuccess: () => {
+                      setDecisionNote('')
+                      toast.success('Appeal rejected. The removal stands.')
+                    },
+                  },
+                )
+              }
+              className={
+                !decisionNote.trim() || decide.reject.isPending
+                  ? 'flex-1 rounded border border-gray-300 bg-gray-100 py-2 text-sm font-medium text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400'
+                  : 'flex-1 rounded border border-gray-400 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800'
+              }
+            >
+              Reject
+            </button>
+          </div>
         </div>
       )}
 

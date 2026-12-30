@@ -2178,13 +2178,17 @@ check(
     // Filing an appeal is a write a suspended account must not make either: an
     // appeal is a claim on two platform moderators' attention.
     'file_appeal',
+    // Deciding an appeal is the highest-power act in this design.
+    'uphold_appeal',
+    'reject_appeal',
   ]
   // ⚠ get_mod_queue is deliberately NOT in this list, for leave_community's
   //   reason: READING a queue is not a power over anyone, and a suspended
   //   moderator who can still see it but cannot act in it is the correct shape.
   //   mod_action already carries the gate on the acting half.
   const sql = ['20261229020100_invite_lifecycle', '20261229020200_roster_and_appointment',
-               '20261230000100_community_removal', '20261230000400_appeals']
+               '20261230000100_community_removal', '20261230000400_appeals',
+               '20261230000500_appeal_decisions']
     .map((f) => {
       try {
         return readFileSync(new URL(`../supabase/migrations/${f}.sql`, import.meta.url), 'utf8')
@@ -2509,6 +2513,44 @@ check(
   'an unlabelled queue item is a private community\'s content read with nothing\n' +
     '          saying whose it was; an unlogged one is the reach the invitation card\n' +
     '          promises to record, unrecorded.',
+)
+
+// ── 120  The ONE deliberate crossing, authorised on the PLATFORM tier ────
+//
+// 🔴 §8.4: uphold_appeal is "a platform moderator WRITING INTO A COMMUNITY THEY
+// DO NOT MODERATE -- its authorisation branch is the one place in this design
+// where community scope is deliberately crossed. Test that branch directly; a UI
+// that hides the button is not the gate."
+//
+// 🔴 A `community_moderators` CLAUSE HERE WOULD BE WRONG IN BOTH DIRECTIONS. As
+// an OR it widens the decision to the very moderator being appealed against --
+// being able to review your own removal is not review. As an AND it narrows it
+// to nobody, because a platform moderator is precisely the person who does not
+// moderate the community in question. So the gate is `civic_spaces.moderators`
+// and nothing else, and this asserts the absence as hard as the presence.
+
+check(
+  120,
+  'uphold_appeal and reject_appeal authorise on the PLATFORM tier, never on community moderation',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261230000500_appeal_decisions.sql', import.meta.url),
+        'utf8',
+      ).replace(/^\s*--.*$/gm, '')
+    } catch {
+      return false
+    }
+    const deciders = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
+      .filter((b) => /^\s*civic_spaces\.(uphold_appeal|reject_appeal)\b/.test(b))
+    return (
+      deciders.length === 2 &&
+      deciders.every((b) => /civic_spaces\.moderators/.test(b) && !/community_moderators/.test(b))
+    )
+  })(),
+  'as an OR it lets the moderator being appealed against decide the appeal; as an\n' +
+    '          AND it lets nobody decide one. The gate is the platform tier alone.',
 )
 
 // ── Result ───────────────────────────────────────────────────────────────────
