@@ -435,6 +435,21 @@ be as strict as it is everywhere else. `icon_url` is **NULL** for a community wi
 mark — the common case, not an error state: the row renders its name and a generic glyph, and
 never a placeholder or another group's logo.
 
+🔴 **92 COVERS THE NAMES THIS REPO SEEDS, AND SINCE 20-02 THAT IS NO LONGER ALL OF THEM.** A
+super-admin creates a community from a form now, so the set of real names is **unbounded and
+lives only in the database**, while the guard runs in CI with no database. It cannot assert "no
+string in `src/` equals a `communities.name`"; it asserts "no string in `src/` equals a name this
+repo's migrations seed", and the list is **derived from those migrations** rather than written
+out — 3 names as of 2026-12-30, with a third control that fails if the derivation stops finding
+the known ones, because an empty alternation would otherwise pass forever.
+⚠ **Until 2026-12-30 it was two hand-written spellings of ONE community** while calling itself
+"no community display name is hardcoded in src" — a planted `'Braver Angels'` literal passed it,
+measured. Same shape as guard 99's two-filename allowlist and the 43 banners nobody noticed.
+⛔ **Do not try to close the remaining gap with a cleverer pattern.** A regex that tried to tell a
+community name from any other capitalised string would fail on correct code and pass on the real
+thing. For a community created through the form, the protection is a **habit — read the name from
+the row** — not a check, and that is worth knowing before you trust a green run.
+
 🔴 **Every feed panel is mounted at once — a hook inside one fires 6×.** `AppShell` renders all
 five `FEED_TABS` simultaneously and hides the inactive ones with CSS `hidden`.
 That is deliberate: it preserves scroll position and the React Query cache across tab switches.
