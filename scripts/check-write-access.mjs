@@ -1550,6 +1550,23 @@ check(
 // and sliceCopy; a community's name is now a column, and the rename to "EV Volunteer
 // Team" is a row value. A literal here is that bug coming back — and coming back
 // quietly, since nothing else in the build can see a string.
+//
+// 🔴 THE NAME LIST IS DERIVED FROM THE MIGRATIONS, NOT REMEMBERED. Until
+// 2026-12-30 it was two hand-written spellings of ONE community, while the
+// assertion called itself "no community display name is hardcoded in src" - so
+// a planted 'Braver Angels' literal PASSED it, measured on 2026-12-30. That is
+// guard 99's two-filename allowlist again, and the 43 banners nobody noticed: a
+// list someone has to remember goes stale silently, and a guard whose title
+// outruns its reach is worse than no guard, because it is trusted.
+//
+// 🔴 WHAT IT STILL CANNOT SEE, AND THAT IS NOT CLOSEABLE HERE. Since 20-02 a
+// super-admin creates communities from a form, so the set of real names is
+// UNBOUNDED and lives only in the database. A guard with no DB access cannot
+// assert "no string in src equals a communities.name". This covers every
+// community the REPO SEEDS; beyond that the protection is a habit, not a check.
+// ⛔ Do not "fix" that with a cleverer pattern. A regex that tried to tell a
+// community name from any other capitalised string would fail on correct code
+// and pass on the real thing - a denylist wearing a rule's clothes.
 {
   const src = []
   for (const name of readdirSync(new URL('../src/', import.meta.url), { recursive: true })) {
@@ -1562,7 +1579,31 @@ check(
     text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
   // Not devMockData: its MOCK_COMMUNITIES fixture is the dev copy of the ROW, which is
   // where the name belongs. Everything else must read it.
-  const NAME = /['"`](Volunteer team|EV Volunteer Team)['"`]/
+  // Every name this repo SEEDS, read out of the migration that seeds it. The
+  // shape is `INSERT INTO civic_spaces.communities (... name ...)` followed by a
+  // SELECT whose SECOND string literal is the name (the first is the slug).
+  const seeded = new Set()
+  const migDir = new URL('../supabase/migrations/', import.meta.url)
+  for (const file of readdirSync(migDir)) {
+    if (!file.endsWith('.sql')) continue
+    const sql = readFileSync(new URL(file, migDir), 'utf8')
+    for (const m of sql.matchAll(
+      /INSERT\s+INTO\s+civic_spaces\.communities[\s\S]{0,400}?SELECT\s+[A-Za-z_.]+\s*,\s*'[^']*'\s*,\s*'([^']+)'/gi,
+    )) {
+      seeded.add(m[1])
+    }
+  }
+  // `Volunteer team` is the PRE-RENAME name. It appears in no migration as a
+  // name - it only ever existed as the six hardcoded strings this guard was
+  // written for - so it is named here, or the original bug stops being covered.
+  seeded.add('Volunteer team')
+
+  const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const NAME = new RegExp(
+    '[' + String.fromCharCode(39, 34, 96) + '](' +
+      [...seeded].map(escapeRe).join('|') +
+    ')[' + String.fromCharCode(39, 34, 96) + ']',
+  )
   const offenders = src
     .filter(([name]) => !/devMockData\.ts$/.test(name))
     .filter(([, text]) => NAME.test(stripComments(text)))
@@ -1570,14 +1611,24 @@ check(
 
   // Two controls, because a scanner that matches nothing passes this forever: the
   // literal must be caught in code, and must NOT be caught in a comment about it.
+  // 🔴 THREE controls now. The third is the one that matters: a derivation that
+  // silently matched NOTHING would make this guard pass forever on an empty
+  // alternation, which is exactly the vacuous-pass shape the old hand-written
+  // list failed in. It asserts the migrations really did yield the two seeded
+  // names, by name.
   const controlOk =
     NAME.test(stripComments("const x = { label: 'Volunteer team' }")) &&
-    !NAME.test(stripComments("/* the 'EV Volunteer Team' rename */\n// was 'Volunteer team'\n"))
+    !NAME.test(stripComments("/* the 'EV Volunteer Team' rename */\n// was 'Volunteer team'\n")) &&
+    seeded.has('EV Volunteer Team') &&
+    seeded.has('Braver Angels')
 
-  check(92, 'no community display name is hardcoded in src (it comes from communities.name)',
+  check(92, `no SEEDED community display name is hardcoded in src (${seeded.size} derived from migrations; names created through the form are not knowable here)`,
     controlOk && offenders.length === 0,
     controlOk
       ? `${offenders.join(', ')}\n          A community's name is a column. A literal here is the rename bug returning.`
+      : !seeded.has('Braver Angels') || !seeded.has('EV Volunteer Team')
+      ? `the migration scan yielded ${seeded.size} name(s) and is missing a known one: ${[...seeded].join(', ')}.\n`
+        + `          The seed SQL changed shape, so this guard is matching against a short list and passing vacuously.`
       : 'CONTROL FAILED: the scanner no longer catches a planted literal, or now catches a comment. 92 proves nothing until it is fixed.')
 }
 
@@ -2069,7 +2120,12 @@ check(
   const list = readFileSync(new URL('../src/components/NotificationList.tsx', import.meta.url), 'utf8')
   const types = readFileSync(new URL('../src/types/database.ts', import.meta.url), 'utf8')
 
-  const union = types.match(/export type NotificationEventType =([\s\S]*?)\n\n/)?.[1] ?? ''
+  // 🔴 LINE-ENDING AGNOSTIC, AND THAT IS NOT PEDANTRY. This read \n\n until
+  // 2026-12-30, so it found the union on CI (LF) and found NOTHING on a Windows
+  // checkout (CRLF) -- green in one place, "0 declared" in the other, for the
+  // same commit. That is the banners:check failure class: a guard that is red on
+  // the machine where the work happens teaches people to ignore it.
+  const union = types.match(/export type NotificationEventType =([\s\S]*?)\r?\n\s*\r?\n/)?.[1] ?? ''
   const declared = [...union.matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
 
   // `warn` is terminal ON PURPOSE: it reports a moderator decision about the
