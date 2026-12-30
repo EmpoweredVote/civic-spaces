@@ -2823,6 +2823,43 @@ check(
     '          unconditionally. A read logged after the rows is a read a closed tab erases.',
 )
 
+// ── 125  A read is a PRESS, never a render ──────────────────────────────────
+//
+// 🔴 THE HOOK MUST BE A MUTATION. A query refetches on window focus, on
+// remount, and on every cache miss — so `appeal_read_post`, which writes a trail
+// row unconditionally, would record reads nobody made. The community's History
+// would then say "Empowered.vote read a removed post while deciding an appeal"
+// about a tab somebody left open, and the sentence we put in front of a member
+// would be false. There is no way to tell the two apart afterwards: the rows are
+// identical.
+//
+// 🔑 AND THE FIXTURE IS KEYED BY THE APPEAL ID. `MOCK_APPEAL_EVIDENCE[appealId]`
+// cannot answer for an id it does not hold, which is the deferred minor from
+// plan 3 fixed at the source: useModerationAction's fixture branch ignores its
+// argument, which is why the harness could not see a finding the review did.
+
+check(
+  125,
+  'the appeal-evidence hook is a mutation, and its fixture answers by id',
+  (() => {
+    let src = ''
+    try {
+      src = readFileSync(new URL('../src/hooks/useAppealEvidence.ts', import.meta.url), 'utf8')
+    } catch {
+      return false
+    }
+    return (
+      /useMutation/.test(src) &&
+      !/useQuery/.test(src) &&
+      /appeal_read_post/.test(src) &&
+      /MOCK_APPEAL_EVIDENCE\[/.test(src)
+    )
+  })(),
+  'src/hooks/useAppealEvidence.ts must call useMutation (never useQuery), call\n' +
+    '          appeal_read_post, and look its fixture up BY appeal id. A query would log\n' +
+    '          reads nobody made, into the one surface whose job is to be trusted.',
+)
+
 // ── Result ───────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed} PASS, ${failed} FAIL`)

@@ -7,7 +7,7 @@
  * in a committed file in a PUBLIC repo — and the bodies are invented for the
  * same reason a fixture never carries a real member's words.
  */
-import type { ModQueueItem } from '../types/database'
+import type { AppealEvidence, ModQueueItem } from '../types/database'
 
 export const MOCK_MOD_QUEUE: ModQueueItem[] = [
   {
@@ -100,3 +100,30 @@ export const MOCK_MOD_QUEUE: ModQueueItem[] = [
     reason_label: 'Harassment',
   },
 ]
+
+/**
+ * The id of the one appeal in this fixture that is against a POST, and the
+ * evidence behind it.
+ *
+ * 🔴 A MAP KEYED BY APPEAL ID, not a single constant. A fixture that answers
+ * whatever it is asked cannot show the harness a wrong answer — the deferred
+ * minor from plan 3, where useModerationAction answers for any id at all.
+ *
+ * ⚠ The body is invented, like every other body in this file, and it is written
+ *   to read as a borderline call rather than an obvious one: evidence a
+ *   moderator has to think about is the only kind that tests whether they were
+ *   given any.
+ */
+export const MOCK_POST_APPEAL_ID = 'ffffffff-6666-4666-8666-ffffffffffff'
+
+export const MOCK_APPEAL_EVIDENCE: Record<string, AppealEvidence> = {
+  [MOCK_POST_APPEAL_ID]: {
+    postId: 'aaaaaaaa-7777-4777-8777-aaaaaaaaaaaa',
+    title: 'The parking survey results nobody asked for',
+    body:
+      'Three of us counted spaces on the same four streets for a fortnight and the ' +
+      'committee minutes say the count was never done. I have the sheets. If that is ' +
+      'spam then so is every other post here with a number in it.',
+    createdAt: '2026-12-28T11:05:00.000Z',
+  },
+}
