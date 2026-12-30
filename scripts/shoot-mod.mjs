@@ -118,6 +118,26 @@ const PROBES = {
     ['appellant statement', '[data-probe="card"] p.italic', 4.5],
     ['type chip', '[data-probe="card"] span', 4.5],
   ],
+  // 🔴 THE OTHER APPEAL, AND THE ONE WITH EVIDENCE BEHIND IT (20-03). The case
+  //    above is a MEMBER removal: nothing to read, and the control must not be
+  //    there. This one is a POST removal, where a platform moderator may read
+  //    the removed post once, on purpose, and the community is told. Shot AFTER
+  //    the press, so the picture carries the thing the decision is made from.
+  // The same card BEFORE the press: the control is only on screen until it is
+  // used, so without its own case its colours are never measured — a text
+  // button that fails AA for the whole of its visible life, in a run that calls
+  // itself four-way.
+  'queue-appeal-unread': [
+    ['read control', '[data-testid="appeal-read"]', 4.5],
+    ['read note', '[data-testid="appeal-read-note"]', 4.5],
+  ],
+  'queue-appeal-post': [
+    ['heading', 'h2', 4.5],
+    ['appeal sentence', '[data-probe="card"] p.text-sm', 4.5],
+    ['read note', '[data-testid="appeal-read-note"]', 4.5],
+    ['evidence heading', '[data-testid="appeal-evidence"] p.font-semibold', 4.5],
+    ['evidence body', '[data-testid="appeal-evidence"] p.whitespace-pre-wrap', 4.5],
+  ],
   'queue-empty': [
     ['heading', 'h2', 4.5],
     ['empty sentence', '[data-probe="empty"] p', 4.5],
@@ -132,9 +152,17 @@ const PROBES = {
 }
 
 /**
- * Tags the nodes PROBES addresses. The component ships no test ids — adding them
- * for a screenshot script would put harness scaffolding in the product — so the
- * harness page labels them from outside, by structure, once the DOM is up.
+ * Tags the nodes PROBES addresses. Most of this component ships no test ids —
+ * adding them for a screenshot script would put harness scaffolding in the
+ * product — so the harness page labels them from outside, by structure, once
+ * the DOM is up.
+ *
+ * ⚠ THE 20-03 EVIDENCE CONTROL IS THE EXCEPTION, and it is deliberate. A
+ *   structural selector finds whatever is now in its neighbour's place and goes
+ *   on passing under the old name; for a control whose whole subject is "is this
+ *   here or not", on BOTH of its arms, that failure mode is the assertion
+ *   itself. `appeal-read`, `appeal-read-note` and `appeal-evidence` are named in
+ *   the product for that reason.
  */
 const TAG = () => {
   const panel = document.querySelector('.fixed.inset-0')
@@ -285,7 +313,7 @@ for (const kase of Object.keys(PROBES)) {
 
       // The harness page carries no theme bootstrap of its own; the class is the switch.
       await page.addInitScript((t) => localStorage.setItem('ev:color-scheme', t), theme)
-      await page.goto(`${base}?case=${kase === 'queue-appeal' ? 'queue' : kase}`, { waitUntil: 'networkidle' })
+      await page.goto(`${base}?case=${kase.startsWith('queue-appeal') ? 'queue' : kase}`, { waitUntil: 'networkidle' })
       await page.evaluate((t) => document.documentElement.classList.toggle('dark', t === 'dark'), theme)
 
       // 🔴 Assert the theme took rather than trusting the toggle — a four-way run
@@ -296,12 +324,73 @@ for (const kase of Object.keys(PROBES)) {
         process.exit(1)
       }
 
-      // The appeal is the last fixture item; walk to it before tagging, so the
-      // probes resolve against the appeal card rather than the first flag.
-      if (kase === 'queue-appeal') {
-        for (let i = 0; i < 3; i += 1) {
+      // The two appeals are the last fixture items; walk to the right one
+      // before tagging, so the probes resolve against that card and not the
+      // first flag. 3 = the MEMBER appeal, 4 = the POST appeal.
+      const APPEAL_WALK = { 'queue-appeal': 3, 'queue-appeal-unread': 4, 'queue-appeal-post': 4 }
+      if (APPEAL_WALK[kase] !== undefined) {
+        for (let i = 0; i < APPEAL_WALK[kase]; i += 1) {
           await page.click('[aria-label="Next item"]')
           await page.waitForTimeout(80)
+        }
+
+        /*
+         * 🔴 BOTH HALVES OF ONE RULE, AND THEY LIVE IN DIFFERENT CASES. The
+         * control may appear on an appeal against a POST and must not appear on
+         * an appeal against a MEMBER, where there is nothing to read. A harness
+         * that only ever saw the first would pass just as happily if the control
+         * rendered on everything.
+         */
+        const wantControl = kase !== 'queue-appeal'
+        const seen = await page.evaluate(() => {
+          const el = document.querySelector('[data-testid="appeal-read"]')
+          if (!el) return { present: false, hits: false }
+          const r = el.getBoundingClientRect()
+          const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+          return { present: true, hits: !!at && (at === el || el.contains(at)) }
+        })
+        if (seen.present !== wantControl) {
+          fails++
+          rows.push(
+            `  FAIL     ${kase}/${theme}/${vp.name}: evidence control ` +
+              `${seen.present ? 'PRESENT' : 'ABSENT'}, expected ${wantControl ? 'PRESENT' : 'ABSENT'}`,
+          )
+        }
+
+        // ⚠ ONLY PRESS WHAT IS THERE. `page.click` on a selector that does not
+        //   exist throws out of the top level after 30s, so the run dies where
+        //   it stands: no FAIL line, no later case, no summary — the suite
+        //   prints one word for a file that was going to make twenty
+        //   assertions. The absence is already recorded above; this reports it
+        //   and carries on, which is the same correction check:place-entry's
+        //   run G needed on 2026-12-30.
+        if (wantControl && seen.present) {
+          const press = kase === 'queue-appeal-post'
+          // 🔴 NOT BEFORE THE PRESS. The words must not be on the page until a
+          //    moderator asks for them — an evidence block that renders on
+          //    arrival is a read nobody chose and a trail row nobody meant.
+          const EVIDENCE = 'counted spaces on the same four streets'
+          const before = await page.evaluate((t) => document.body.innerText.includes(t), EVIDENCE)
+          if (before || !seen.hits) {
+            fails++
+            rows.push(
+              `  FAIL     ${kase}/${theme}/${vp.name}: ` +
+                `${before ? 'the removed post was on screen BEFORE the press' : ''}` +
+                `${!seen.hits ? ' the control does not hit-test to itself' : ''}`,
+            )
+          }
+
+          // `queue-appeal-unread` stops here ON PURPOSE: its whole subject is
+          // the card as a moderator first meets it, control unpressed.
+          if (press) {
+            await page.click('[data-testid="appeal-read"]')
+            await page.waitForSelector('[data-testid="appeal-evidence"]', { timeout: 5000 }).catch(() => {})
+            const after = await page.evaluate((t) => document.body.innerText.includes(t), EVIDENCE)
+            if (!after) {
+              fails++
+              rows.push(`  FAIL     ${kase}/${theme}/${vp.name}: the removed post is still not readable after the press`)
+            }
+          }
         }
       }
 

@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { useModQueue, useModAction } from '../hooks/useModQueue'
 import { useModerationReasons } from '../hooks/useModerationReasons'
 import { useDecideAppeal } from '../hooks/useAppeal'
+import { useAppealEvidence } from '../hooks/useAppealEvidence'
 import type { ModAction, FlagCategory } from '../types/database'
 
 interface ModeratorQueueProps {
@@ -35,6 +36,17 @@ export default function ModeratorQueue({ onClose }: ModeratorQueueProps) {
   const modAction = useModAction()
   const decide = useDecideAppeal()
   const [decisionNote, setDecisionNote] = useState('')
+  const evidence = useAppealEvidence()
+  /**
+   * WHICH appeal the words on screen belong to.
+   *
+   * 🔴 The mutation holds the last answer it got, so without this the evidence
+   *    block would still be on screen after Next item — the removed post of one
+   *    appeal shown under another appellant's statement. Compared against the
+   *    CURRENT item every render, which also means coming back to an appeal
+   *    already read costs no second read and writes no second trail row.
+   */
+  const [readAppealId, setReadAppealId] = useState<string | null>(null)
 
   function handleAction(action: ModAction) {
     const item = data[currentIndex]
@@ -190,6 +202,77 @@ export default function ModeratorQueue({ onClose }: ModeratorQueueProps) {
                     <p className="mt-1.5 text-sm italic text-gray-700 dark:text-gray-300">
                       &ldquo;{item.appeal_statement}&rdquo;
                     </p>
+                  )}
+                  {/* 🔴 THE EVIDENCE, AND ONLY ON A POST REMOVAL. An appeal
+                      against a MEMBER removal has no post to read, so there is
+                      nothing here and no control offered — shoot:mod asserts
+                      both halves, on both kinds of appeal.
+                      🔴 ONE PRESS, ONE READ. appeal_read_post writes a trail row
+                      every call and the community is told in its History, so the
+                      words arrive when a moderator asks for them and at no other
+                      moment: no effect, no auto-open, and the hook is a mutation
+                      rather than a query for exactly this reason. */}
+                  {item.content_type === 'post' && item.appeal_id && (
+                    <div className="mt-3 border-t border-gray-200 pt-3 dark:border-gray-700">
+                      {readAppealId === item.appeal_id && evidence.data ? (
+                        /* 🔑 NEUTRAL, NOT THE CARD'S RED TINT, and not the
+                           appellant's italics: the red says a verdict this
+                           moderator has not reached, and the italics would blur
+                           the evidence into the argument about it. */
+                        <div
+                          data-testid="appeal-evidence"
+                          className="rounded border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-800"
+                        >
+                          <p className="text-xs font-semibold uppercase tracking-wide text-gray-600 dark:text-gray-300">
+                            The removed post
+                          </p>
+                          {evidence.data.title && (
+                            <p className="mt-1 text-sm font-semibold text-gray-900 dark:text-gray-100">
+                              {evidence.data.title}
+                            </p>
+                          )}
+                          <p className="mt-1 whitespace-pre-wrap text-sm text-gray-800 dark:text-gray-200">
+                            {evidence.data.body}
+                          </p>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid="appeal-read"
+                          disabled={evidence.isPending}
+                          onClick={() => {
+                            const id = item.appeal_id
+                            if (!id) return
+                            evidence.mutate(id, {
+                              onSuccess: (row) => {
+                                if (row) {
+                                  setReadAppealId(id)
+                                } else {
+                                  // A real answer: the row is gone from the table.
+                                  toast.error('That post is no longer in the record.')
+                                }
+                              },
+                              onError: (e) => toast.error(e.message || 'Could not read the removed post.'),
+                            })
+                          }}
+                          className="rounded border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-40 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+                        >
+                          {evidence.isPending ? 'Reading…' : 'Read the removed post'}
+                        </button>
+                      )}
+                      {/* ⚠ ONE SENTENCE, BOTH STATES. Present tense is true
+                          before the press and after it, so the card never has to
+                          change its tense — and a moderator is told what pressing
+                          costs BEFORE they press, which is the whole difference
+                          between a logged read and a read somebody was tricked
+                          into. */}
+                      <p
+                        data-testid="appeal-read-note"
+                        className="mt-1.5 text-xs text-gray-600 dark:text-gray-400"
+                      >
+                        This read is recorded in the community&rsquo;s History.
+                      </p>
+                    </div>
                   )}
                 </>
               ) : (

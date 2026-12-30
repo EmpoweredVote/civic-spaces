@@ -9,6 +9,16 @@
  */
 import type { AppealEvidence, ModQueueItem } from '../types/database'
 
+/**
+ * The one appeal in this fixture that is against a POST — the id its queue item
+ * and MOCK_APPEAL_EVIDENCE below are BOTH keyed on, so they cannot drift apart.
+ *
+ * ⚠ Declared HERE and not beside the evidence map: a const used by the array
+ *   below is in its temporal dead zone if it is declared after it, and the
+ *   module throws at import.
+ */
+export const MOCK_POST_APPEAL_ID = 'ffffffff-6666-4666-8666-ffffffffffff'
+
 export const MOCK_MOD_QUEUE: ModQueueItem[] = [
   {
     content_id: '11111111-1111-4111-8111-111111111111',
@@ -99,6 +109,32 @@ export const MOCK_MOD_QUEUE: ModQueueItem[] = [
       'I was quoting the message that was sent to me, not sending it. The screenshot is in the thread.',
     reason_label: 'Harassment',
   },
+  // 🔴 THE SECOND APPEAL, AND IT IS AGAINST A POST. The item above is a MEMBER
+  //    removal, where there is nothing to read and the evidence control must not
+  //    render at all — so a fixture holding only that one can prove the control
+  //    appears and never that it stays away. Both halves, or the harness is
+  //    asserting half a rule.
+  {
+    item_type: 'appeal',
+    content_id: 'aaaaaaaa-7777-4777-8777-aaaaaaaaaaaa',
+    content_type: 'post',
+    title: null,
+    body: '',
+    author_id: 'bbbbbbbb-8888-4888-8888-bbbbbbbbbbbb',
+    post_created_at: '2026-12-28T11:05:00.000Z',
+    flag_count: 0,
+    flag_categories: [],
+    first_flagged_at: '2026-12-29T20:30:00.000Z',
+    priority: 'normal',
+    community_id: '33333333-cccc-4ccc-8ccc-333333333333',
+    community_name: 'Neighbourhood Association',
+    appeal_id: MOCK_POST_APPEAL_ID,
+    appellant_name: 'Priya Nandakumar 4',
+    appeal_statement:
+      'The post was a count of parking spaces. Calling it spam reads as a way to ' +
+      'lose the numbers.',
+    reason_label: 'Spam',
+  },
 ]
 
 /**
@@ -114,8 +150,6 @@ export const MOCK_MOD_QUEUE: ModQueueItem[] = [
  *   moderator has to think about is the only kind that tests whether they were
  *   given any.
  */
-export const MOCK_POST_APPEAL_ID = 'ffffffff-6666-4666-8666-ffffffffffff'
-
 export const MOCK_APPEAL_EVIDENCE: Record<string, AppealEvidence> = {
   [MOCK_POST_APPEAL_ID]: {
     postId: 'aaaaaaaa-7777-4777-8777-aaaaaaaaaaaa',
