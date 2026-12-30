@@ -202,7 +202,7 @@ function wantsDevGuest(): boolean {
 }
 
 /** The dev-guest token gets no refresh: the cookie cannot vouch for it, and a 401 for it is expected. */
-function isDevGuestToken(token: string | null): boolean {
+export function isDevGuestToken(token: string | null): boolean {
   return !!token && decodeUserId(token) === DEV_GUEST_ID && token.endsWith('.dev-signature')
 }
 

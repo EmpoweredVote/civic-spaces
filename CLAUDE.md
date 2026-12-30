@@ -693,6 +693,13 @@ issuer config.)
 apps hold the token in memory (F6-04). A snippet that reads either from localStorage finds
 nothing; use `getAccessToken()` from `src/lib/auth.ts`.
 
+🔴 **Realtime does not follow the `accessToken` callback by itself (2026-12-21).** supabase-js
+calls it once at module load and hands Realtime the answer as a fixed token it never refreshes —
+the anon key whenever the session arrived later — so the bell joined as `anon` and Postgres
+logged `invalid column for filter recipient_id`. Open every Realtime subscription through
+`useMemberChannel` (`src/lib/realtimeAuth.ts`): it calls `realtime.setAuth()` with no argument
+and subscribes only on a member's token. `npm run check:realtime-auth` (pure, in CI) pins it.
+
 **Scroll positions are restored manually** in `AppShell` via `scrollRefs` / `scrollPositions`.
 If you restructure the feed column, that restoration is the thing most likely to break, and it
 breaks quietly.

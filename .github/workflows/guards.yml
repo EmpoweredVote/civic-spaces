@@ -109,6 +109,8 @@ jobs:
         run: npm run check:index-csp
       - name: check:zod-no-eval
         run: npm run check:zod-no-eval
+      - name: check:realtime-auth
+        run: npm run check:realtime-auth
 
   browser:
     name: Guards (browser)
