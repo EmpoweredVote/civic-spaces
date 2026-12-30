@@ -130,6 +130,21 @@ BEGIN
     FROM civic_spaces.community_member_display d
     JOIN civic_spaces.communities c ON c.id = d.community_id
    WHERE d.user_id = p_user_id
+     -- 🔴 THE FOURTH TERM, AND IT IS NOT OPTIONAL: THEY MUST STILL BE A MEMBER.
+     --    Without it a REMOVED member's profile went on telling every signed-in
+     --    visitor that this private community exists and that they are in it --
+     --    forever, and with no way to tell that state from an honest one.
+     --    Anti-goal 1, performed by the account the community had just judged.
+     --    It fails safe for a row orphaned ANY way: removal, `leave_community`
+     --    (already applied, still leaves its row), or a future path nobody has
+     --    written yet. The deletes in those functions are hygiene; this is the gate.
+     AND EXISTS (
+       SELECT 1
+         FROM civic_spaces.slice_members sm
+         JOIN civic_spaces.communities c2 ON c2.slice_id = sm.slice_id
+        WHERE c2.id = d.community_id
+          AND sm.user_id = p_user_id
+     )
      AND (
        -- 🔑 VIEWING YOUR OWN PROFILE shows your own choices regardless of terms
        --    1 and 3, so the person who set the switch can see its state. It

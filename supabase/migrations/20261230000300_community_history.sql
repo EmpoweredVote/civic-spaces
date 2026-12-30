@@ -59,6 +59,13 @@ RETURNS TABLE (
   action              text,
   actor_name          text,
   subject_name        text,
+  -- 🔴 ON A REVERSAL, THE PERSON WHOSE ACTION WAS REVERSED. `actor_name` is
+  --    the EV moderator who DECIDED the appeal; naming them as the remover told
+  --    a community, by name, that EV performed the removal it had just undone.
+  reversed_actor_name text,
+  -- 🔴 AND WHAT KIND OF THING IT WAS. One action covers both branches, so
+  --    without this a restored POST was announced as a reinstated MEMBER.
+  target_type         text,
   reason_label        text,
   reason_note         text,
   created_at          timestamptz,
@@ -139,6 +146,8 @@ BEGIN
       WHEN v_privileged OR c.subject_named THEN sp.display_name
       ELSE NULL
     END,
+    rap.display_name,
+    c.target_type,
     -- Resolved WITHOUT is_active: a retired reason must keep resolving for the
     -- rows already filed under it (§8.7). This is the resolver, not the picker.
     mr.label,
@@ -151,6 +160,9 @@ BEGIN
   LEFT JOIN civic_spaces.connected_profiles sp
          ON sp.user_id = c.target_id AND c.target_type = 'user'
   LEFT JOIN civic_spaces.moderation_reasons mr ON mr.key = c.reason_key
+  -- The action this one reverses, and the moderator who made it.
+  LEFT JOIN civic_spaces.action_log ra           ON ra.id = c.reverses_entry_id
+  LEFT JOIN civic_spaces.connected_profiles rap  ON rap.user_id = ra.moderator_id
   ORDER BY c.created_at DESC, c.id DESC;
 END;
 $$;

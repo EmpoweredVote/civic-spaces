@@ -158,7 +158,7 @@ export default function AdminConsole() {
           ))}
 
           {/* ── Platform moderators and the trail ───────────────────── */}
-          <PlatformModeratorsSection />
+          <PlatformModeratorsSection isSuperAdmin={!!isSuperAdmin} />
           <AdminTrailSection userId={userId} />
 
           {hasNextPage && (
@@ -193,11 +193,14 @@ export default function AdminConsole() {
  * that selects from it, and the same rule governs this form: a human names an
  * account, one at a time.
  */
-function PlatformModeratorsSection() {
+function PlatformModeratorsSection({ isSuperAdmin }: { isSuperAdmin: boolean }) {
   const [term, setTerm] = useLocalState('')
   const [confirm, setConfirm] = useLocalState<{ id: string; name: string } | null>(null)
+  const [asSuper, setAsSuper] = useLocalState(false)
+  const { moderators, appoint, remove } = usePlatformModerators()
   const found = useMemberSearch(term, true, null)
-  const { appoint } = usePlatformModerators()
+  const already = new Set(moderators.map((m) => m.userId))
+  const superCount = moderators.filter((m) => m.isSuperAdmin).length
 
   return (
     <section className="rounded-xl border border-gray-200/60 bg-white p-4 dark:border-white/[0.06] dark:bg-gray-900">
@@ -205,6 +208,64 @@ function PlatformModeratorsSection() {
       <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
         They work the moderation queue and decide appeals across every community.
       </p>
+
+      {/* 🔴 WHO HOLDS IT NOW. Appoint and Remove are both guesses without this,
+          and the console shipped with neither the list nor Remove -- so a bad
+          appointment could only be undone with direct SQL. */}
+      <ul className="mt-3 divide-y divide-gray-200 dark:divide-gray-800">
+        {moderators.map((m) => (
+          <li key={m.userId} className="flex items-center justify-between gap-3 py-2 text-sm">
+            <span className="text-gray-800 dark:text-gray-200">
+              {m.displayName ?? 'Unknown account'}
+              {m.isSuperAdmin && (
+                <span className="ml-2 text-xs text-gray-500 dark:text-gray-400">Super-admin</span>
+              )}
+            </span>
+            {/* 🔴 The last super-admin cannot be removed, and the reason is said
+                here as well as refused in the function: nothing in the schema can
+                repair a platform with none. */}
+            <button
+              type="button"
+              disabled={m.isSuperAdmin && superCount <= 1}
+              onClick={() =>
+                remove.mutate(
+                  { userId: m.userId },
+                  { onError: (e) => toast.error(e.message || 'That did not go through.') },
+                )
+              }
+              className={
+                m.isSuperAdmin && superCount <= 1
+                  ? 'rounded-md border border-gray-200 px-2 py-1 text-xs font-medium text-gray-500 dark:border-gray-800 dark:text-gray-500'
+                  : 'rounded-md border border-gray-300 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800'
+              }
+              title={
+                m.isSuperAdmin && superCount <= 1
+                  ? 'The platform must keep at least one super-admin.'
+                  : undefined
+              }
+            >
+              Remove
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      {/* 🔴 ONLY A SUPER-ADMIN MAY HAND OUT THE SUPER-ADMIN FLAG, and the
+          function refuses it either way. Hiding the box is courtesy. */}
+      {isSuperAdmin && (
+        <label className="mt-3 flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={asSuper}
+            onChange={(e) => setAsSuper(e.target.checked)}
+            className="mt-0.5"
+          />
+          <span className="text-gray-700 dark:text-gray-300">
+            Appoint as super-admin — can create communities, read inside any of them, and appoint
+            other super-admins.
+          </span>
+        </label>
+      )}
 
       <input
         value={term}
@@ -216,7 +277,10 @@ function PlatformModeratorsSection() {
 
       {term.trim().length >= MIN_SEARCH_LENGTH && (
         <ul className="mt-2 divide-y divide-gray-200 dark:divide-gray-800">
-          {(found.data ?? []).map((m) => (
+          {/* ⚠ Anyone already holding it is filtered out: "appointing" an
+              existing moderator is the path that could silently clear a
+              super-admin's flag, and offering it invites exactly that click. */}
+          {(found.data ?? []).filter((m) => !already.has(m.user_id)).map((m) => (
             <li key={m.user_id} className="flex items-center justify-between gap-3 py-2 text-sm">
               <span className="text-gray-800 dark:text-gray-200">{m.display_name}</span>
               {confirm?.id === m.user_id ? (
@@ -225,12 +289,13 @@ function PlatformModeratorsSection() {
                   <span className="text-xs text-gray-600 dark:text-gray-400">
                     This grants the moderation queue, appeals, and the power to suspend an account
                     across the whole platform.
+                    {asSuper && ' And to create communities, read inside any of them, and appoint others.'}
                   </span>
                   <button
                     type="button"
                     onClick={() =>
                       appoint.mutate(
-                        { userId: m.user_id, superAdmin: false },
+                        { userId: m.user_id, superAdmin: asSuper },
                         {
                           onError: (e) => toast.error(e.message || 'That did not go through.'),
                           onSuccess: () => {

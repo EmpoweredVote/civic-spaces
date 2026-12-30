@@ -95,7 +95,12 @@ RETURNS TABLE (
   reason_note    text,
   created_at     timestamptz,
   appeal_status  text,
-  decision_note  text
+  decision_note  text,
+  -- 🔴 WHICH OF THE TWO READERS THIS IS. The subject and the overruled
+  --    moderator both reach this function and the page must not tell the second
+  --    one that THEY were removed. Decided here, under current_user_id(), never
+  --    inferred by the client from an id it holds.
+  viewer_is_subject boolean
 )
 LANGUAGE plpgsql
 STABLE
@@ -114,7 +119,9 @@ BEGIN
     al.notes,
     al.created_at,
     ap.status,
-    ap.decision_note
+    ap.decision_note,
+    (al.action = 'community_remove_member' AND al.target_id = v_caller)
+      OR (al.action = 'community_remove_post' AND p.user_id = v_caller)
   FROM civic_spaces.action_log al
   LEFT JOIN civic_spaces.communities c         ON c.id  = al.community_id
   LEFT JOIN civic_spaces.moderation_reasons mr ON mr.key = al.reason_key
@@ -123,12 +130,27 @@ BEGIN
                                               AND al.target_type = 'post'
   WHERE al.id = p_action_log_id
     AND al.action IN ('community_remove_post', 'community_remove_member')
-    -- 🔴 THE SUBJECT, AND NOBODY ELSE. For a member removal the subject is the
-    --    target_id; for a post removal it is the post's author. A moderator
-    --    reads their own actions through the History, not through here.
+    -- 🔴 THE SUBJECT, OR THE MODERATOR WHOSE ACTION IT WAS, AND NOBODY ELSE.
+    --
+    --    The subject is obvious: for a member removal the target_id, for a post
+    --    removal the post's author.
+    --
+    --    The moderator arm is NOT a convenience. uphold_appeal sends them a
+    --    `moderation_reversed` notification, and §8.4 is explicit about why:
+    --    "being reversed without being told is the thing that makes a moderator
+    --    stop trusting the system they are volunteering inside." That
+    --    notification routes HERE. Without this arm it landed them on a page
+    --    reading "There is nothing here to appeal", and the decision note -- the
+    --    one thing the queue's own confirm copy promises them -- was on screen
+    --    nowhere.
+    --
+    --    ⚠ It discloses nothing new: it is their own action, and the decision
+    --      note is the explanation they were promised. The appellant's statement
+    --      is NOT returned by this function to anyone.
     AND (
       (al.action = 'community_remove_member' AND al.target_id = v_caller)
       OR (al.action = 'community_remove_post' AND p.user_id = v_caller)
+      OR al.moderator_id = v_caller
     );
 END;
 $$;

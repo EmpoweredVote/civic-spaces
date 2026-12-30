@@ -2402,11 +2402,27 @@ check(
         // \U0001f534 NEVER THE WORD "null". A template literal over a nullable field is
         //    how an unnamed entry becomes "Ada removed null".
         !historyLine({ ...base, subjectName: null, viewerIsModerator: false }).includes('null') &&
-        // EV overruling a moderator is the highest-power act here and must read
-        // as a sentence a MEMBER can follow, not a status code.
-        historyLine({ action: 'appeal_upheld', actorName: 'Ada', subjectName: null,
+        // \U0001f534 A REVERSAL NAMES THE MODERATOR WHOSE ACTION WAS REVERSED, NOT THE
+        //    ONE WHO REVERSED IT. `actorName` on an appeal row is the EV
+        //    moderator who DECIDED it, so a sentence built from that column told
+        //    a community, by name, that EV performed the removal it had just
+        //    undone. Caught in the final review.
+        historyLine({ action: 'appeal_upheld', actorName: 'Chris', reversedActorName: 'Ada',
+                      targetType: 'user', subjectName: null,
                       reasonLabel: 'Harassment', reasonNote: null, viewerIsModerator: false })
           === 'Empowered.vote reinstated a member Ada removed \u2014 Harassment' &&
+        // \U0001f534 ...AND A RESTORED POST IS NOT A REINSTATED MEMBER. One action
+        //    covers both branches, so without target_type a restored post was
+        //    announced to the community as a membership reinstatement.
+        historyLine({ action: 'appeal_upheld', actorName: 'Chris', reversedActorName: 'Ada',
+                      targetType: 'post', subjectName: null,
+                      reasonLabel: 'Spam', reasonNote: null, viewerIsModerator: false })
+          === 'Empowered.vote restored a post Ada removed \u2014 Spam' &&
+        // The decider's name must NOT appear as the remover in either sentence.
+        !historyLine({ action: 'appeal_upheld', actorName: 'Chris', reversedActorName: 'Ada',
+                       targetType: 'user', subjectName: null,
+                       reasonLabel: null, reasonNote: null, viewerIsModerator: false })
+          .includes('Chris') &&
         // An admin read is collapsed per admin per day and names no post.
         historyLine({ action: 'admin_read', actorName: 'Ada', subjectName: null,
                       reasonLabel: null, reasonNote: null, viewerIsModerator: false })

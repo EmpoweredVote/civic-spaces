@@ -40,6 +40,7 @@ export function useModerationAction(actionId: string | null, userId: string | nu
         createdAt: row.created_at as string,
         appealStatus: (row.appeal_status as ModerationActionView['appealStatus']) ?? null,
         decisionNote: (row.decision_note as string | null) ?? null,
+        viewerIsSubject: Boolean(row.viewer_is_subject),
       }
     },
   })
@@ -95,7 +96,18 @@ export function useFileAppeal() {
       const { data, error } = await supabase
         .schema('civic_spaces')
         .rpc('file_appeal', { p_action_log_id: actionId, p_statement: statement })
-      if (error) throw error
+      if (error) {
+        // 🔴 THE UNIQUE CONSTRAINT IS THE DESIGN (one appeal per action), so a
+        //    stale tab's second submit is an EXPECTED path -- and it surfaced as
+        //    `duplicate key value violates unique constraint
+        //    "appeals_action_log_id_key"` to someone who had just been removed
+        //    from a community and was trying to contest it. The worst possible
+        //    moment to show a person a database error.
+        if (error.code === '23505' || /duplicate key/i.test(error.message)) {
+          throw new Error('You have already appealed this. Empowered.vote has it.')
+        }
+        throw error
+      }
       return data as string
     },
     onSuccess: (_id, { actionId }) => {

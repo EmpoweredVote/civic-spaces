@@ -84,7 +84,14 @@ export default function CommunityHistory({
 
       {/* The expander comes first: a reader who has not asked for the whole
           trail should not be offered another PAGE of it. */}
-      {capped && all.length > entries.length && (
+      {/* 🔴 `|| history.hasNextPage` IS THE WHOLE FIX. With the cap at 5 and a
+          page whose collapse left 3, `all.length > entries.length` was FALSE and
+          `capped` suppressed "Show more" -- so a member saw 3 entries and could
+          not reach page 2 at all, while the Manage group (uncapped) could. That
+          is exactly the member-vs-moderator asymmetry §8.1 says must not exist,
+          and it is Review Focus 4 reappearing on the client after the server half
+          was fixed. Caught in the final review. */}
+      {capped && (all.length > entries.length || history.hasNextPage) && (
         <button
           type="button"
           data-testid="history-expand"
@@ -95,6 +102,7 @@ export default function CommunityHistory({
         </button>
       )}
 
+      {/* Once expanded, paging is offered however the cap was entered. */}
       {!capped && history.hasNextPage && (
         <button
           type="button"

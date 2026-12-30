@@ -241,6 +241,16 @@ BEGIN
     SELECT 1 FROM civic_spaces.community_moderators
      WHERE community_id = p_community_id AND user_id = p_user_id
   ) THEN
+    -- 🔴 LOCK BEFORE COUNTING, exactly as leave_community and
+    --    remove_community_moderator do (20261229020200), and for the reason
+    --    measured there: without it two concurrent removals each read count = 2,
+    --    each pass this guard, each delete a DIFFERENT row — no lock conflict,
+    --    no error — and the community lands on ZERO moderators. The comment
+    --    below claimed to carry the siblings' clause while carrying only half
+    --    of it.
+    PERFORM 1 FROM civic_spaces.community_moderators
+      WHERE community_id = p_community_id FOR UPDATE;
+
     SELECT count(*) INTO v_mod_count
       FROM civic_spaces.community_moderators
      WHERE community_id = p_community_id;
@@ -254,6 +264,21 @@ BEGIN
 
   DELETE FROM civic_spaces.slice_members
    WHERE slice_id = v_slice_id AND user_id = p_user_id;
+
+  -- 🔑 AND THE PROFILE SWITCH GOES WITH IT. Leaving the row behind let a removed
+  --    member go on advertising a private community on their profile forever —
+  --    anti-goal 1, performed by the account the community had just judged.
+  --    ⚠ This is the HYGIENE half only: `leave_community` is already applied in
+  --      production and still leaves its row, so the load-bearing fix is the
+  --      membership term inside `profile_communities`, which fails safe for a
+  --      row however it was orphaned.
+  --    ⚠ to_regclass because this file is EARLIER than 20261230000700, which
+  --      creates that table: between the two applies the function would
+  --      otherwise raise on a table that does not exist yet.
+  IF to_regclass('civic_spaces.community_member_display') IS NOT NULL THEN
+    DELETE FROM civic_spaces.community_member_display
+     WHERE community_id = p_community_id AND user_id = p_user_id;
+  END IF;
 
   -- 🔴 THE NAMING DECISION IS MADE HERE, FROM THE SETTING AS IT IS NOW, AND
   --    STORED. Not read again at render. Flipping roster_visibility to 'members'

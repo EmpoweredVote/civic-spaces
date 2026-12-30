@@ -28,7 +28,17 @@
 /** Exactly the fields a sentence needs. A whole row carries an id and a timestamp that decide nothing. */
 export interface HistoryLine {
   action: string
+  /** Who performed THIS action. On a reversal that is the EV decider. */
   actorName: string | null
+  /**
+   * 🔴 ON A REVERSAL, THE MODERATOR WHOSE ACTION WAS REVERSED — resolved
+   * server-side through `action_log.reverses_entry_id`. Building the sentence
+   * from `actorName` instead told a community, by name, that the EV moderator
+   * performed the removal he had just undone. Caught in the final review.
+   */
+  reversedActorName?: string | null
+  /** 🔴 Without it, a restored POST was announced as a reinstated MEMBER. */
+  targetType?: string | null
   /** NULL means the viewer may not have it — render the unnamed form, never "null". */
   subjectName: string | null
   reasonLabel: string | null
@@ -54,14 +64,21 @@ export function historyLine(entry: HistoryLine): string {
     }
     case 'community_remove_post':
       return `${actor} removed a post${because}`
-    case 'appeal_upheld':
+    case 'appeal_upheld': {
       // 🔑 IT HAS TO READ SENSIBLY TO A MEMBER, NOT ONLY TO US (§8.4). EV
       //    overruling a moderator is the highest-power act in this design and is
       //    therefore the most visible one here — a status code would make the
       //    most important entry the least legible.
-      return `Empowered.vote reinstated a member ${actor} removed${because}`
-    case 'appeal_rejected':
-      return `Empowered.vote reviewed a removal by ${actor} and upheld it${because}`
+      // 🔴 AND IT HAS TO BE TRUE. `reversedActor`, never `actor`.
+      const reversed = entry.reversedActorName?.trim() || SOMEONE
+      return entry.targetType === 'post'
+        ? `Empowered.vote restored a post ${reversed} removed${because}`
+        : `Empowered.vote reinstated a member ${reversed} removed${because}`
+    }
+    case 'appeal_rejected': {
+      const reversed = entry.reversedActorName?.trim() || SOMEONE
+      return `Empowered.vote reviewed a removal by ${reversed} and upheld it${because}`
+    }
     case 'admin_read':
     case 'queue_read':
       // 🔴 COLLAPSED PER ADMIN PER DAY, server-side. One visible entry per open

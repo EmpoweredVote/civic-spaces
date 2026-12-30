@@ -69,12 +69,15 @@ BEGIN;
 ALTER TABLE civic_spaces.action_log
   ADD COLUMN community_id  uuid REFERENCES civic_spaces.communities(id) ON DELETE SET NULL,
   ADD COLUMN reason_key    text REFERENCES civic_spaces.moderation_reasons(key),
-  ADD COLUMN subject_named boolean;
+  ADD COLUMN subject_named boolean,
+  ADD COLUMN reverses_entry_id uuid REFERENCES civic_spaces.action_log(id) ON DELETE SET NULL;
 
 COMMENT ON COLUMN civic_spaces.action_log.community_id IS
   'The community this action happened inside, NULL for a platform action. One trail holds both authorities (C6) so a Community Council can later read them together.';
 COMMENT ON COLUMN civic_spaces.action_log.reason_key IS
   'FK into moderation_reasons. Nullable at the column because dismiss/warn/admin_read have no reason; REQUIRED for the two removal actions by action_log_removal_needs_a_reason. Never filtered on is_active when resolving — a retired reason must keep resolving for rows filed under it (§8.7).';
+COMMENT ON COLUMN civic_spaces.action_log.reverses_entry_id IS
+  'For an appeal_upheld / appeal_rejected row: the action being reversed or upheld. 🔴 WITHOUT IT THE HISTORY NAMES THE WRONG PERSON — moderator_id on a reversal is the EV moderator who DECIDED it, so a sentence built from that column tells the community the EV moderator performed the removal he reversed.';
 COMMENT ON COLUMN civic_spaces.action_log.subject_named IS
   'Whether this removal may name the person it was about: communities.roster_visibility = ''members'' AS IT WAS AT THE MOMENT OF REMOVAL. Stored, never re-derived — flipping that setting later must not retroactively name people removed while it was ''anonymous''.';
 

@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { isSyntheticUserId, MOCK_ADMIN_TRAIL, MOCK_ROSTER, getMockFeedPage, MOCK_LIVE_COMMUNITY_SLICE_ID } from '../lib/devMockData'
 import type { PostWithAuthor, RosterMember, AdminTrailEntry } from '../types/database'
@@ -156,9 +156,35 @@ export function useAdminTrail(communityId: string | null, userId: string | null)
  * ⚠ THIS GRANT CARRIES PLATFORM-WIDE SUSPEND through `mod_action`, not only
  * appeals (§12.1). The console says so where the click is.
  */
+export interface PlatformModerator {
+  userId: string
+  displayName: string | null
+  isSuperAdmin: boolean
+}
+
 export function usePlatformModerators() {
   const queryClient = useQueryClient()
+
+  // \U0001f534 THE LIST IS WHAT MAKES APPOINT AND REMOVE SAFE TO OFFER. Without it the
+  //    console showed a section headed "Platform moderators" that listed none,
+  //    had no Remove, and so left remove_platform_moderator -- including its
+  //    last-super-admin guard -- unreachable from the product. A bad appointment
+  //    could then only be undone with direct SQL.
+  const list = useQuery<PlatformModerator[], Error>({
+    queryKey: ['platform-moderators'],
+    queryFn: async () => {
+      const { data, error } = await supabase.schema('civic_spaces').rpc('platform_moderators')
+      if (error) throw error
+      return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+        userId: r.user_id as string,
+        displayName: (r.display_name as string | null) ?? null,
+        isSuperAdmin: Boolean(r.is_super_admin),
+      }))
+    },
+  })
+
   const settle = () => {
+    void queryClient.invalidateQueries({ queryKey: ['platform-moderators'] })
     void queryClient.invalidateQueries({ queryKey: ['is-moderator'] })
     void queryClient.invalidateQueries({ queryKey: ['is-super-admin'] })
   }
@@ -181,5 +207,5 @@ export function usePlatformModerators() {
     },
     onSuccess: settle,
   })
-  return { appoint, remove }
+  return { moderators: list.data ?? [], isLoading: list.isLoading, appoint, remove }
 }

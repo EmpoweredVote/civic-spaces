@@ -436,9 +436,23 @@ BEGIN
 
   -- ⚠ THIS GRANT CARRIES PLATFORM-WIDE SUSPEND through mod_action, not only
   --   appeals (§12.1). The console says so in its confirm step.
+  --
+  -- 🔴 THE FLAG IS ONLY EVER RAISED HERE, NEVER LOWERED, AND THAT `OR` IS THE
+  --    WHOLE OF IT. `SET is_super_admin = EXCLUDED.is_super_admin` let ANY
+  --    platform moderator "appoint" the existing super-admin with
+  --    p_is_super_admin => false and silently clear the flag: the guard above
+  --    only fires on the RAISING direction, so every check passed. Measured
+  --    2026-12-30 against the live shape (2 moderators, 1 super-admin): it took
+  --    the platform to ZERO super-admins — the state remove_platform_moderator's
+  --    own guard calls unrecoverable from inside the product, because
+  --    create_community, all four admin mirrors, admin_action_trail and this
+  --    flag itself are gated on it. The last-super-admin guard is one function
+  --    over and this path walked around it.
+  --    ⛔ Demotion belongs to remove_platform_moderator, which counts first.
   INSERT INTO civic_spaces.moderators (user_id, granted_by, is_super_admin)
   VALUES (p_user_id, v_caller, p_is_super_admin)
-  ON CONFLICT (user_id) DO UPDATE SET is_super_admin = EXCLUDED.is_super_admin;
+  ON CONFLICT (user_id) DO UPDATE
+    SET is_super_admin = civic_spaces.moderators.is_super_admin OR EXCLUDED.is_super_admin;
 END;
 $$;
 
@@ -475,8 +489,29 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION civic_spaces.platform_moderators()
+RETURNS TABLE (user_id text, display_name text, is_super_admin boolean, granted_at timestamptz)
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  -- Any platform moderator may see who the others are: the console offers
+  -- Appoint and Remove, and a list nobody can read makes both of them guesses.
+  IF NOT EXISTS (SELECT 1 FROM civic_spaces.moderators
+                  WHERE user_id = civic_spaces.current_user_id()) THEN
+    RAISE EXCEPTION 'forbidden';
+  END IF;
+
+  RETURN QUERY
+  SELECT m.user_id, cp.display_name, m.is_super_admin, m.granted_at
+    FROM civic_spaces.moderators m
+    LEFT JOIN civic_spaces.connected_profiles cp ON cp.user_id = m.user_id
+   ORDER BY m.is_super_admin DESC, cp.display_name;
+END;
+$$;
+
 -- ---------------------------------------------------------------------------
--- 7. Grants. C5 for all nine.
+-- 7. Grants. C5 for all ten.
 -- ---------------------------------------------------------------------------
 REVOKE EXECUTE ON FUNCTION civic_spaces.is_super_admin()                                           FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION civic_spaces.log_admin_read(uuid)                                       FROM PUBLIC, anon;
@@ -487,6 +522,7 @@ REVOKE EXECUTE ON FUNCTION civic_spaces.admin_community_roster(uuid, text, integ
 REVOKE EXECUTE ON FUNCTION civic_spaces.admin_action_trail(uuid, integer, integer)                 FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION civic_spaces.appoint_platform_moderator(text, boolean)                  FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION civic_spaces.remove_platform_moderator(text)                            FROM PUBLIC, anon;
+REVOKE EXECUTE ON FUNCTION civic_spaces.platform_moderators()                                      FROM PUBLIC, anon;
 
 -- 🔴 `log_admin_read` IS AN INTERNAL HELPER AND IS GRANTED TO NOBODY. If a
 --    client could call it, an admin could write a trail row for a read they did
@@ -500,6 +536,7 @@ GRANT EXECUTE ON FUNCTION civic_spaces.admin_community_roster(uuid, text, intege
 GRANT EXECUTE ON FUNCTION civic_spaces.admin_action_trail(uuid, integer, integer)                TO authenticated;
 GRANT EXECUTE ON FUNCTION civic_spaces.appoint_platform_moderator(text, boolean)                 TO authenticated;
 GRANT EXECUTE ON FUNCTION civic_spaces.remove_platform_moderator(text)                           TO authenticated;
+GRANT EXECUTE ON FUNCTION civic_spaces.platform_moderators()                                     TO authenticated;
 
 DO $verify$
 DECLARE
@@ -515,7 +552,8 @@ BEGIN
     'civic_spaces.admin_community_roster(uuid, text, integer, integer)',
     'civic_spaces.admin_action_trail(uuid, integer, integer)',
     'civic_spaces.appoint_platform_moderator(text, boolean)',
-    'civic_spaces.remove_platform_moderator(text)'
+    'civic_spaces.remove_platform_moderator(text)',
+    'civic_spaces.platform_moderators()'
   ] LOOP
     IF has_function_privilege('anon', v_sig, 'EXECUTE') THEN
       RAISE EXCEPTION 'anon can execute % — the REVOKE did not take', v_sig;

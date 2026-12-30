@@ -114,12 +114,20 @@ BEGIN
   --    highest-power act in this design and is therefore the most visible.
   --    It carries the ORIGINAL reason_key so the History sentence can say what
   --    the removal had been filed under.
+  -- 🔴 `reverses_entry_id` IS WHAT STOPS THE HISTORY NAMING THE WRONG PERSON.
+  --    moderator_id on THIS row is the EV moderator who decided the appeal; the
+  --    community moderator who made the removal is only reachable through the
+  --    action being reversed. A sentence built from moderator_id alone told the
+  --    community, by name, that the EV moderator performed the removal he had
+  --    just reversed.
   INSERT INTO civic_spaces.action_log (
-    moderator_id, action, target_type, target_id, community_id, reason_key, notes
+    moderator_id, action, target_type, target_id, community_id, reason_key, notes,
+    reverses_entry_id
   ) VALUES (
     v_caller, 'appeal_upheld',
     CASE WHEN v_action = 'community_remove_post' THEN 'post' ELSE 'user' END,
-    v_target, v_community, v_reason_key, p_reason_note
+    v_target, v_community, v_reason_key, p_reason_note,
+    v_action_id
   )
   RETURNING id INTO v_entry_id;
 
@@ -185,11 +193,13 @@ BEGIN
   --    see that EV looked, not only that nothing changed. The moderator is NOT
   --    notified — nothing happened to them.
   INSERT INTO civic_spaces.action_log (
-    moderator_id, action, target_type, target_id, community_id, reason_key, notes
+    moderator_id, action, target_type, target_id, community_id, reason_key, notes,
+    reverses_entry_id
   ) VALUES (
     v_caller, 'appeal_rejected',
     CASE WHEN v_action = 'community_remove_post' THEN 'post' ELSE 'user' END,
-    v_target, v_community, v_reason_key, p_reason_note
+    v_target, v_community, v_reason_key, p_reason_note,
+    v_action_id
   );
 
   INSERT INTO civic_spaces.notifications (

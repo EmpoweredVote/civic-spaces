@@ -50,17 +50,43 @@ export default function AppealPage() {
   const what = action.action === 'community_remove_member' ? 'removed from' : 'had a post removed in'
   const already = action.appealStatus !== null
 
+  /**
+   * 🔴 THE OVERRULED MODERATOR LANDS HERE TOO. `uphold_appeal` sends them a
+   * `moderation_reversed` notification and §8.4 says why: "being reversed
+   * without being told is the thing that makes a moderator stop trusting the
+   * system they are volunteering inside." That notification routes to this page,
+   * and before the final review it rendered "There is nothing here to appeal" --
+   * the decision note they were promised was on screen nowhere.
+   *
+   * ⚠ They are NOT the subject, so none of the appeal copy below applies to
+   *   them: no form, no "your appeal", and not the appellant's statement, which
+   *   this function never returns to anyone.
+   */
+  const isMine = action.viewerIsSubject
+
   return (
     <Frame onBack={() => navigate('/')}>
       <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
-        {action.action === 'community_remove_member'
-          ? 'You were removed from a community'
-          : 'One of your posts was removed'}
+        {!isMine
+          ? 'Empowered.vote reviewed one of your removals'
+          : action.action === 'community_remove_member'
+            ? 'You were removed from a community'
+            : 'One of your posts was removed'}
       </h1>
 
       <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">
-        You were {what} {action.communityName ?? 'a community'}{' '}
-        {formatDistanceToNow(new Date(action.createdAt), { addSuffix: true })}.
+        {isMine ? (
+          <>
+            You were {what} {action.communityName ?? 'a community'}{' '}
+            {formatDistanceToNow(new Date(action.createdAt), { addSuffix: true })}.
+          </>
+        ) : (
+          <>
+            You removed {action.action === 'community_remove_member' ? 'a member' : 'a post'} in{' '}
+            {action.communityName ?? 'a community'}{' '}
+            {formatDistanceToNow(new Date(action.createdAt), { addSuffix: true })}.
+          </>
+        )}
       </p>
 
       <div className="mt-4 rounded-lg bg-gray-50 p-3 dark:bg-gray-800/60">
@@ -75,7 +101,25 @@ export default function AppealPage() {
         )}
       </div>
 
-      {already ? (
+      {!isMine ? (
+        <div className="mt-5">
+          <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
+            {action.appealStatus === 'upheld' &&
+              'Empowered.vote upheld an appeal against this and reversed it.'}
+            {action.appealStatus === 'rejected' &&
+              'Empowered.vote reviewed an appeal against this and let it stand.'}
+            {action.appealStatus === 'pending' &&
+              'Someone has appealed this to Empowered.vote.'}
+            {action.appealStatus === null && 'Nobody has appealed this.'}
+          </p>
+          {action.decisionNote && (
+            <p className="mt-1 text-sm text-gray-700 dark:text-gray-300">{action.decisionNote}</p>
+          )}
+          <p className="mt-3 text-xs text-gray-600 dark:text-gray-400">
+            This appears in the community&rsquo;s history, where its members can read it.
+          </p>
+        </div>
+      ) : already ? (
         <div className="mt-5">
           <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
             {action.appealStatus === 'pending' && 'Your appeal is with Empowered.vote.'}

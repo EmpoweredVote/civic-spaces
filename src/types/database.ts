@@ -307,6 +307,13 @@ export interface ModerationActionView {
   /** null = never appealed. */
   appealStatus: 'pending' | 'upheld' | 'rejected' | null
   decisionNote: string | null
+  /**
+   * 🔴 TWO READERS REACH THIS ROW: the person it happened to, and the
+   * moderator who did it (who is sent here by `moderation_reversed`). The server
+   * decides which, under `current_user_id()`. The page must not tell the second
+   * one that they were removed.
+   */
+  viewerIsSubject: boolean
 }
 
 /**
@@ -320,6 +327,9 @@ export interface HistoryEntry {
   entryId: string
   action: string
   actorName: string | null
+  /** On a reversal: the moderator whose action was reversed. See communityHistory.ts. */
+  reversedActorName: string | null
+  targetType: string | null
   subjectName: string | null
   reasonLabel: string | null
   reasonNote: string | null

@@ -59,6 +59,8 @@ export function useCommunityHistory(communityId: string | null, userId: string |
           entryId: r.entry_id as string,
           action: r.action as string,
           actorName: (r.actor_name as string | null) ?? null,
+          reversedActorName: (r.reversed_actor_name as string | null) ?? null,
+          targetType: (r.target_type as string | null) ?? null,
           subjectName: (r.subject_name as string | null) ?? null,
           reasonLabel: (r.reason_label as string | null) ?? null,
           reasonNote: (r.reason_note as string | null) ?? null,
