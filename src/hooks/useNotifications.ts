@@ -1,7 +1,9 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { supabase } from '../lib/supabase'
+import { NOTIFICATION_POLL_MS } from '../lib/realtimeAuth'
+import { useMemberChannel } from './useMemberChannel'
 import { useAuth } from './useAuth'
 import { isSyntheticUserId } from '../lib/devMockData'
 import type { Notification } from '../types/database'
@@ -18,33 +20,25 @@ export function useNotifications(): UseNotificationsResult {
   const { userId } = useAuth()
   const queryClient = useQueryClient()
 
-  // Subscribe to Realtime changes on civic_spaces.notifications for this recipient
-  // Synthetic ids (the ?dev=1 session) present an unsigned token, so Realtime
-  // falls back to anon, which cannot read recipient_id — every join was rejected
-  // with "invalid column for filter recipient_id" in the production Postgres log.
-  useEffect(() => {
-    if (!userId || isSyntheticUserId(userId)) return
+  // Realtime, on the member's own token — or polling when Realtime cannot be used.
+  // 🔴 Read src/lib/realtimeAuth.ts before changing this: supabase-js froze the
+  // socket's token at module load (often the anon key), and every join then ran as `anon`
+  // and was refused with "invalid column for filter recipient_id" in the Postgres log.
+  // Synthetic ids (the ?dev=1 session) are skipped before any work; the watch itself also
+  // refuses the unsigned dev-guest token and the anon key.
+  const [polling, setPolling] = useState(false)
+  useEffect(() => setPolling(false), [userId])
 
-    const channel = supabase
-      .channel(`notifications-${userId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'civic_spaces',
-          table: 'notifications',
-          filter: `recipient_id=eq.${userId}`,
-        },
-        () => {
-          queryClient.invalidateQueries({ queryKey: ['notifications', userId] })
-        },
-      )
-      .subscribe()
-
-    return () => {
-      supabase.removeChannel(channel)
-    }
-  }, [userId, queryClient])
+  useMemberChannel(
+    userId && !isSyntheticUserId(userId)
+      ? { name: `notifications-${userId}`, table: 'notifications', filter: `recipient_id=eq.${userId}` }
+      : null,
+    () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications', userId] })
+    },
+    () => setPolling(true),
+    () => setPolling(false),
+  )
 
   const { data, isLoading } = useQuery<Notification[]>({
     queryKey: ['notifications', userId],
@@ -60,6 +54,9 @@ export function useNotifications(): UseNotificationsResult {
     },
     enabled: !!userId,
     staleTime: 30_000,
+    // Only while Realtime is down for this member; TanStack Query pauses an interval
+    // while the tab is hidden (refetchIntervalInBackground defaults to false).
+    refetchInterval: polling ? NOTIFICATION_POLL_MS : false,
   })
 
   const notifications = data ?? []
