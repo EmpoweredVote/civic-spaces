@@ -2897,17 +2897,36 @@ check(
   126,
   'community_history sends the actor name only for the actions whose sentence paints it',
   (() => {
-    let sql = ''
-    try {
-      sql = readFileSync(
-        new URL('../supabase/migrations/20261230000300_community_history.sql', import.meta.url),
-        'utf8',
-      ).replace(/^\s*--.*$/gm, '')
-    } catch {
-      return false
+    // 🔴 READ THE LAST MIGRATION THAT DEFINES IT, NOT A FILENAME. This assertion
+    //    named `20261230000300` until 2026-12-31, and that is how it went green
+    //    on a repository whose PRODUCTION still leaked: the 20-03 review fixed
+    //    the projection by EDITING that already-applied file, which can never
+    //    run again, so the guard read a correction that no database would ever
+    //    see. The correction now lives in `20261230000810`, and pinning a guard
+    //    to the file a fix happened to land in is the same class of mistake as
+    //    guard 99's two-filename allowlist. Postgres keeps whichever definition
+    //    ran LAST, so that is the one to read — and this also goes red if a
+    //    later migration quietly puts the unconditional name back.
+    const migDir126 = new URL('../supabase/migrations/', import.meta.url)
+    let fn = ''
+    let definedIn = 0
+    for (const file of readdirSync(migDir126).filter((f) => f.endsWith('.sql')).sort()) {
+      let sql = ''
+      try {
+        sql = readFileSync(new URL(file, migDir126), 'utf8').replace(/^\s*--.*$/gm, '')
+      } catch {
+        continue
+      }
+      const body = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
+        .find((b) => /^\s*civic_spaces\.community_history\b/.test(b))
+      if (body) {
+        fn = body
+        definedIn += 1
+      }
     }
-    const fn = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
-      .find((b) => /^\s*civic_spaces\.community_history\b/.test(b)) ?? ''
+    // A zero here would pass the checks below vacuously if they were written
+    // the other way round; say so explicitly instead.
+    if (!definedIn) return false
     const at = fn.indexOf('ap.display_name')
     if (at < 0) return false
     // The 400 characters before the projection must be the CASE that restricts
