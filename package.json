@@ -42,7 +42,7 @@
     "shoot:manage": "node scripts/shoot-manage.mjs"
   },
   "dependencies": {
-    "@empoweredvote/ev-ui": "^0.22.0",
+    "@empoweredvote/ev-ui": "^0.23.2",
     "@hookform/resolvers": "^5.2.2",
     "@supabase/supabase-js": "^2.100.1",
     "@tailwindcss/vite": "^4.3.5",
