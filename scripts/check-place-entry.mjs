@@ -358,6 +358,16 @@ async function readFixtures() {
     none: (await load('place-search-no-results.json')).rows,
     coordinates: (await load('coordinate-lookup-asheville.json')).body,
     publicReads: await load('public-reads-visited.json'),
+    national: await load('public-reads-national.json'),
+    /**
+     * devMockData.ts as TEXT, for run G's drift control and nothing else.
+     *
+     * 🔴 Text, not an import: this file runs under plain `node`, with no
+     * `--experimental-strip-types`, so the TS module cannot be loaded here.
+     * The control only needs to answer "do these two strings still appear in
+     * it", which text answers exactly.
+     */
+    devMockSource: await readFile(join(here, '..', 'src', 'lib', 'devMockData.ts'), 'utf8'),
   }
 }
 
@@ -439,6 +449,121 @@ async function stubPublicReads(page, fx, counters) {
       body: JSON.stringify(cursored ? [] : fx.publicReads.feed),
     })
   })
+}
+
+/**
+ * Serve the two public RPCs a DEEP LINK reads, for run G.
+ *
+ * 🔴 Same argument as `stubPublicReads`, one surface along, and it is the fourth
+ * time this file has had to make it. `/post/<id>` calls `get_public_post` with a
+ * FIXTURE id. Unset `VITE_SUPABASE_URL` and `fetchPublicPost` answers from
+ * devMockData; set one and the call goes to production, where that id does not
+ * exist — so the post is `unavailable`, the welcome screen renders, and run G
+ * does not merely go red, it CRASHES on its 25s wait for the rail and takes the
+ * five runs after it with it. Measured 2026-12-30, on this branch's base commit
+ * and on its tip alike. See scripts/fixtures/public-reads-national.json.
+ *
+ * 🔴 It also OVERRIDES the two generic stubs for this context. `freshContext`
+ * installs `stubPublicReads`, which answers Asheville's CITY row to every
+ * `get_public_slice` whatever it was asked about — harmless in run A, which is
+ * about that place, and wrong here, where the question is whether the national
+ * space resolves to a national space. Playwright matches the most recently added
+ * route first, so these win. The slice answer ECHOES the arguments, which is
+ * `usePublicSlice`'s own fixture branch verbatim: same answer, both arms.
+ *
+ * 🔴 Replies answer `[]` deliberately. No assertion in run G reads one — the run
+ * is about the shell around the thread, not the thread's contents — and an empty
+ * list is a real answer, not a stand-in. If an assertion here ever needs a reply,
+ * mirror it from devMockData the way the posts are mirrored, with the drift
+ * control extended to cover it.
+ */
+async function stubNationalThread(page, fx) {
+  await page.route('**/rest/v1/rpc/get_public_post*', (route) => {
+    let id = null
+    try {
+      id = JSON.parse(route.request().postData() ?? '{}').p_post_id ?? null
+    } catch {
+      id = null
+    }
+    const row = id === null ? null : (fx.national.posts[id] ?? null)
+    // 🔴 An unknown id answers ZERO ROWS, not an error. That is what the RPC
+    // itself does for a post that is not publicly readable, and `locatePost`
+    // turning that into `unavailable` is the behaviour the control case below
+    // depends on.
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(row ? [row] : []),
+    })
+  })
+  await page.route('**/rest/v1/rpc/get_public_replies*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  )
+  await page.route('**/rest/v1/rpc/get_public_slice*', (route) => {
+    let body = {}
+    try {
+      body = JSON.parse(route.request().postData() ?? '{}')
+    } catch {
+      body = {}
+    }
+    const rows =
+      body.p_slice_type === 'volunteer'
+        ? []
+        : [
+            {
+              slice_id: 'mock-public-slice',
+              slice_type: body.p_slice_type,
+              geoid: body.p_geoid,
+              sibling_index: 1,
+            },
+          ]
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) })
+  })
+  await page.route('**/rest/v1/rpc/get_public_feed*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+  )
+}
+
+/**
+ * Wait for the shell's nav rail, and report a timeout as a FAILURE.
+ *
+ * 🔴 A bare `page.waitForSelector(RAIL)` throws out of the top level, so the
+ * process dies where it stands: no FAIL line, no run after it, no error summary,
+ * and a suite that prints the single word FAIL for a file that was going to make
+ * forty more assertions. A guard that stops mid-file quietly drops its own
+ * coverage — the same shape as the `&&` that once let a known-red check skip the
+ * two after it, one level down. The caller treats `false` as "this run is over"
+ * and returns, so the runs after it still execute.
+ *
+ * ⚠ Three other runs still wait on the rail bare, and that is a judgement rather
+ * than an oversight: each is a `?dev=1` navigation whose shell depends on no
+ * fixture id reaching a backend, so a timeout there means a genuine regression
+ * and not a configuration. Run G is the one that answers differently depending
+ * on an untracked file. If a second one ever does, it comes through here too.
+ */
+async function waitForRail(page, run, id, where) {
+  try {
+    await page.waitForSelector(RAIL, { timeout: 25000 })
+    return true
+  } catch {
+    const seen = await page.evaluate(() => ({
+      path: location.pathname,
+      welcome: !!document.querySelector('[data-welcome-screen]'),
+      text: (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 120),
+    }))
+    check(
+      run, id,
+      `the shell never rendered ${where} — no nav rail within 25s`,
+      false,
+      JSON.stringify(seen) +
+        '\n              `welcome: true` means the link resolved to nothing and the visitor was sent' +
+        '\n              to the welcome screen. If this is red only with a .env.local in place, the' +
+        '\n              deep link is reaching a real backend for a FIXTURE id — see' +
+        '\n              scripts/fixtures/public-reads-national.json, and do not "fix" it by' +
+        '\n              learning which reds to ignore.',
+    )
+    return false
+  }
 }
 
 // ── The run ──────────────────────────────────────────────────────────────────
@@ -1659,6 +1784,31 @@ async function runNationalDeepLink() {
   const run = 'national-link'
   console.log(`\n── A SHARED LINK TO THE NATIONAL SPACE ${'─'.repeat(26)}`)
   const { ctx, page, errors } = await freshContext('dark', DESKTOP)
+  await stubNationalThread(page, fx)
+
+  /**
+   * The drift control for that stub.
+   *
+   * The fixture mirrors devMockData so that BOTH arms render the same words
+   * rather than merely both passing — which is only true while the two agree.
+   * Rename the dev post, or retitle it, and without this the arms diverge in
+   * silence: green here, green in CI, and two different pages behind them.
+   */
+  {
+    const bad = Object.values(fx.national.posts)
+      .map((row) => ({ id: row.id, sample: (row.title ?? row.body).slice(0, 40) }))
+      .filter((r) => !fx.devMockSource.includes(r.id) || !fx.devMockSource.includes(r.sample))
+    check(
+      run, 14,
+      'the deep-link fixture still MIRRORS devMockData — the two arms render the same post',
+      bad.length === 0,
+      JSON.stringify(bad) +
+        '\n              A row here no longer matches src/lib/devMockData.ts. With no VITE_SUPABASE_URL' +
+        '\n              this run reads devMockData; with one it reads the fixture. They are supposed to' +
+        '\n              be the same post. Update scripts/fixtures/public-reads-national.json to match,' +
+        '\n              and never the other way round — devMockData is what the app actually serves.',
+    )
+  }
 
   const read = () =>
     page.evaluate(
@@ -1681,7 +1831,10 @@ async function runNationalDeepLink() {
     )
 
   await page.goto(`${ORIGIN}/post/mock-post-titled?signedout=1`, { waitUntil: 'domcontentloaded' })
-  await page.waitForSelector(RAIL, { timeout: 25000 })
+  if (!(await waitForRail(page, run, 14, 'behind the shared FEDERAL link'))) {
+    await ctx.close()
+    return { errors }
+  }
   await page.waitForTimeout(3000)
   const seen = await read()
 
@@ -1729,7 +1882,10 @@ async function runNationalDeepLink() {
   // Without this, "everything resolves to the national space" passes the three
   // assertions above and silently breaks every city, county and state link.
   await page.goto(`${ORIGIN}/post/mock-city-post-1?signedout=1`, { waitUntil: 'domcontentloaded' })
-  await page.waitForSelector(RAIL, { timeout: 25000 })
+  if (!(await waitForRail(page, run, 14, 'behind the control CITY link'))) {
+    await ctx.close()
+    return { errors }
+  }
   await page.waitForTimeout(3000)
   const city = await read()
   check(
@@ -1746,7 +1902,10 @@ async function runNationalDeepLink() {
 
   // ── leaving ────────────────────────────────────────────────────────────────
   await page.goto(`${ORIGIN}/post/mock-post-titled?signedout=1`, { waitUntil: 'domcontentloaded' })
-  await page.waitForSelector(RAIL, { timeout: 25000 })
+  if (!(await waitForRail(page, run, 14, 'on the way back to the FEDERAL link'))) {
+    await ctx.close()
+    return { errors }
+  }
   await page.waitForTimeout(3000)
   await page.click('[data-place-strip-leave]')
   await page.waitForTimeout(1500)
