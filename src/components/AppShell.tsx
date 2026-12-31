@@ -2523,6 +2523,12 @@ export default function AppShell() {
                             arrived, and a hand-written `||` here would have missed it. */}
                         <SliceFeedPanel
                           sliceId={activeCommunitySlice.id}
+                          /* 🔴 ONLY WHERE THIS VIEWER MODERATES THIS COMMUNITY, and
+                             null everywhere else -- including every geographic
+                             panel above, which has no community to moderate.
+                             It turns on the per-post Remove affordance; the
+                             authorisation is community_remove_post's own body. */
+                          moderatedCommunityId={activeCommunity.isModerator ? activeCommunity.id : null}
                           isViewOnly={writeGate(null, writeRefused, isSuspended).isViewOnly}
                           activePostId={activePostIds[activeTab] ?? null}
                           onNavigateToThread={(postId) => handleNavigateToThread(activeTab, postId)}

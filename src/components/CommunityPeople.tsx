@@ -3,6 +3,8 @@ import { toast } from 'sonner'
 import { useCommunityRoster } from '../hooks/useCommunityRoster'
 import { useCommunityInvites, useCommunityAdmin } from '../hooks/useCommunityAdmin'
 import { useMemberSearch, MIN_SEARCH_LENGTH } from '../hooks/useMemberSearch'
+import { useCommunityModeration } from '../hooks/useCommunityModeration'
+import RemovalReasonPrompt from './RemovalReasonPrompt'
 import { managedElsewhereNotice } from '../lib/invitationCard'
 import type { CommunityInfo } from '../types/database'
 
@@ -38,6 +40,7 @@ export default function CommunityPeople({
   const [search, setSearch] = useState('')
   const [inviteTerm, setInviteTerm] = useState('')
   const [confirmAppoint, setConfirmAppoint] = useState<string | null>(null)
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null)
 
   const managedElsewhere = sliceType !== null && sliceType !== 'community'
 
@@ -45,6 +48,7 @@ export default function CommunityPeople({
   const invites = useCommunityInvites(community.id, userId)
   const admin = useCommunityAdmin(community.id)
   const found = useMemberSearch(inviteTerm, true, null)
+  const moderation = useCommunityModeration(community.id)
 
   const members = roster.data?.pages.flatMap((p) => p.rows) ?? []
   const sent = invites.data?.pages.flatMap((p) => p.rows) ?? []
@@ -275,15 +279,61 @@ export default function CommunityPeople({
                       Make moderator
                     </button>
                   )}
+
+                  {/* 🔴 REMOVE IS DISABLED AND EXPLAINED UNDER THE A1 GATE, like
+                      every other membership write here: against a volunteer-typed
+                      slice the ev-accounts engine would silently re-insert the
+                      membership on the member's next /assign -- AFTER they had
+                      been told they were removed, with a reason, in a History
+                      entry that stays. The server refuses it too; this is so a
+                      moderator reads a sentence rather than a bare refusal.
+                      ⚠ A MODERATOR IS NOT REMOVABLE HERE. Step down first, which
+                      keeps the last-moderator rule in one place. */}
+                  {!m.isModerator && confirmRemove !== m.userId && (
+                    <button
+                      type="button"
+                      disabled={managedElsewhere}
+                      onClick={() => setConfirmRemove(m.userId)}
+                      className={
+                        managedElsewhere
+                          ? 'rounded-md border border-gray-200 px-2 py-1 text-xs font-medium text-gray-500 dark:border-gray-800 dark:text-gray-500'
+                          : 'rounded-md border border-gray-300 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800'
+                      }
+                    >
+                      Remove
+                    </button>
+                  )}
                 </span>
               </li>
             ))}
           </ul>
         )}
 
+        {confirmRemove && (
+          <div className="mt-3">
+            <RemovalReasonPrompt
+              what={members.find((m) => m.userId === confirmRemove)?.displayName ?? 'this member'}
+              busy={moderation.removeMember.isPending}
+              onCancel={() => setConfirmRemove(null)}
+              onConfirm={(reasonKey, reasonNote) => {
+                moderation.removeMember.mutate(
+                  {
+                    p_community_id: community.id,
+                    p_user_id: confirmRemove,
+                    p_reason_key: reasonKey,
+                    p_reason_note: reasonNote,
+                  },
+                  { onError: fail, onSuccess: () => setConfirmRemove(null) },
+                )
+              }}
+            />
+          </div>
+        )}
+
         {roster.hasNextPage && (
           <button
             type="button"
+            data-testid="roster-more"
             onClick={() => void roster.fetchNextPage()}
             disabled={roster.isFetchingNextPage}
             className="mt-3 rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"

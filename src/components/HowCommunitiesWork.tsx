@@ -32,14 +32,31 @@ export default function HowCommunitiesWork({
   )
 }
 
-/** The same panel with its own heading, for a surface that is not a card. */
-export function HowCommunitiesWorkSection({ moderatorNames }: { moderatorNames: string[] }) {
-  return (
-    <section className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900 sm:p-5">
+/**
+ * The same panel with its own heading, for a surface that is not a card.
+ *
+ * `bare` drops the outer card for a caller that is already one — CommunityGovernance
+ * wraps this and the removal trail together, because §8.1 lists them as one page.
+ */
+export function HowCommunitiesWorkSection({
+  moderatorNames,
+  bare = false,
+}: {
+  moderatorNames: string[]
+  bare?: boolean
+}) {
+  const inner = (
+    <>
       <h2 className="mb-3 text-base font-semibold text-gray-900 dark:text-gray-100">
         {CARD_COPY.link}
       </h2>
       <HowCommunitiesWork moderatorNames={moderatorNames} />
+    </>
+  )
+  if (bare) return inner
+  return (
+    <section className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900 sm:p-5">
+      {inner}
     </section>
   )
 }

@@ -5,6 +5,8 @@ import type { PostWithAuthor } from '../types/database'
 import { isWithinEditWindow } from '../hooks/useEditPost'
 import EmpoweredBadge from './EmpoweredBadge'
 import FlagButton from './FlagButton'
+import RemovalTombstone from './RemovalTombstone'
+import { tombstoneState, WITHDRAWN_SENTENCE } from '../lib/tombstone'
 import { splitHeadline } from '../lib/postHeadline'
 import { authorPresentation } from '../lib/publicProjection'
 import { toast } from 'sonner'
@@ -16,6 +18,13 @@ interface PostCardProps {
   currentUserId?: string
   onEdit?: (post: PostWithAuthor) => void
   onDelete?: (postId: string) => void
+  /**
+   * 🔴 PRESENT ONLY INSIDE A COMMUNITY THIS VIEWER MODERATES, and never on
+   * their own post -- their own Delete is a different act (a withdrawal, not a
+   * removal) and collapsing the two is what src/lib/tombstone.ts exists to stop.
+   * Its absence hides the control; `community_remove_post` is the authorisation.
+   */
+  onRemove?: (postId: string) => void
 }
 
 const ACTION =
@@ -57,7 +66,7 @@ async function sharePost(postId: string, headline: string) {
   }
 }
 
-export default function PostCard({ post, onClick, isOwnPost, currentUserId, onEdit, onDelete }: PostCardProps) {
+export default function PostCard({ post, onClick, isOwnPost, currentUserId, onEdit, onDelete, onRemove }: PostCardProps) {
   const [, navigate] = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -76,10 +85,21 @@ export default function PostCard({ post, onClick, isOwnPost, currentUserId, onEd
     return () => document.removeEventListener('click', handleOutsideClick)
   }, [menuOpen])
 
-  if (post.is_deleted) {
+  // 🔴 THREE STATES, NOT TWO (src/lib/tombstone.ts). `is_deleted` alone cannot
+  //    tell an author withdrawing their own words from an authority taking them
+  //    down -- useDeletePost sets exactly the bit mod_action's remove branch sets.
+  //    Every post soft-deleted in production before 2026-12-30 carries no actor
+  //    and no reason and there is NO BACKFILL, so the middle branch is live data
+  //    on the first page load and must render byte-for-byte what it rendered
+  //    yesterday. check:write-access 114.
+  const removal = tombstoneState(post)
+  if (removal === 'removed') {
+    return <RemovalTombstone removerName={post.remover_name} reasonLabel={post.reason_label} />
+  }
+  if (removal === 'withdrawn') {
     return (
       <div className="w-full text-left rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-4">
-        <p className="text-sm text-gray-500 dark:text-gray-500 italic">[Post deleted]</p>
+        <p className="text-sm text-gray-500 dark:text-gray-500 italic">{WITHDRAWN_SENTENCE}</p>
       </div>
     )
   }
@@ -176,7 +196,24 @@ export default function PostCard({ post, onClick, isOwnPost, currentUserId, onEd
           Share
         </button>
         {currentUserId && !isOwnPost && (
-          <span className="relative z-10 ml-auto">
+          <span className="relative z-10 ml-auto flex items-center gap-1">
+            {/* 🔴 A MODERATOR'S REMOVE SITS BESIDE THE FLAG, not in the "···" menu:
+                that menu renders only for `isOwnPost`, and this is by definition
+                never one. The reason is collected in a confirm step by the
+                caller -- a one-click removal with no reason is the thing §2.1
+                is written against, and the database refuses it anyway. */}
+            {onRemove && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onRemove(post.id)
+                }}
+                className={ACTION}
+              >
+                Remove
+              </button>
+            )}
             <FlagButton contentId={post.id} contentType="post" userId={currentUserId} />
           </span>
         )}

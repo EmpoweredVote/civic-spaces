@@ -96,6 +96,8 @@ import { communityTabKey, parseCommunityTab, resolveOwnTab } from '../src/lib/co
 import { buildSliceRecord } from '../src/lib/sliceRecord.ts'
 import { pickerOptions, resolveReasonLabel } from '../src/lib/moderationReasons.ts'
 import { CARD_COPY, moderatorByline } from '../src/lib/invitationCard.ts'
+import { tombstoneLine, tombstoneState, WITHDRAWN_SENTENCE } from '../src/lib/tombstone.ts'
+import { historyLine } from '../src/lib/communityHistory.ts'
 import { canRetryWrite, isWriteRefusal, TestAccountWriteError, writeErrorMessage } from '../src/lib/writeErrors.ts'
 import { isWriteRefused, noteWriteError, resetWriteRefused } from '../src/lib/writeRefusal.ts'
 
@@ -2168,8 +2170,42 @@ check(
     'appoint_community_moderator',
     'remove_community_moderator',
     'set_moderator_can_invite',
+    // Plan 3. Removal is the sharpest version of the scenario above: a moderator
+    // suspended for harassment inside a community, removing the co-moderator who
+    // reported them and taking down their posts.
+    'community_remove_post',
+    'remove_community_member',
+    // Filing an appeal is a write a suspended account must not make either: an
+    // appeal is a claim on two platform moderators' attention.
+    'file_appeal',
+    // Deciding an appeal is the highest-power act in this design.
+    'uphold_appeal',
+    'reject_appeal',
+    // Handing someone mod_action -- which carries platform-wide suspend -- is
+    // the sharpest write in the schema.
+    'appoint_platform_moderator',
+    'remove_platform_moderator',
+    'set_community_settings',
+    // 🔑 set_community_display LOOKS like leave_community -- a member changing
+    //    their OWN setting -- and it is the one function where that resemblance
+    //    is misleading. Leaving WITHDRAWS something; this PUBLISHES a private
+    //    community's existence to the member's friends or to anyone. A suspended
+    //    member turning their membership on is anti-goal 1 performed by the one
+    //    account the platform has already judged. So it is gated and
+    //    leave_community is not.
+    'set_community_display',
   ]
-  const sql = ['20261229020100_invite_lifecycle', '20261229020200_roster_and_appointment']
+  // ⚠ The four admin READ mirrors are deliberately NOT here. Reading is not a
+  //   power over anyone, and a suspended super-admin who can still look is the
+  //   correct shape -- the same judgement leave_community and get_mod_queue carry.
+  // ⚠ get_mod_queue is deliberately NOT in this list, for leave_community's
+  //   reason: READING a queue is not a power over anyone, and a suspended
+  //   moderator who can still see it but cannot act in it is the correct shape.
+  //   mod_action already carries the gate on the acting half.
+  const sql = ['20261229020100_invite_lifecycle', '20261229020200_roster_and_appointment',
+               '20261230000100_community_removal', '20261230000400_appeals',
+               '20261230000500_appeal_decisions', '20261230000600_admin_reach',
+               '20261230000700_member_display_and_settings']
     .map((f) => {
       try {
         return readFileSync(new URL(`../supabase/migrations/${f}.sql`, import.meta.url), 'utf8')
@@ -2192,6 +2228,464 @@ check(
       'these run with every RESTRICTIVE suspension policy skipped, so a suspended\n' +
       '          moderator keeps the power unless the function refuses in its own body.')
 }
+
+// ── 112  The record cannot hold a reasonless removal (Phase 20-02 plan 3) ───
+//
+// 🔴 §2.1: "a prose field nobody was forced to fill is a blank row with a
+// timestamp, and no jury can read it." The required reason is the substrate a
+// Community Council would later read, so the requirement lives in a CHECK
+// CONSTRAINT rather than only in the two removal functions: a function is ONE
+// writer and the table is EVERY writer, including the next one somebody adds.
+//
+// `subject_named` is the second half. Whether a removal named the person it was
+// about is decided from roster_visibility AT THE MOMENT OF REMOVAL and stored --
+// never derived at render from the community's CURRENT setting, or flipping
+// roster_visibility to 'members' retroactively names everyone removed while it
+// was 'anonymous', to the whole community, about people who had no say in it.
+
+check(
+  112,
+  'the TABLE refuses a reasonless removal, and records whether it named its subject',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261230000000_the_record.sql', import.meta.url),
+        'utf8',
+      ).replace(/^\s*--.*$/gm, '')
+    } catch {
+      // Absent reads as empty, which fails below rather than throwing and taking
+      // the whole run with it.
+      return false
+    }
+    return (
+      /action_log_removal_needs_a_reason/.test(sql) &&
+      /action_log_member_removal_records_naming/.test(sql) &&
+      /community_remove_post/.test(sql) &&
+      /community_remove_member/.test(sql)
+    )
+  })(),
+  'a removal with no reason breaks the invitation card\'s own promise -- "Every removal\n' +
+    '          is shown to members, with the reason" -- and leaves a Council a timestamp to\n' +
+    '          read. The CHECK is what makes it impossible rather than merely discouraged.',
+)
+
+// ── 113  A removal reason has to be a LIVE removal reason (plan 3) ───────
+//
+// 🔴 §8.7: retiring a reason is `is_active = false`, NEVER a delete, so that an
+// old row keeps resolving to the reason it was filed under. The two halves of
+// that rule pull in opposite directions and both have to be enforced in the
+// right place:
+//
+//   * the RESOLVER must not filter is_active   -- or history gets rewritten;
+//   * the WRITER must                          -- or a moderator files a removal
+//                                                 under a key the picker stopped
+//                                                 offering, or under a flag-only
+//                                                 key like a future "duplicate".
+//
+// Assertion 97 pins the resolver half in src/lib/moderationReasons.ts. This pins
+// the writer half, in the only place that can enforce it: a stale tab, a replayed
+// request and a hand-rolled PostgREST call all reach the function, and none of
+// them goes near the picker.
+//
+// The consequence of getting it wrong is on the one surface whose promise cannot
+// be revised -- "Every removal is shown to members, with the reason".
+
+check(
+  113,
+  'both removal functions refuse a reason that is retired or not a removal reason',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261230000100_community_removal.sql', import.meta.url),
+        'utf8',
+      ).replace(/^\s*--.*$/gm, '')
+    } catch {
+      return false
+    }
+    const bodies = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
+    const removers = bodies.filter((b) =>
+      /^\s*civic_spaces\.(community_remove_post|remove_community_member)\b/.test(b),
+    )
+    // Three things together, not one spelling of them: the active flag is read,
+    // the applies_to array is read, and 'removal' is the value it is read for.
+    return (
+      removers.length === 2 &&
+      removers.every((b) => /is_active/.test(b) && /applies_to/.test(b) && /'removal'/.test(b))
+    )
+  })(),
+  'a removal filed under a retired or flag-only key resolves to nothing on the\n' +
+    '          member-facing History -- on the one surface whose promise is "every removal\n' +
+    '          is shown to members, with the reason".',
+)
+
+// ── 114  A post with no remover renders what it renders TODAY (plan 3) ────
+//
+// 🔴 THIS IS THE ONE ABOUT LIVE DATA, NOT ABOUT A FUTURE INPUT. Measured on
+// production 2026-12-30: 4 posts, 2 of them soft-deleted, 0 of them with a
+// remover -- and there is NO BACKFILL, by decision (§8.4: "Posts already removed
+// stay invisible. They carry no reason and no actor, so a tombstone for them
+// would render an accusation with a blank subject"). So on the day this ships,
+// every soft-deleted post in the database is the middle state. A two-state
+// reading of these columns paints "Removed by  --  " over all of them, on the
+// first page load, in every slice.
+//
+// The middle state also covers a second case that must never be separated from
+// it: an author deleting their OWN post. `useDeletePost` sets exactly the bit
+// `mod_action`'s remove branch sets, so the data cannot tell the two apart, and
+// inventing a distinction would be inventing an accusation.
+//
+// The evaluation is wrapped because a module whose functions throw would
+// otherwise take the whole guard run down with it instead of failing here.
+
+check(
+  114,
+  'a post with no remover renders what it renders today -- three states, not two',
+  (() => {
+    try {
+      return (
+        tombstoneState({ is_deleted: false, removed_by: null }) === 'visible' &&
+        tombstoneState({ is_deleted: true, removed_by: null }) === 'withdrawn' &&
+        tombstoneState({ is_deleted: true, removed_by: 'u1' }) === 'removed' &&
+        // 🔴 BYTE FOR BYTE what PostCard rendered before tombstones existed. The
+        // middle state is not a new state and must not read as a new one.
+        WITHDRAWN_SENTENCE === '[Post deleted]' &&
+        // Both halves of a real tombstone, in one sentence.
+        tombstoneLine('Ada', 'Harassment') === 'Removed by Ada \u2014 Harassment' &&
+        // \U0001f534 AND THE DEGENERATE CASES NEVER RENDER A BLANK. remover_name comes
+        // from a LEFT JOIN on connected_profiles, so it is NULL for a moderator
+        // whose account was deleted -- a real row, not a hypothetical. The
+        // sentence degrades to something true instead of to "Removed by  \u2014 ".
+        tombstoneLine(null, 'Harassment') === 'Removed by a moderator \u2014 Harassment' &&
+        tombstoneLine('Ada', null) === 'Removed by Ada' &&
+        tombstoneLine(null, null) === 'Removed by a moderator' &&
+        !tombstoneLine(null, null).includes('\u2014')
+      )
+    } catch {
+      return false
+    }
+  })(),
+  'every soft-deleted post in production today carries no actor and no reason.\n' +
+    '          Reading these two columns as a boolean renders an accusation with a blank\n' +
+    '          subject over all of them -- including posts their own authors withdrew.',
+)
+
+// ── 115  The member-facing History names nobody it may not name (plan 3) ──
+//
+// 🔴 THE ONE NEW LEAK THIS DESIGN COULD INTRODUCE (§10). Announcing "X was
+// removed, for this reason" to a community whose roster_visibility is
+// 'anonymous' tells everyone X was a member. For a regular poster that is no new
+// information; for a LURKER WHO NEVER POSTED, the announcement is the only thing
+// that ever revealed they were in the room, and it arrives on their way out with
+// a reason attached.
+//
+// 🔴 EXACTLY ONE SURFACE UNNAMES. §8.4's table keeps four others NAMED: the
+// notification to the removed member, the moderator's own History and Manage tab,
+// the super-admin console and action_log itself, and a tombstone on that member's
+// own removed post. A guard written as "no name anywhere" would go red on all
+// four, which is how a guard gets relaxed until it means nothing. Both arms are
+// asserted here for that reason.
+
+check(
+  115,
+  'a member-facing removal entry names nobody; the moderator arm names them',
+  (() => {
+    try {
+      const base = { action: 'community_remove_member', actorName: 'Ada',
+                     reasonLabel: 'Harassment', reasonNote: null }
+      return (
+        historyLine({ ...base, subjectName: null, viewerIsModerator: false })
+          === 'Ada removed a member \u2014 Harassment' &&
+        historyLine({ ...base, subjectName: 'Grace', viewerIsModerator: true })
+          === 'Ada removed Grace \u2014 Harassment' &&
+        // \U0001f534 NEVER THE WORD "null". A template literal over a nullable field is
+        //    how an unnamed entry becomes "Ada removed null".
+        !historyLine({ ...base, subjectName: null, viewerIsModerator: false }).includes('null') &&
+        // \U0001f534 A REVERSAL NAMES THE MODERATOR WHOSE ACTION WAS REVERSED, NOT THE
+        //    ONE WHO REVERSED IT. `actorName` on an appeal row is the EV
+        //    moderator who DECIDED it, so a sentence built from that column told
+        //    a community, by name, that EV performed the removal it had just
+        //    undone. Caught in the final review.
+        historyLine({ action: 'appeal_upheld', actorName: 'Chris', reversedActorName: 'Ada',
+                      targetType: 'user', subjectName: null,
+                      reasonLabel: 'Harassment', reasonNote: null, viewerIsModerator: false })
+          === 'Empowered.vote reinstated a member Ada removed \u2014 Harassment' &&
+        // \U0001f534 ...AND A RESTORED POST IS NOT A REINSTATED MEMBER. One action
+        //    covers both branches, so without target_type a restored post was
+        //    announced to the community as a membership reinstatement.
+        historyLine({ action: 'appeal_upheld', actorName: 'Chris', reversedActorName: 'Ada',
+                      targetType: 'post', subjectName: null,
+                      reasonLabel: 'Spam', reasonNote: null, viewerIsModerator: false })
+          === 'Empowered.vote restored a post Ada removed \u2014 Spam' &&
+        // The decider's name must NOT appear as the remover in either sentence.
+        !historyLine({ action: 'appeal_upheld', actorName: 'Chris', reversedActorName: 'Ada',
+                       targetType: 'user', subjectName: null,
+                       reasonLabel: null, reasonNote: null, viewerIsModerator: false })
+          .includes('Chris') &&
+        // An admin read is collapsed per admin per day and names no post.
+        historyLine({ action: 'admin_read', actorName: 'Ada', subjectName: null,
+                      reasonLabel: null, reasonNote: null, viewerIsModerator: false })
+          === 'An Empowered.vote administrator read this community' &&
+        // An action with no sentence must not render its raw key at a member.
+        !historyLine({ action: 'something_new', actorName: null, subjectName: null,
+                       reasonLabel: null, reasonNote: null, viewerIsModerator: false })
+          .includes('something_new')
+      )
+    } catch {
+      return false
+    }
+  })(),
+  "§8.4: named where roster_visibility = 'members', unnamed -- \"a member was\n" +
+    '          removed, for this reason\" -- where it is \'anonymous\'. The community still\n' +
+    "          sees the moderator's pattern, which is what the scrutiny is for, without\n" +
+    '          undoing a setting it had already made.',
+)
+
+// ── 116  ...and the SERVER is what withholds it ───────────────────────
+//
+// 🔴 115 PINS THE SENTENCE; THIS PINS THE PAYLOAD. A client that receives the
+// name and declines to paint it has already leaked it to anyone with a network
+// tab -- the same reason the discovery/attribution split had to move into
+// `discoverable_members` (CA_0749) rather than stay a client `.not(...)`.
+//
+// It also pins that the decision is read from the STORED flag rather than from
+// the community's current roster_visibility: deriving it at render means
+// flipping that setting to 'members' retroactively names everyone removed while
+// it was 'anonymous'.
+
+check(
+  116,
+  'community_history withholds the name server-side, from the STORED naming flag',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261230000300_community_history.sql', import.meta.url),
+        'utf8',
+      ).replace(/^\s*--.*$/gm, '')
+    } catch {
+      return false
+    }
+    const body = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
+      .find((b) => /^\s*civic_spaces\.community_history\b/.test(b)) ?? ''
+    // The stored flag is read, the name is nulled under a CASE that mentions it,
+    // and roster_visibility is NOT consulted here (that is the write side's job).
+    return (
+      /subject_named/.test(body) &&
+      /CASE\s+WHEN[\s\S]{0,400}subject_named[\s\S]{0,300}END/i.test(body) &&
+      !/roster_visibility/.test(body)
+    )
+  })(),
+  'a name the server sends is a name the viewer has, whatever the component does\n' +
+    '          with it. And reading roster_visibility HERE instead of the stored flag would\n' +
+    '          let one settings change rewrite every past removal announcement.',
+)
+
+// ── 117  The History pages on what it READ, not on what the collapse left ──
+//
+// 🔴 check:write-access 85 FOR THE FOURTH TIME, and the first where the thing
+// that shrinks the page is a COLLAPSE rather than a filter. community_history
+// folds an administrator's reads to one row per day, so a page of 50 rows can
+// render as 12 -- and "a short page is the last page" would stop a community's
+// trail at its first busy day and hide every removal older than it.
+//
+// 85 exists because useMemberDirectory paged on what survived a filter and would
+// have stopped the member directory at the first suspended member in user_id
+// order. Same shape, different scissors.
+
+{
+  const historySrc = readFileSync(new URL('../src/hooks/useCommunityHistory.ts', import.meta.url), 'utf8')
+
+  check(117, 'useCommunityHistory pages on what the query READ (fetched), not on the row count',
+    /fetched/.test(historySrc) &&
+      !/getNextPageParam[\s\S]{0,200}rows\.length/.test(historySrc) &&
+      /useInfiniteQuery/.test(historySrc),
+    'getNextPageParam reads the rendered length. One busy day in a community\'s\n' +
+      '          history would end its trail there.')
+
+  check(118, 'CONTROL: that file really is the history hook (an empty file would pass 117)',
+    /community_history/.test(historySrc) && /HISTORY_PAGE_LIMIT/.test(historySrc),
+    'the file 117 scanned does not call the RPC it is supposed to page. 117 asserted nothing.')
+}
+
+// ── 119  One appeal per action, and the queue says where an item came from ─
+//
+// 🔴 C7, MEASURED: get_mod_queue joins flags to content with NO SLICE SCOPING,
+// so a flagged post inside a private community ALREADY surfaces its body to any
+// platform moderator -- unlogged and unlabelled. Chris's tier split (§8.1) puts
+// flags with platform moderators ON PURPOSE, so the fix is NOT to restrict the
+// queue: it is to LABEL each item with the community it came from and LOG the
+// read the same way §8.5 logs an admin opening one. Leaving it unlogged would
+// make the invitation card's "EV admins" true and anti-goal 3 ("an admin read
+// that leaves no trace") false at the same time.
+//
+// 🔴 AND ONE APPEAL PER ACTION. Two appeals on one removal is a queue the two
+// platform moderators cannot work, and a second uphold would write a membership
+// row that is already there.
+
+check(
+  119,
+  'one appeal per action; the queue labels its community and logs the read',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261230000400_appeals.sql', import.meta.url),
+        'utf8',
+      ).replace(/^\s*--.*$/gm, '')
+    } catch {
+      return false
+    }
+    const unique =
+      /action_log_id[^,\n]*\bUNIQUE\b/i.test(sql) || /UNIQUE\s*\(\s*action_log_id\s*\)/i.test(sql)
+    const labelled = /community_name/.test(sql) && /item_type/.test(sql)
+    const logged = /'queue_read'/.test(sql)
+    return unique && labelled && logged
+  })(),
+  'an unlabelled queue item is a private community\'s content read with nothing\n' +
+    '          saying whose it was; an unlogged one is the reach the invitation card\n' +
+    '          promises to record, unrecorded.',
+)
+
+// ── 120  The ONE deliberate crossing, authorised on the PLATFORM tier ────
+//
+// 🔴 §8.4: uphold_appeal is "a platform moderator WRITING INTO A COMMUNITY THEY
+// DO NOT MODERATE -- its authorisation branch is the one place in this design
+// where community scope is deliberately crossed. Test that branch directly; a UI
+// that hides the button is not the gate."
+//
+// 🔴 A `community_moderators` CLAUSE HERE WOULD BE WRONG IN BOTH DIRECTIONS. As
+// an OR it widens the decision to the very moderator being appealed against --
+// being able to review your own removal is not review. As an AND it narrows it
+// to nobody, because a platform moderator is precisely the person who does not
+// moderate the community in question. So the gate is `civic_spaces.moderators`
+// and nothing else, and this asserts the absence as hard as the presence.
+
+check(
+  120,
+  'uphold_appeal and reject_appeal authorise on the PLATFORM tier, never on community moderation',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261230000500_appeal_decisions.sql', import.meta.url),
+        'utf8',
+      ).replace(/^\s*--.*$/gm, '')
+    } catch {
+      return false
+    }
+    const deciders = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
+      .filter((b) => /^\s*civic_spaces\.(uphold_appeal|reject_appeal)\b/.test(b))
+    return (
+      deciders.length === 2 &&
+      deciders.every((b) => /civic_spaces\.moderators/.test(b) && !/community_moderators/.test(b))
+    )
+  })(),
+  'as an OR it lets the moderator being appealed against decide the appeal; as an\n' +
+    '          AND it lets nobody decide one. The gate is the platform tier alone.',
+)
+
+// ── 121  Every admin reach function leaves a trace ───────────────────
+//
+// 🔴 ANTI-GOAL 3: "an admin read that leaves no trace". §8.5: the log is what
+// makes the reach legitimate rather than merely available -- and it protects the
+// admin as much as the member. The invitation card says "EV admins" can read a
+// community, and the governance page says the fact is recorded; both are claims
+// this assertion is the only thing holding up.
+//
+// 🔴 A STABLE FUNCTION CANNOT INSERT, so a mirror quietly marked STABLE would
+// be a read that leaves no trace while still compiling and still returning the
+// right rows. The volatility is checked in the migration's own verify block; the
+// INSERT is checked here, because a reviewer reading the diff sees this file.
+
+check(
+  121,
+  'every admin reach function writes its own trail row, gated on the super-admin flag',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261230000600_admin_reach.sql', import.meta.url),
+        'utf8',
+      ).replace(/^\s*--.*$/gm, '')
+    } catch {
+      return false
+    }
+    const MIRRORS = ['admin_community_feed', 'admin_community_post',
+                     'admin_community_replies', 'admin_community_roster']
+    const bodies = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
+    const ok = MIRRORS.every((name) => {
+      const body = bodies.find((b) => new RegExp(`^\\s*civic_spaces\\.${name}\\b`).test(b))
+      return !!body && /log_admin_read/.test(body) && /is_super_admin/.test(body)
+    })
+    // \U0001f534 AND THE HELPER IS NOT CALLABLE BY A CLIENT. If it were, the logging
+    //    could be "moved" to a call site that is simply never made.
+    const helperShut = /REVOKE EXECUTE ON FUNCTION civic_spaces\.log_admin_read\(uuid\)[^;]*FROM PUBLIC, anon/.test(sql)
+      && !/GRANT EXECUTE ON FUNCTION civic_spaces\.log_admin_read/.test(sql)
+    return ok && helperShut
+  })(),
+  'a mirror that does not log is a read with no trace, which is the one thing\n' +
+    '          §8.5 says must not exist -- and a loggable-by-the-client helper is the\n' +
+    '          same hole with an extra step.',
+)
+
+// ── 122  Effective display is decided on the SERVER, by all three terms ──
+//
+// 🔴 ANTI-GOAL 1: "a community whose existence or membership leaks to people
+// outside it." §8.8: if several members of a private community display it
+// publicly, the community's existence and a partial roster become readable by
+// anyone -- "for the PTA case that is a list of parents at a named school."
+//
+// Three terms, ALL of them, and all of them server-side:
+//   1. communities.allow_member_display  (the community's veto, default false)
+//   2. a community_member_display row    (the member's own choice; ABSENCE is
+//                                         the default, which is why the
+//                                         invitation card can promise the off
+//                                         state honestly)
+//   3. the viewer satisfies its scope    ('public' always, 'friends' only to an
+//                                         accepted friend)
+//
+// 🔴 A CLIENT FILTERING A LIST IT WAS ALREADY HANDED HAS ALREADY BEEN HANDED IT
+// -- the same reason the discovery filter had to move inside
+// `discoverable_members` (CA_0749) rather than stay a client `.not(...)`.
+//
+// ⛔ AND DO NOT "FIX" useProfileSlices. It reads another member's slice_members,
+// gets zero rows, and that is what keeps membership off profiles today. The
+// display path is this DEFINER, never a relaxed policy.
+
+check(
+  122,
+  'effective display is evaluated server-side, by all three terms',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261230000700_member_display_and_settings.sql', import.meta.url),
+        'utf8',
+      ).replace(/^\s*--.*$/gm, '')
+    } catch {
+      return false
+    }
+    const fn = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
+      .find((b) => /^\s*civic_spaces\.profile_communities\b/.test(b)) ?? ''
+    let client = ''
+    try {
+      client = readFileSync(new URL('../src/hooks/useProfileCommunities.ts', import.meta.url), 'utf8')
+    } catch { /* absent reads as empty and fails below */ }
+    return (
+      /allow_member_display/.test(fn) &&
+      /community_member_display/.test(fn) &&
+      /friendships/.test(fn) &&
+      /profile_communities/.test(client) &&
+      // The client must not read the display table directly — that is the
+      // "handed the list, then filtered it" shape.
+      !/\.from\(\s*['"]community_member_display/.test(client)
+    )
+  })(),
+  'one member must not be able to out a group. All three terms, on the server,\n' +
+    '          in one function -- a client that receives the row has already received it.',
+)
 
 // ── Result ───────────────────────────────────────────────────────────────────
 

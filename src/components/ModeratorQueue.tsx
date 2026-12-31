@@ -1,6 +1,8 @@
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { useModQueue, useModAction } from '../hooks/useModQueue'
 import { useModerationReasons } from '../hooks/useModerationReasons'
+import { useDecideAppeal } from '../hooks/useAppeal'
 import type { ModAction, FlagCategory } from '../types/database'
 
 interface ModeratorQueueProps {
@@ -31,12 +33,23 @@ export default function ModeratorQueue({ onClose }: ModeratorQueueProps) {
     category: categoryFilter || undefined,
   })
   const modAction = useModAction()
+  const decide = useDecideAppeal()
+  const [decisionNote, setDecisionNote] = useState('')
 
   function handleAction(action: ModAction) {
     const item = data[currentIndex]
     if (!item) return
+    // 🔴 mod_action TAKES 'post' | 'reply'. An appeal item's content_type is
+    //    'user', and the four flag actions are not offered on one -- see the
+    //    action bar, which renders the appeal's own controls instead.
+    if (item.item_type !== 'flag') return
     modAction.mutate(
-      { p_action: action, p_content_id: item.content_id, p_content_type: item.content_type, p_user_id: item.author_id },
+      {
+        p_action: action,
+        p_content_id: item.content_id,
+        p_content_type: item.content_type === 'reply' ? 'reply' : 'post',
+        p_user_id: item.author_id,
+      },
       {
         onSuccess: () => {
           // Advance to next item, wrap to 0 if at end
@@ -141,27 +154,68 @@ export default function ModeratorQueue({ onClose }: ModeratorQueueProps) {
               </button>
             </div>
 
+            {/* 🔴 WHERE THIS CAME FROM. C7, measured: get_mod_queue joins flags to
+                content with NO slice scoping, so a flagged post inside a private
+                community already surfaced its body here -- with nothing saying
+                whose space it was. Chris's tier split puts flags with platform
+                moderators on purpose, so the answer is to LABEL it and LOG the
+                read (the server does that), not to restrict the queue.
+                ⚠ The NAME IS A ROW VALUE and arrives from the query. Never a
+                  literal in src/ -- guard 92. */}
+            {item.community_name && (
+              <p className="text-xs text-gray-600 dark:text-gray-400">
+                In {item.community_name} · a private community
+              </p>
+            )}
+
             {/* Content card */}
             <div className="border-l-4 border-red-500 pl-4 bg-red-50 dark:bg-red-500/10 rounded-r p-3">
               <div className="flex items-center gap-2 mb-1">
                 <span className="text-xs font-medium bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300 px-1.5 py-0.5 rounded capitalize">
-                  {item.content_type}
+                  {item.item_type === 'appeal' ? 'appeal' : item.content_type}
                 </span>
                 {item.title && <p className="font-semibold text-gray-900 dark:text-gray-100">{item.title}</p>}
               </div>
-              <p className="text-sm text-gray-800 dark:text-gray-200">{item.body}</p>
+              {/* 🔴 AN APPEAL CARRIES NO BODY, AND MUST NOT. The post was removed;
+                  re-serving its words to every moderator who opens the queue would
+                  undo the removal. What an appeal needs read is the REASON it was
+                  filed under and the appellant's own case. */}
+              {item.item_type === 'appeal' ? (
+                <>
+                  <p className="text-sm text-gray-800 dark:text-gray-200">
+                    {item.appellant_name ?? 'A member'} is appealing a removal
+                    {item.reason_label ? ` filed under ${item.reason_label}` : ''}.
+                  </p>
+                  {item.appeal_statement && (
+                    <p className="mt-1.5 text-sm italic text-gray-700 dark:text-gray-300">
+                      &ldquo;{item.appeal_statement}&rdquo;
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="text-sm text-gray-800 dark:text-gray-200">{item.body}</p>
+              )}
               {/*
                 gray-600, not gray-500: this line sits on the card's red tint
                 rather than on white, where gray-500 measures 4.42:1 — under AA,
                 and only on this one surface, which is why reading the number off
                 the palette instead of the pixel would have passed it.
               */}
-              <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
-                by {item.author_id.slice(0, 8)}... · {new Date(item.post_created_at).toLocaleDateString()}
-              </p>
+              {/* ⚠ An appeal already names its appellant in the sentence above;
+                  repeating an id prefix beside it says nothing and looks like a
+                  second person. */}
+              {item.item_type === 'flag' && (
+                <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
+                  by {item.author_id.slice(0, 8)}... · {new Date(item.post_created_at).toLocaleDateString()}
+                </p>
+              )}
             </div>
 
-            {/* Flag metadata */}
+            {/* 🔴 FLAG METADATA, FOR A FLAG. Rendered on an appeal it reads
+                "NORMAL · 0 flags · First flagged <today>" about something nobody
+                flagged -- three true-looking statements, all of them about the
+                wrong kind of item. Seen in the harness shot, not in a test. */}
+            {item.item_type === 'flag' && (
             <div className="flex items-center gap-2 flex-wrap">
               <span className={`text-xs font-bold px-2 py-0.5 rounded ${
                 item.priority === 'high' ? COUNT_PILL : NEUTRAL_PILL
@@ -180,12 +234,95 @@ export default function ModeratorQueue({ onClose }: ModeratorQueueProps) {
                 First flagged {new Date(item.first_flagged_at).toLocaleDateString()}
               </span>
             </div>
+            )}
+
+            {/* An appeal's own metadata: when it was filed, and nothing that
+                pretends it was flagged. */}
+            {item.item_type === 'appeal' && (
+              <p className="text-xs text-gray-600 dark:text-gray-400">
+                Appealed {new Date(item.first_flagged_at).toLocaleDateString()}
+              </p>
+            )}
           </div>
         ) : null}
       </div>
 
+      {/* 🔴 AN APPEAL IS NOT A FLAG AND TAKES NEITHER OF THE FOUR FLAG ACTIONS.
+          Its own two are Uphold and Reject, and BOTH REQUIRE A NOTE -- the same
+          rule a removal follows, pointed upward. §2's fourth consequence only
+          holds if the most powerful act is the most legible one. */}
+      {!isLoading && item?.item_type === 'appeal' && item.appeal_id && (
+        <div className="p-4 border-t border-gray-200 dark:border-gray-700 flex-shrink-0 space-y-2">
+          <label className="block text-xs font-medium text-gray-700 dark:text-gray-300">
+            Why (both sides are told this)
+            <textarea
+              value={decisionNote}
+              onChange={(e) => setDecisionNote(e.target.value)}
+              rows={2}
+              className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
+            />
+          </label>
+          {/* 🔴 THE CONSEQUENCE IS IN THE CONTROL, not a tooltip: upholding
+              reinstates, restores the post, AND TELLS THE MODERATOR they were
+              overruled. A platform moderator who does not know that is true will
+              write a note they would not have written. */}
+          <p className="text-xs text-gray-600 dark:text-gray-400">
+            Upholding reinstates the member or restores the post, and tells the community&rsquo;s
+            moderator they were overruled and why. Both appear in that community&rsquo;s history.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={!decisionNote.trim() || decide.uphold.isPending}
+              onClick={() =>
+                decide.uphold.mutate(
+                  { appealId: item.appeal_id!, note: decisionNote.trim() },
+                  {
+                    onError: (e) => toast.error(e.message || 'That did not go through.'),
+                    onSuccess: () => {
+                      setDecisionNote('')
+                      toast.success('Appeal upheld. The removal has been reversed.')
+                    },
+                  },
+                )
+              }
+              className={
+                !decisionNote.trim() || decide.uphold.isPending
+                  ? 'flex-1 rounded border border-gray-300 bg-gray-100 py-2 text-sm font-medium text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400'
+                  : 'flex-1 rounded bg-brand-btn py-2 text-sm font-medium text-white hover:bg-brand-hover'
+              }
+            >
+              Uphold
+            </button>
+            <button
+              type="button"
+              disabled={!decisionNote.trim() || decide.reject.isPending}
+              onClick={() =>
+                decide.reject.mutate(
+                  { appealId: item.appeal_id!, note: decisionNote.trim() },
+                  {
+                    onError: (e) => toast.error(e.message || 'That did not go through.'),
+                    onSuccess: () => {
+                      setDecisionNote('')
+                      toast.success('Appeal rejected. The removal stands.')
+                    },
+                  },
+                )
+              }
+              className={
+                !decisionNote.trim() || decide.reject.isPending
+                  ? 'flex-1 rounded border border-gray-300 bg-gray-100 py-2 text-sm font-medium text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400'
+                  : 'flex-1 rounded border border-gray-400 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800'
+              }
+            >
+              Reject
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Action bar — sticky bottom */}
-      {!isLoading && data.length > 0 && (
+      {!isLoading && data.length > 0 && item?.item_type === 'flag' && (
         <div className="flex gap-2 p-4 border-t border-gray-200 dark:border-gray-700 flex-shrink-0">
           {/*
             Remove and Warn are filled in a colour that already carries on both

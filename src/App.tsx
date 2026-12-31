@@ -5,12 +5,14 @@ import ProfilePage from './components/ProfilePage'
 import AccountsExplainer from './components/AccountsExplainer'
 import AdminConsole from './components/AdminConsole'
 import InvitationsPage from './components/InvitationsPage'
+import AppealPage from './components/AppealPage'
 
 function AppContent() {
   const [isProfileRoute] = useRoute('/profile/:userId')
   const [isAccountsRoute] = useRoute('/accounts')
   const [isAdminRoute] = useRoute('/admin')
   const [isInvitationsRoute] = useRoute('/invitations')
+  const [isAppealRoute] = useRoute('/appeal/:actionId')
 
   return (
     <>
@@ -38,8 +40,15 @@ function AppContent() {
       <Route path="/invitations">
         <InvitationsPage />
       </Route>
+      {/* An appeal. A full screen for the same reason Invitations is one: this is
+          someone reading what was done to them and deciding whether to contest
+          it, not a notice to glance at. It hides the shell, like the routes
+          above, so the conversation they were in is still there afterwards. */}
+      <Route path="/appeal/:actionId">
+        <AppealPage />
+      </Route>
       <div
-        style={{ display: isProfileRoute || isAccountsRoute || isAdminRoute || isInvitationsRoute ? 'none' : undefined }}
+        style={{ display: isProfileRoute || isAccountsRoute || isAdminRoute || isInvitationsRoute || isAppealRoute ? 'none' : undefined }}
         className="flex flex-col min-h-screen"
       >
         <AppShell />

@@ -58,6 +58,33 @@ function getNotificationParts(
     return { actorSegment: actorName, restSegment: ` invited you to ${community}` }
   }
 
+  // ── Plan 3: removal, appeal, reversal ───────────────────────────
+  //
+  // 🔴 THE REASON IS NOT IN THESE SENTENCES, AND THAT IS DELIBERATE. The bell
+  // carries one line; the reason, the note and the Appeal action live on the
+  // page it leads to (`/appeal/<action>`), which reads them from
+  // `my_moderation_action` under the reader's own identity. Putting a reason in
+  // a notification excerpt would mean writing it into a row that is never
+  // re-read if the removal is reversed.
+  //
+  // ⚠ NO MODERATOR IS NAMED HERE EITHER. §8.4's table names the moderator to the
+  //   community (History) and on the tombstone; the notification is about what
+  //   happened to the READER.
+  if (event_type === 'moderation_removed') {
+    return { actorSegment: null, restSegment: 'Something of yours was removed. Read why, or appeal.' }
+  }
+
+  if (event_type === 'appeal_decided') {
+    return { actorSegment: null, restSegment: 'Empowered.vote has decided your appeal.' }
+  }
+
+  // 🔑 TO THE MODERATOR WHO WAS OVERRULED. §8.4: "being reversed without being
+  //    told is the thing that makes a moderator stop trusting the system they
+  //    are volunteering inside."
+  if (event_type === 'moderation_reversed') {
+    return { actorSegment: null, restSegment: 'Empowered.vote reversed one of your removals.' }
+  }
+
   return { actorSegment: singleActor ? actorName : null, restSegment: ' did something' }
 }
 

@@ -58,7 +58,7 @@ import {
   GENERIC_TOPICS,
   IMAGINE_TOPICS,
 } from '../src/mocks/civicSpacesExplore.ts'
-import { MOCK_COMPASS_ANSWERS, MOCK_COMPASS_TOPICS, allMockPosts, mockSliceForPost } from '../src/lib/devMockData.ts'
+import { MOCK_COMPASS_ANSWERS, MOCK_COMPASS_TOPICS, allMockPosts, isMembersOnlyMockSlice, mockSliceForPost } from '../src/lib/devMockData.ts'
 import {
   placeForPublicPost,
   destinationForPublicPost,
@@ -1137,14 +1137,30 @@ const narrowRow = { ...wideRow, id: 'p2', author_user_id: null, author_avatar_ur
   }
 
   {
+    // 🔴 TWO NULLS, OPPOSITE MEANINGS. A PUBLIC fixture post that does not
+    //    resolve is the bug this assertion was written for. A MEMBERS-ONLY one --
+    //    a community or the volunteer slice -- MUST not resolve: get_public_post
+    //    serves the five public slice types only (D-28), so resolving one would
+    //    hand a private post to the public path. Both halves are asserted, and
+    //    the members-only set is a NAMED LIST in devMockData rather than "anything
+    //    not in MOCK_SLICES", which would readmit the next unclassified fixture
+    //    silently and is exactly the failure 84g exists to catch.
     const unresolved = allMockPosts()
+      .filter((p) => !isMembersOnlyMockSlice(p.slice_id))
       .filter((p) => mockSliceForPost(p.slice_id) === null)
       .map((p) => `${p.id} (${p.slice_id})`)
+    const leaked = allMockPosts()
+      .filter((p) => isMembersOnlyMockSlice(p.slice_id))
+      .filter((p) => mockSliceForPost(p.slice_id) !== null)
+      .map((p) => `${p.id} (${p.slice_id})`)
+    const membersOnlyCount = allMockPosts().filter((p) => isMembersOnlyMockSlice(p.slice_id)).length
     check(
       '84g',
-      '🔴 every fixture post resolves to a slice type — the fresh-clone arm of the public path',
-      unresolved.length === 0,
-      `unresolved: ${JSON.stringify(unresolved)}\n` +
+      `🔴 every fixture post resolves to a slice type, EXCEPT the members-only ones, which must not (${membersOnlyCount} members-only)`,
+      unresolved.length === 0 && leaked.length === 0 && membersOnlyCount > 0,
+      `${leaked.length ? `RESOLVED BUT MEMBERS-ONLY: ${JSON.stringify(leaked)}\n          a private post handed to the public path.\n          ` : ''}` +
+        `${membersOnlyCount === 0 ? 'NO members-only fixture post exists, so the second half of this assertion proved nothing.\n          ' : ''}` +
+        `unresolved: ${JSON.stringify(unresolved)}\n` +
         `          fetchPublicPost's no-Supabase branch derives slice_type and geoid from this, and\n` +
         `          answers NULL when it cannot — so an unclassified fixture post is a public deep\n` +
         `          link that dead-ends on a fresh clone and in CI, and nowhere else. That branch used\n` +

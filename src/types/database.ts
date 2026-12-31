@@ -98,6 +98,19 @@ export interface Post {
   created_at: string
   updated_at: string
   is_deleted: boolean
+  /**
+   * 🔴 THE THIRD STATE. `is_deleted` alone cannot tell an author withdrawing
+   * their own words from an authority taking them down — `useDeletePost` sets
+   * exactly the bit `mod_action`'s remove branch sets. A removal sets this too.
+   *
+   * NULL on every post removed before 20261230000000, deliberately and with no
+   * backfill: those rows carry no actor and no reason, so a marker drawn from
+   * them would render an accusation with a blank subject. `src/lib/tombstone.ts`
+   * is the only thing that may read these two; never branch on them inline.
+   */
+  removed_by: string | null
+  /** Set with `removed_by` and never without it (CHECK `posts_removal_is_whole`). */
+  reason_key: string | null
 }
 
 export interface Reply {
@@ -144,6 +157,18 @@ export type PostAuthor = Pick<ConnectedProfile, 'display_name' | 'avatar_url'> &
 export type PostWithAuthor = Omit<Post, 'user_id' | 'edit_history'> & {
   user_id: string | null
   edit_history?: EditHistoryEntry[]
+  /**
+   * The two DISPLAY halves of a tombstone, resolved server-side beside
+   * `removed_by` / `reason_key` (the two member feed RPCs) or client-side from
+   * the profiles a surface already fetched (the thread).
+   *
+   * 🔴 OPTIONAL, AND BOTH CAN BE NULL ON A GENUINE REMOVAL. `remover_name` comes
+   * from a LEFT JOIN on `connected_profiles`, so it is NULL for a moderator whose
+   * account was deleted. `tombstoneLine` degrades to a true sentence rather than
+   * to a blank subject; never render these two directly.
+   */
+  remover_name?: string | null
+  reason_label?: string | null
   author: PostAuthor
 }
 
@@ -203,6 +228,17 @@ export type NotificationEventType =
   | 'friend_accepted'
   | 'warn'
   | 'community_invite'
+  // ── Phase 20-02 plan 3 ──────────────────────────────────────────────────
+  // 🔑 THREE, not the two §8.4 names. Its list leaves the REMOVAL notification
+  // §8.4 itself requires with no type of its own, and `warn` cannot serve it:
+  // assertion 110 lists `warn` TERMINAL precisely because it has no destination,
+  // and this one's whole job is to carry an Appeal action.
+  /** To the person a removal happened to — a post or a membership, with the reason. */
+  | 'moderation_removed'
+  /** To the appellant, upheld or rejected. */
+  | 'appeal_decided'
+  /** To the moderator who was overruled, and why. */
+  | 'moderation_reversed'
 
 /** A row of `civic_spaces.community_invites`, as a moderator reads it. */
 export interface CommunityInvite {
@@ -233,6 +269,72 @@ export interface RosterMember {
   joinedAt: string
   isModerator: boolean
   canInvite: boolean
+}
+
+/**
+ * One row of the super-admin's cross-community trail.
+ *
+ * 🔴 ALWAYS NAMED. §8.4's table: the super-admin console and `action_log`
+ * itself are two of the four surfaces the unnaming does NOT cover.
+ * `subject_named` governs what a COMMUNITY sees, not what an audit does.
+ */
+export interface AdminTrailEntry {
+  entryId: string
+  action: string
+  actorName: string | null
+  subjectName: string | null
+  communityName: string | null
+  reasonLabel: string | null
+  reasonNote: string | null
+  createdAt: string
+}
+
+/**
+ * What `my_moderation_action` tells the SUBJECT of a removal about it.
+ *
+ * 🔴 THE MODERATOR IS NOT IN THIS SHAPE, and that is the decision. §8.4's
+ * table names the moderator to the COMMUNITY (History) and on the tombstone; the
+ * appeal surface is about what happened to the person reading it. A field here
+ * would be a name the server deliberately did not send.
+ */
+export interface ModerationActionView {
+  entryId: string
+  action: 'community_remove_post' | 'community_remove_member'
+  communityName: string | null
+  reasonLabel: string | null
+  reasonNote: string | null
+  createdAt: string
+  /** null = never appealed. */
+  appealStatus: 'pending' | 'upheld' | 'rejected' | null
+  decisionNote: string | null
+  /**
+   * 🔴 TWO READERS REACH THIS ROW: the person it happened to, and the
+   * moderator who did it (who is sent here by `moderation_reversed`). The server
+   * decides which, under `current_user_id()`. The page must not tell the second
+   * one that they were removed.
+   */
+  viewerIsSubject: boolean
+}
+
+/**
+ * One row of a community's History.
+ *
+ * 🔴 `subjectName` IS NULL WHERE THE VIEWER MAY NOT HAVE IT, decided and applied
+ * by `community_history` server-side. It is not an optional field the client may
+ * choose to render -- a name that reaches the browser has reached the viewer.
+ */
+export interface HistoryEntry {
+  entryId: string
+  action: string
+  actorName: string | null
+  /** On a reversal: the moderator whose action was reversed. See communityHistory.ts. */
+  reversedActorName: string | null
+  targetType: string | null
+  subjectName: string | null
+  reasonLabel: string | null
+  reasonNote: string | null
+  createdAt: string
+  viewerIsModerator: boolean
 }
 
 /** One row of `community_invite_list` -- what a moderator sees of what was sent. */
@@ -291,8 +393,15 @@ export interface Block {
 }
 
 export interface ModQueueItem {
+  /**
+   * 🔴 THE QUEUE HOLDS TWO KINDS OF THING SINCE PLAN 3. An appeal is an item
+   * here beside a flag (§8.4) rather than a second surface, because a platform
+   * moderator who is not a super-admin needs it without the rest of the admin
+   * route -- and because two queues is two things to forget to work.
+   */
+  item_type: 'flag' | 'appeal'
   content_id: string
-  content_type: 'post' | 'reply'
+  content_type: 'post' | 'reply' | 'user'
   body: string
   title: string | null
   author_id: string
@@ -301,18 +410,66 @@ export interface ModQueueItem {
   flag_categories: FlagCategory[]
   first_flagged_at: string
   priority: 'high' | 'normal'
+  /**
+   * 🔴 WHICH COMMUNITY THIS CAME FROM, null for a geographic slice. C7: a
+   * flagged post inside a private community ALREADY surfaced its body to any
+   * platform moderator, unlabelled -- so a moderator could not tell whose space
+   * they were reading. The label is half the fix; the logged read is the other.
+   */
+  community_id: string | null
+  community_name: string | null
+  /** Appeal items only. */
+  appeal_id: string | null
+  appellant_name: string | null
+  appeal_statement: string | null
+  /** The reason the original removal was filed under. */
+  reason_label: string | null
 }
 
+/** What `mod_action` may be asked to do. Unchanged — the platform's four. */
 export type ModAction = 'remove' | 'dismiss' | 'warn' | 'suspend'
+
+/**
+ * Everything the ONE trail can record (C6, §8.4, §8.5). Wider than `ModAction`
+ * because a community moderator's removals, an EV admin's reads and an appeal's
+ * two outcomes all land in the same table — anti-goal: "a second audit trail."
+ */
+export type LoggedAction =
+  | ModAction
+  | 'community_remove_post'
+  | 'community_remove_member'
+  | 'admin_read'
+  | 'queue_read'
+  | 'appeal_upheld'
+  | 'appeal_rejected'
 
 export interface ActionLogEntry {
   id: string
   moderator_id: string
-  action: ModAction
-  target_type: 'post' | 'user'
+  action: LoggedAction
+  target_type: 'post' | 'reply' | 'user' | 'community'
   target_id: string
   flag_ids: string[]
+  /**
+   * The prose half of a reason. 🔑 There is no `reason_note` column: `mod_action`
+   * already wrote `notes`, and a second prose column gives a reason two places to
+   * hide and a Community Council two columns to read.
+   */
   notes: string | null
+  /** NULL for a platform action; the community for everything a moderator does inside one. */
+  community_id: string | null
+  /**
+   * Required by CHECK for the two removal actions, NULL for everything else.
+   * 🔴 Resolve it WITHOUT filtering `is_active` — a retired reason must keep
+   * resolving for the rows already filed under it (§8.7).
+   */
+  reason_key: string | null
+  /**
+   * Whether this removal may name its subject: `roster_visibility = 'members'`
+   * **as it was at the moment of removal**. Stored, never re-derived, so flipping
+   * that setting cannot retroactively name someone removed under the other one.
+   */
+  subject_named: boolean | null
   created_at: string
 }
 

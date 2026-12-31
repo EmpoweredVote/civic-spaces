@@ -10,6 +10,8 @@ import { useAuth } from '../hooks/useAuth'
 import { useProfile } from '../hooks/useProfile'
 import { useDeletePost } from '../hooks/useDeletePost'
 import PostCard from './PostCard'
+import RemovalReasonPrompt from './RemovalReasonPrompt'
+import { useCommunityModeration } from '../hooks/useCommunityModeration'
 import FeedSkeleton from './FeedSkeleton'
 import FAB from './FAB'
 import { toast } from 'sonner'
@@ -103,6 +105,12 @@ interface SliceFeedPanelProps {
   /** Whether the viewer has spaces to go back to. See `offersReturnToOwnSpaces`. */
   hasOwnSpaces?: boolean
   /**
+   * 🔴 SET ONLY WHERE THE VIEWER MODERATES THIS COMMUNITY. It turns on the
+   * per-post Remove affordance and nothing else; every call it leads to is
+   * re-authorised inside `community_remove_post` under current_user_id().
+   */
+  moderatedCommunityId?: string | null
+  /**
    * 🔴 There is NO `loginUrl` prop any more, and its absence is the decision.
    *
    * 18-03 added one so the notice could be rendered ONCE here rather than twice —
@@ -132,6 +140,7 @@ export default function SliceFeedPanel({
   sliceType,
   placeName = null,
   hasOwnSpaces = false,
+  moderatedCommunityId = null,
 }: SliceFeedPanelProps) {
   // Static editorial content for this level: a pure lookup, no fetch, so it is safe in a
   // panel that is mounted six times. Named for this panel's place, as Explore names them.
@@ -186,6 +195,8 @@ export default function SliceFeedPanel({
   // D-37: the door opens the explainer, never a login form.
   const onExplain = () => navigate('/accounts')
   const deletePost = useDeletePost()
+  const moderation = useCommunityModeration(moderatedCommunityId)
+  const [removingPostId, setRemovingPostId] = useState<string | null>(null)
 
   const [composerOpen, setComposerOpen] = useState(false)
   const [editingPost, setEditingPost] = useState<PostWithAuthor | null>(null)
@@ -370,6 +381,11 @@ export default function SliceFeedPanel({
                 post={post}
                 onClick={(postId) => onNavigateToThread(postId)}
                 isOwnPost={!!userId && post.user_id === userId}
+                onRemove={
+                  moderatedCommunityId && !(!!userId && post.user_id === userId)
+                    ? (postId) => setRemovingPostId(postId)
+                    : undefined
+                }
                 onEdit={(p) => {
                   setEditingPost(p)
                   setComposerOpen(true)
@@ -388,6 +404,27 @@ export default function SliceFeedPanel({
                 }
               />
             ))}
+
+            {/* 🔴 THE CONFIRM STEP LIVES HERE, NOT IN PostCard. A removal collects
+                a REQUIRED reason and tells the moderator what happens next -- the
+                person is notified, with that reason, and can appeal. A card that
+                removed on one click would be §2.1's failure with a nicer button. */}
+            {removingPostId && (
+              <RemovalReasonPrompt
+                what="this post"
+                busy={moderation.removePost.isPending}
+                onCancel={() => setRemovingPostId(null)}
+                onConfirm={(reasonKey, reasonNote) => {
+                  moderation.removePost.mutate(
+                    { p_post_id: removingPostId, p_reason_key: reasonKey, p_reason_note: reasonNote },
+                    {
+                      onError: (err) => toast.error(err.message || 'That did not go through.'),
+                      onSuccess: () => setRemovingPostId(null),
+                    },
+                  )
+                }}
+              />
+            )}
 
 
             {/* Loading spinner for next page */}

@@ -1,4 +1,4 @@
-import type { SliceType, SliceInfo, CommunityInfo, PostWithAuthor, BoostedPostWithAuthor, ConnectedProfile, ReplyWithAuthor, PendingInvite, RosterMember, SentInvite } from '../types/database'
+import type { SliceType, SliceInfo, CommunityInfo, PostWithAuthor, BoostedPostWithAuthor, ConnectedProfile, ReplyWithAuthor, PendingInvite, RosterMember, SentInvite, HistoryEntry, ModerationActionView, AdminTrailEntry } from '../types/database'
 import type { PoliticianFlatRecord } from '../types/representatives'
 import type { CompassTopic, CompassAnswer } from '../types/compass'
 import type { ElectionRecord } from '../hooks/useNextElection'
@@ -416,6 +416,8 @@ const MOCK_FEDERAL_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-08T16:00:00.000Z',
     updated_at: '2026-04-08T16:00:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('CivicParticipant'),
   },
   {
@@ -429,6 +431,8 @@ const MOCK_FEDERAL_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-05T14:00:00.000Z',
     updated_at: '2026-04-05T14:00:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('Kades'),
   },
   {
@@ -442,6 +446,8 @@ const MOCK_FEDERAL_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-06T09:30:00.000Z',
     updated_at: '2026-04-06T09:30:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('MonroeNeighbor'),
   },
   {
@@ -455,6 +461,8 @@ const MOCK_FEDERAL_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-07T18:15:00.000Z',
     updated_at: '2026-04-07T18:15:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('CivicParticipant'),
   },
 ]
@@ -476,6 +484,8 @@ const MOCK_STATE_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-10T13:00:00.000Z',
     updated_at: '2026-04-10T13:00:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('StateWatcher'),
   },
   {
@@ -489,6 +499,8 @@ const MOCK_STATE_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-11T10:00:00.000Z',
     updated_at: '2026-04-11T10:00:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('CivicSpacesTeam'),
   },
 ]
@@ -505,6 +517,8 @@ const MOCK_COUNTY_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-12T15:00:00.000Z',
     updated_at: '2026-04-12T15:00:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('CountyNeighbor'),
   },
 ]
@@ -521,6 +535,8 @@ const MOCK_CITY_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-13T09:00:00.000Z',
     updated_at: '2026-04-13T09:00:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('LocalNeighbor'),
   },
 ]
@@ -545,6 +561,8 @@ const MOCK_FEDERAL_SIBLING_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-06T12:00:00.000Z',
     updated_at: '2026-04-06T12:00:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('SecondShardMember'),
   },
 ]
@@ -581,6 +599,8 @@ const MOCK_CITY_SIBLING_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-14T10:30:00.000Z',
     updated_at: '2026-04-14T10:30:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('SecondCityShardMember'),
   },
   {
@@ -594,6 +614,8 @@ const MOCK_CITY_SIBLING_POSTS: PostWithAuthor[] = [
     created_at: '2026-04-14T11:15:00.000Z',
     updated_at: '2026-04-14T11:15:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('SecondCityShardMember'),
   },
 ]
@@ -624,6 +646,93 @@ export function getMockSiblings(
   return MOCK_SIBLINGS[sliceId] ?? [{ id: sliceId, siblingIndex: ownSiblingIndex, memberCount: ownMemberCount }]
 }
 
+/**
+ * The three tombstone states, in one community feed, on a fresh clone.
+ *
+ * 🔴 THE MIDDLE ONE IS THE POINT. Production holds posts that were soft-deleted
+ * before tombstones existed, and there is NO BACKFILL (§8.4), so `is_deleted`
+ * with a NULL `removed_by` is live data on the first page load -- an author's own
+ * deletion and a pre-2026-12-30 mod_action removal both land there. A fixture set
+ * with only "visible" and "removed" in it would let a two-state reading of these
+ * columns ship, and it would paint "Removed by  — " over every one of them.
+ *
+ * ⚠ The removed post carries an EMPTY body here because that is what the server
+ *   sends: get_boosted_feed_filtered blanks the words of a removed post rather
+ *   than relying on the client not to paint them. A fixture that kept the text
+ *   would be testing a payload production does not produce.
+ */
+const MOCK_LIVE_COMMUNITY_POSTS: PostWithAuthor[] = [
+  {
+    id: 'mock-community-post-visible',
+    slice_id: MOCK_LIVE_COMMUNITY_SLICE_ID,
+    user_id: 'mock-user-neighbour1',
+    title: null,
+    body: 'The winter clothing drive is still short on coats in childrens sizes. Drop-off is the side door, any evening this week.',
+    reply_count: 2,
+    edit_history: [],
+    created_at: '2026-12-28T17:10:00.000Z',
+    updated_at: '2026-12-28T17:10:00.000Z',
+    is_deleted: false,
+    removed_by: null,
+    reason_key: null,
+    author: author('Neighbourly'),
+  },
+  {
+    // The author took it down. NOT a tombstone: nobody acted on them.
+    id: 'mock-community-post-withdrawn',
+    slice_id: MOCK_LIVE_COMMUNITY_SLICE_ID,
+    user_id: 'mock-user-neighbour2',
+    title: null,
+    body: '',
+    reply_count: 0,
+    edit_history: [],
+    created_at: '2026-12-28T15:00:00.000Z',
+    updated_at: '2026-12-28T15:02:00.000Z',
+    is_deleted: true,
+    removed_by: null,
+    reason_key: null,
+    author: author('QuietCorner'),
+  },
+  {
+    // A moderator took it down, and the marker says who and why.
+    id: 'mock-community-post-removed',
+    slice_id: MOCK_LIVE_COMMUNITY_SLICE_ID,
+    user_id: 'mock-user-neighbour3',
+    title: null,
+    body: '',
+    reply_count: 3,
+    edit_history: [],
+    created_at: '2026-12-28T12:30:00.000Z',
+    updated_at: '2026-12-29T09:15:00.000Z',
+    is_deleted: true,
+    removed_by: 'mock-user-moderator',
+    reason_key: 'harassment',
+    remover_name: 'Ada Fairweather 1',
+    reason_label: 'Harassment',
+    author: author('Shortfuse'),
+  },
+  {
+    // 🔴 A GENUINE REMOVAL WHOSE MODERATOR'S ACCOUNT IS GONE. remover_name comes
+    //    from a LEFT JOIN, so NULL here is a row the database really produces --
+    //    and the marker must still say something true rather than leave a gap.
+    id: 'mock-community-post-removed-unknown',
+    slice_id: MOCK_LIVE_COMMUNITY_SLICE_ID,
+    user_id: 'mock-user-neighbour4',
+    title: null,
+    body: '',
+    reply_count: 0,
+    edit_history: [],
+    created_at: '2026-12-27T22:40:00.000Z',
+    updated_at: '2026-12-28T08:00:00.000Z',
+    is_deleted: true,
+    removed_by: 'mock-user-departed-moderator',
+    reason_key: 'spam',
+    remover_name: null,
+    reason_label: 'Spam',
+    author: author('Loudhailer'),
+  },
+]
+
 const MOCK_FEEDS: Partial<Record<string, PostWithAuthor[]>> = {
   [MOCK_FEDERAL_SIBLING_ID]: MOCK_FEDERAL_SIBLING_POSTS,
   [MOCK_CITY_SIBLING_ID]: MOCK_CITY_SIBLING_POSTS,
@@ -631,6 +740,7 @@ const MOCK_FEEDS: Partial<Record<string, PostWithAuthor[]>> = {
   [MOCK_SLICE_BASE.state.id]: MOCK_STATE_POSTS,
   [MOCK_SLICE_BASE.county.id]: MOCK_COUNTY_POSTS,
   [MOCK_SLICE_BASE.city.id]: MOCK_CITY_POSTS,
+  [MOCK_LIVE_COMMUNITY_SLICE_ID]: MOCK_LIVE_COMMUNITY_POSTS,
 }
 
 export function getMockFeedPage(sliceId: string): PostWithAuthor[] {
@@ -665,6 +775,8 @@ const MOCK_PUBLIC_POSTS: PostWithAuthor[] = [
     created_at: '2026-10-28T15:30:00.000Z',
     updated_at: '2026-10-28T15:30:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: author('RiverwardResident'),
   },
   {
@@ -680,6 +792,8 @@ const MOCK_PUBLIC_POSTS: PostWithAuthor[] = [
     created_at: '2026-10-27T11:05:00.000Z',
     updated_at: '2026-10-27T11:05:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: { display_name: 'QuietCorner', avatar_url: null },
   },
   {
@@ -693,6 +807,8 @@ const MOCK_PUBLIC_POSTS: PostWithAuthor[] = [
     created_at: '2026-10-26T08:40:00.000Z',
     updated_at: '2026-10-26T08:40:00.000Z',
     is_deleted: false,
+    removed_by: null,
+    reason_key: null,
     author: { display_name: 'Unknown', avatar_url: null },
   },
 ]
@@ -762,6 +878,8 @@ export function mockSliceForPost(
    */
   if (sliceId === 'mock-public-slice') return { sliceType: 'city', geoid: '3702140' }
 
+  if (isMembersOnlyMockSlice(sliceId)) return null
+
   for (const info of Object.values(MOCK_SLICES)) {
     if (!info) continue
     if (info.sliceType === 'volunteer') continue
@@ -771,6 +889,33 @@ export function mockSliceForPost(
   }
   return null
 }
+
+/**
+ * Fixture slices whose posts are MEMBERS-ONLY, so `mockSliceForPost` answering
+ * null for them is the CORRECT answer and not an omission.
+ *
+ * 🔴 THE TWO NULLS LOOK IDENTICAL AND MEAN OPPOSITE THINGS. `check:composition`
+ * 84g exists because that branch once hardcoded `'city'` for every post, so a
+ * federal deep link dead-ended for two months with every guard green. It asserts
+ * every fixture post resolves — but a COMMUNITY post must NOT resolve, because
+ * `get_public_post` serves the five public slice types only and a community is
+ * private (D-28). Without this list the guard has two bad options: go red on
+ * correct fixtures, or be relaxed until it means nothing. Naming the slices is
+ * what keeps "null because members-only" apart from "null because nobody
+ * classified it", and 84g asserts BOTH halves.
+ *
+ * ⚠ A LIST, NOT A RULE. "Any slice not in MOCK_SLICES" would readmit the next
+ *   unclassified fixture silently, which is the failure 84g was written for.
+ */
+export function isMembersOnlyMockSlice(sliceId: string): boolean {
+  return MEMBERS_ONLY_MOCK_SLICES.some((id) => sliceId === id || sliceId.startsWith(`${id}-`))
+}
+
+const MEMBERS_ONLY_MOCK_SLICES: readonly string[] = [
+  MOCK_LIVE_COMMUNITY_SLICE_ID,
+  MOCK_BRAVER_ANGELS_SLICE.id,
+  MOCK_SLICE_BASE.volunteer.id,
+]
 
 /**
  * Every fixture post, for the check that asserts each one's slice resolves.
@@ -788,6 +933,7 @@ export function allMockPosts(): PostWithAuthor[] {
     ...MOCK_COUNTY_POSTS,
     ...MOCK_CITY_POSTS,
     ...MOCK_CITY_SIBLING_POSTS,
+    ...MOCK_LIVE_COMMUNITY_POSTS,
     ...MOCK_PUBLIC_POSTS,
   ]
 }
@@ -1599,6 +1745,183 @@ export const MOCK_ROSTER: RosterMember[] = Array.from({ length: 51 }, (_, i) => 
 }))
 
 /** Sent invites for the dev id's Manage tab — one of each status. */
+/**
+ * A community's action trail, on a fresh clone.
+ *
+ * 🔴 51 ENTRIES, ONE PAST HISTORY_PAGE_LIMIT. A 50-entry fixture renders
+ * identically whether paging works or not -- the same reason MOCK_ROSTER is 51.
+ *
+ * 🔴 THE COLLAPSE AND ITS BOUNDARY ARE BOTH IN HERE. Three reads by one
+ * administrator on one day must render as ONE entry, and a fourth read by the
+ * same administrator on ANOTHER day must render as a SECOND -- a fixture with
+ * only same-day reads cannot tell a working collapse from a broken one that
+ * drops everything after the first.
+ *
+ * ⚠ THE UNNAMED ROW IS THE POINT OF THE WHOLE SURFACE. `subjectName: null` is
+ *   what `community_history` really sends a member of an anonymous-roster
+ *   community; a fixture set where every removal is named would let the two-arm
+ *   rendering ship with one arm never drawn.
+ */
+export const MOCK_HISTORY: HistoryEntry[] = [
+  {
+    entryId: 'mock-history-1',
+    action: 'community_remove_member',
+    actorName: 'Ada Fairweather 1',
+    reversedActorName: null,
+    targetType: null,
+    subjectName: null,
+    reasonLabel: 'Harassment',
+    reasonNote: 'Repeated personal attacks after a warning.',
+    createdAt: '2026-12-29T18:20:00.000Z',
+    viewerIsModerator: false,
+  },
+  {
+    entryId: 'mock-history-2',
+    action: 'community_remove_member',
+    actorName: 'Grace Okonkwo 2',
+    reversedActorName: null,
+    targetType: null,
+    subjectName: 'Tomas Reyes 6',
+    reasonLabel: 'Spam',
+    reasonNote: null,
+    createdAt: '2026-12-29T16:05:00.000Z',
+    viewerIsModerator: false,
+  },
+  {
+    entryId: 'mock-history-3',
+    action: 'community_remove_post',
+    actorName: 'Ada Fairweather 1',
+    reversedActorName: null,
+    targetType: null,
+    subjectName: null,
+    reasonLabel: 'Harassment',
+    reasonNote: null,
+    createdAt: '2026-12-29T12:00:00.000Z',
+    viewerIsModerator: false,
+  },
+  {
+    entryId: 'mock-history-4',
+    action: 'appeal_upheld',
+    actorName: 'Ada Fairweather 1',
+    reversedActorName: 'Ada Fairweather 1',
+    targetType: 'user',
+    subjectName: null,
+    reasonLabel: 'Harassment',
+    reasonNote: 'The post was quoting the harassment, not making it.',
+    createdAt: '2026-12-29T09:30:00.000Z',
+    viewerIsModerator: false,
+  },
+  {
+    entryId: 'mock-history-5',
+    action: 'admin_read',
+    actorName: 'Kadence',
+    reversedActorName: null,
+    targetType: null,
+    subjectName: null,
+    reasonLabel: null,
+    reasonNote: null,
+    createdAt: '2026-12-28T20:00:00.000Z',
+    viewerIsModerator: false,
+  },
+  {
+    entryId: 'mock-history-6',
+    action: 'admin_read',
+    actorName: 'Kadence',
+    reversedActorName: null,
+    targetType: null,
+    subjectName: null,
+    reasonLabel: null,
+    reasonNote: null,
+    createdAt: '2026-12-27T11:15:00.000Z',
+    viewerIsModerator: false,
+  },
+  // ...and enough removals behind them to push past one page.
+  ...Array.from({ length: 45 }, (_, i) => ({
+    entryId: `mock-history-bulk-${i + 1}`,
+    action: 'community_remove_post',
+    actorName: i % 2 === 0 ? 'Ada Fairweather 1' : 'Grace Okonkwo 2',
+    reversedActorName: null,
+    targetType: null,
+    subjectName: null,
+    reasonLabel: i % 3 === 0 ? 'Spam' : 'Misinformation',
+    reasonNote: null,
+    createdAt: new Date(Date.UTC(2026, 11, 20, 12, 0, 0) - i * 3600_000).toISOString(),
+    viewerIsModerator: false,
+  })),
+]
+
+/**
+ * The appeal page, on a fresh clone.
+ *
+ * ⚠ `appealStatus: null` is the state the page is FOR -- removed, not yet
+ *   appealed. The decided states are reachable by editing this one field, which
+ *   is why they are named in the type rather than left to a string.
+ */
+/**
+ * The super-admin trail, UNGROUPED.
+ *
+ * ⚠ Three reads by one administrator on ONE day are three rows here and ONE
+ *   entry in that community's own History. Both fixtures exist so the difference
+ *   is visible rather than asserted: the collapse is display-only, and the trail
+ *   keeps every row because a gap in it is what an audit cannot recover.
+ */
+export const MOCK_ADMIN_TRAIL: AdminTrailEntry[] = [
+  {
+    entryId: 'mock-trail-1',
+    action: 'admin_read',
+    actorName: 'Kadence',
+    subjectName: null,
+    communityName: 'Neighbourhood Association',
+    reasonLabel: null,
+    reasonNote: null,
+    createdAt: '2026-12-29T20:10:00.000Z',
+  },
+  {
+    entryId: 'mock-trail-2',
+    action: 'admin_read',
+    actorName: 'Kadence',
+    subjectName: null,
+    communityName: 'Neighbourhood Association',
+    reasonLabel: null,
+    reasonNote: null,
+    createdAt: '2026-12-29T19:40:00.000Z',
+  },
+  {
+    entryId: 'mock-trail-3',
+    action: 'admin_read',
+    actorName: 'Kadence',
+    subjectName: null,
+    communityName: 'Neighbourhood Association',
+    reasonLabel: null,
+    reasonNote: null,
+    createdAt: '2026-12-29T19:05:00.000Z',
+  },
+  {
+    // \U0001f534 NAMED HERE even though the same removal is UNNAMED in that
+    //    community's own History: the audit sees what the community may not.
+    entryId: 'mock-trail-4',
+    action: 'community_remove_member',
+    actorName: 'Ada Fairweather 1',
+    subjectName: 'Noor Haddad 12',
+    communityName: 'Neighbourhood Association',
+    reasonLabel: 'Harassment',
+    reasonNote: 'Repeated personal attacks after a warning.',
+    createdAt: '2026-12-29T18:20:00.000Z',
+  },
+]
+
+export const MOCK_MODERATION_ACTION: ModerationActionView = {
+  entryId: 'mock-action-1',
+  action: 'community_remove_member',
+  communityName: 'Neighbourhood Association',
+  reasonLabel: 'Harassment',
+  reasonNote: 'Repeated personal attacks after a warning.',
+  createdAt: '2026-12-29T18:20:00.000Z',
+  appealStatus: null,
+  decisionNote: null,
+  viewerIsSubject: true,
+}
+
 export const MOCK_SENT_INVITES: SentInvite[] = [
   { inviteId: 'mock-sent-1', inviteeName: 'Noor Haddad 12', inviterName: 'Ada Fairweather 1',
     status: 'pending', createdAt: new Date(Date.now() - 3 * 36e5).toISOString(), respondedAt: null },
