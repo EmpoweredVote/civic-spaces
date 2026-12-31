@@ -177,4 +177,46 @@ BEGIN
 END;
 $verify$;
 
+-- ---------------------------------------------------------------------------
+-- The sweep is told about it, in this file.
+--
+-- 🔴 A migration that adds a callable function adds its
+-- `treasury.anon_execute_baseline` row HERE, not in a later repair. The weekly
+-- sweep of the shared database (Mondays, 02:47 UTC) fails on any function
+-- `anon` or `authenticated` can EXECUTE that is not on that list, DEFINER or
+-- not — and until the row exists, a real new exposure hides behind the same
+-- red. 20-01 and 20-02 both learned this afterwards: fourteen functions
+-- accepted retrospectively in treasury-tracker #531, and nineteen more in
+-- `20261230000750`. This one is declared on arrival.
+--
+-- ⚠ `signature` is the sweep's own text, ARGUMENT NAMES INCLUDED. This value
+-- was read from `treasury.anon_executable_functions()` with this very file
+-- applied inside `BEGIN … ROLLBACK` against production, not transcribed from
+-- the `CREATE FUNCTION` header above. Renaming or retyping `p_appeal_id`, or
+-- dropping the function, needs this row changed with it.
+--
+-- `accepted_anon_exec` is false, and that is the claim: a signed-out visitor
+-- must never call this. It reads a post that a moderator took down.
+-- ---------------------------------------------------------------------------
+INSERT INTO treasury.anon_execute_baseline (signature, reason, accepted_anon_exec)
+VALUES (
+  'civic_spaces.appeal_read_post(p_appeal_id uuid)',
+  'authenticated only. Three gates, all in the body: the caller must hold a civic_spaces.moderators row (civic_spaces.is_moderator()); the appeal must be pending; and the action under appeal must be community_remove_post, so a member removal cannot be used to read a post. Returns ONE post and writes its action_log row BEFORE returning, so an unrecorded read has no path.',
+  false
+);
+
+DO $verify$
+DECLARE v_missing text;
+BEGIN
+  SELECT string_agg(f.signature, ', ') INTO v_missing
+    FROM treasury.anon_executable_functions() f
+    LEFT JOIN treasury.anon_execute_baseline b USING (signature)
+   WHERE f.signature LIKE 'civic\_spaces.%'
+     AND (b.signature IS NULL OR (f.anon_exec AND NOT b.accepted_anon_exec));
+  IF v_missing IS NOT NULL THEN
+    RAISE EXCEPTION 'not accepted in treasury.anon_execute_baseline: %', v_missing;
+  END IF;
+END;
+$verify$;
+
 COMMIT;
