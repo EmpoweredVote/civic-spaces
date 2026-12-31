@@ -1,10 +1,14 @@
 -- Phase 20-03 rehearsal: appeal_read_post, eight arms.
 --
--- Run it:  bash scripts/rehearsal/20-03-rehearse.sh scripts/rehearsal/20-03-appeal-read-arms.sql
+-- Run it:  bash scripts/rehearsal/rehearse.sh scripts/rehearsal/20-03-appeal-read-arms.sql
 --
 -- 🔴 AGAINST PRODUCTION, INSIDE ONE TRANSACTION THAT ALWAYS ROLLS BACK. The
---    runner applies the nine unapplied migrations first, because none of
---    20-02 or 20-03 is live yet; strip that step the day they are.
+--    runner replays NO migrations: all ten of 20-02 and 20-03 were applied on
+--    2026-12-31, so these arms now read the schema production actually has.
+--    That is the stronger test, and it is the one that caught A8 — the repo
+--    read as fixed while the database was not, because the fix had been
+--    edited into an already-applied file. Pass a migration path to the runner
+--    only for one you have NOT applied yet.
 --
 -- 🔴 EVERY ACTOR AND EVERY ROW IS SCRATCH (scr-*, SCRATCH_RW). No production
 --    user id is read or written, which is what makes this file committable to

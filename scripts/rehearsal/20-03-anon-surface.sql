@@ -1,6 +1,8 @@
--- The anon surface WITH all nine migrations applied, inside the rolled-back
--- transaction. check:anon-read reads PRODUCTION, where none of them exist yet,
--- so it cannot see this function at all — this is the arm that can.
+-- The anon surface of civic_spaces, read inside the rolled-back transaction.
+-- All ten of 20-02 and 20-03 are applied (2026-12-31), so check:anon-read can
+-- see these functions too; this arm stays because it needs no .env.local, no
+-- psql grants beyond the one URL, and it runs in the same breath as the arms
+-- that create the scratch rows.
 --
 -- 🔴 A new SECURITY DEFINER is anon-callable the moment it is created (Postgres
 --    grants EXECUTE to PUBLIC by default and anon resolves this schema since
