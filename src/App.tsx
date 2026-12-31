@@ -3,10 +3,14 @@ import { Toaster } from 'sonner'
 import AppShell from './components/AppShell'
 import ProfilePage from './components/ProfilePage'
 import AccountsExplainer from './components/AccountsExplainer'
+import AdminConsole from './components/AdminConsole'
+import InvitationsPage from './components/InvitationsPage'
 
 function AppContent() {
   const [isProfileRoute] = useRoute('/profile/:userId')
   const [isAccountsRoute] = useRoute('/accounts')
+  const [isAdminRoute] = useRoute('/admin')
+  const [isInvitationsRoute] = useRoute('/invitations')
 
   return (
     <>
@@ -21,8 +25,21 @@ function AppContent() {
       <Route path="/accounts">
         <AccountsExplainer />
       </Route>
+      {/* The super-admin console. It hides the shell for the same reason the two
+          routes above do -- AppShell holds the scroll positions and the open
+          thread, and an admin who checks a community list should come back to the
+          conversation they were in, not to the top of it. */}
+      <Route path="/admin">
+        <AdminConsole />
+      </Route>
+      {/* Invitations. A full screen, because these are terms someone is agreeing
+          to rather than a notice to glance at — see InvitationsPage. It hides
+          the shell for the same reason the routes above do. */}
+      <Route path="/invitations">
+        <InvitationsPage />
+      </Route>
       <div
-        style={{ display: isProfileRoute || isAccountsRoute ? 'none' : undefined }}
+        style={{ display: isProfileRoute || isAccountsRoute || isAdminRoute || isInvitationsRoute ? 'none' : undefined }}
         className="flex flex-col min-h-screen"
       >
         <AppShell />

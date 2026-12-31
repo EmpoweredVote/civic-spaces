@@ -64,11 +64,30 @@ runtimes are in `.planning/phases/17-the-signed-out-arrival/17-VALIDATION.md`; b
 several minutes.
 
 🔴 **No browser guard's colour depends on `.env.local` any more, and it must stay that way.**
-Three of them did, one at a time, and each red was real every time and meant nothing every
+**Four of them have**, one at a time, and each red was real every time and meant nothing every
 time — which is how reading them became a ritual, and a ritual is how the first honest red
 gets waved through. `check:place-entry` 3 was fixed by ef19569 (2026-11-18); `check:explore-gate`
 `member-own-place` 7 and `check:auth-session` 11 were fixed on 2026-12-13, the same way —
-and they landed in **PR #219 on 2026-12-16**, three days later. ⚠ Keep the gap, not the
+and they landed in **PR #219 on 2026-12-16**, three days later. `check:place-entry` **run G**
+was the fourth, fixed by `a5a7b69` (PR #258, merged 2026-12-30).
+
+🔴 **The fourth one did not go red. It CRASHED, and took the five runs after it with it.**
+Run G follows a shared link to `/post/mock-post-titled`, a **fixture** id: with
+`VITE_SUPABASE_URL` set, the RPC goes to production, no post has that id, `locatePost` answers
+`unavailable`, the welcome screen renders, and the 25s wait for the nav rail throws an
+uncaught `TimeoutError`. The suite then prints the single word `FAIL` for a file that was
+going to make twenty more assertions. **A guard that dies mid-file silently drops its own
+coverage** — the same shape as the `&&` that once let a known-red check skip the two after
+it, one level down, and the same shape `shoot:mod` was carrying in the same week. A bare
+`page.waitForSelector` in a guard is that bug waiting; make the timeout a FAIL that carries
+the page's own state and let the later runs execute.
+
+⚠ **And it is the SECOND instance in `check:place-entry`.** Assertion 3 was fixed by ef19569
+on 2026-11-18; run G arrived a month later in abfd532 (2026-12-16) and brought the class
+straight back, in the same file, past the comment explaining it. **"This file was fixed once"
+is not evidence about the file** — only running both arms is.
+
+⚠ Keep the gap, not the
 status: this paragraph was first written on 2026-12-13 as though the fix were already in
 `main`, and for three days it described a repo that did not exist, while `guards:browser`
 was genuinely red twice in the `.env.local` arm — `explore-gate` 7 on `hasPosts: false`
@@ -76,7 +95,9 @@ and `auth-session` 11 on `signedIn: 0`, both green in the fresh-clone arm the wh
 Write down what has **merged**, never what is about to. The cause is
 always the same: `import.meta.env.VITE_SUPABASE_URL` is unset on a fresh clone and in CI, so
 the hooks answer from their own fixtures, and set here, so the real thing runs against
-**production**. Route-stub the call, or drive the other arm of the branch. 🔴 **Prove it both
+**production**. Route-stub the call, or drive the other arm of the branch — and where the stub
+answers with a fixture, **mirror `devMockData.ts` and assert the mirror**, so the two arms
+render the same words instead of merely both passing. 🔴 **Prove it both
 ways before you claim it**, by running one tree twice —
 `VITE_SUPABASE_URL= VITE_SUPABASE_ANON_KEY= npm run with-dev -- …` is the fresh-clone arm,
 and process env beats `.env.local` in Vite, so nothing needs editing (you cannot edit that
@@ -154,6 +175,33 @@ resolves the schema. Revoke it beside its own `CREATE FUNCTION`, the way `202610
 for all six of its own. `check:anon-read` asserts the anon-executable DEFINER set is exactly
 those four.
 
+🔴 **A migration that adds a callable function adds its `treasury.anon_execute_baseline` row in
+the same file.** A weekly sweep of the shared database (Mondays, 02:47 UTC) fails on any function
+`anon` or `authenticated` can EXECUTE that is not on that list, DEFINER or not (trigger functions
+are exempt). The 14 community functions shipped without rows and had to be accepted afterwards
+(treasury-tracker #531, 2026-12-30); until they were, a real new exposure would have hidden behind
+the same failure. Insert `signature`, a `reason` that says who may call it and what the body
+checks, and `accepted_anon_exec` (`false` unless signed-out visitors are meant to call it).
+⚠ `signature` is the sweep's own text, **argument names included**, so renaming or retyping an
+argument, or dropping the function, needs its old row replaced or deleted too. Copy it from
+`treasury.anon_executable_functions()`. End the migration with this, inside the transaction and
+after the grants and the insert, so that a missing row rolls the whole file back:
+
+```sql
+DO $$
+DECLARE v_missing text;
+BEGIN
+  SELECT string_agg(f.signature, ', ') INTO v_missing
+    FROM treasury.anon_executable_functions() f
+    LEFT JOIN treasury.anon_execute_baseline b USING (signature)
+   WHERE f.signature LIKE 'civic\_spaces.%'
+     AND (b.signature IS NULL OR (f.anon_exec AND NOT b.accepted_anon_exec));
+  IF v_missing IS NOT NULL THEN
+    RAISE EXCEPTION 'not accepted in treasury.anon_execute_baseline: %', v_missing;
+  END IF;
+END $$;
+```
+
 🔴 **A DEFINER inventory is not a DEFINER audit** (ev-accounts, reply 11 §5, 2026-12-13 —
 their phrase and their example). Their `CA_0349` enumerated nine `SECURITY DEFINER` functions
 and spared `civic_spaces.mod_action` on the correct answer to the question it asked: *does
@@ -164,6 +212,11 @@ is why the suspension gate needed a line inside the function and could not be a 
 questions have different answers and the first is no evidence about the second. Generalise it:
 any inventory that enumerates a surface by asking who **uses** it is silent about what it
 **bypasses**.
+
+🔴 **And a third question about the same function: *does what it writes mean anything?*** Its
+`suspend` branch wrote only our `connected_profiles` mirror, which enforcement never reads, so it
+suspended nobody. `20261229000000` makes it call `connect.suspend_member(uuid)` first. Our
+`account_standing` is a display copy: writing it alone is never a suspension.
 
 **`CREATE OR REPLACE` on an EXISTING function is the one case that is already safe** — it
 preserves the ACL, so replacing a pre-Phase-18 trigger function does not re-open it. Write the
@@ -430,6 +483,21 @@ be as strict as it is everywhere else. `icon_url` is **NULL** for a community wi
 mark — the common case, not an error state: the row renders its name and a generic glyph, and
 never a placeholder or another group's logo.
 
+🔴 **92 COVERS THE NAMES THIS REPO SEEDS, AND SINCE 20-02 THAT IS NO LONGER ALL OF THEM.** A
+super-admin creates a community from a form now, so the set of real names is **unbounded and
+lives only in the database**, while the guard runs in CI with no database. It cannot assert "no
+string in `src/` equals a `communities.name`"; it asserts "no string in `src/` equals a name this
+repo's migrations seed", and the list is **derived from those migrations** rather than written
+out — 3 names as of 2026-12-30, with a third control that fails if the derivation stops finding
+the known ones, because an empty alternation would otherwise pass forever.
+⚠ **Until 2026-12-30 it was two hand-written spellings of ONE community** while calling itself
+"no community display name is hardcoded in src" — a planted `'Braver Angels'` literal passed it,
+measured. Same shape as guard 99's two-filename allowlist and the 43 banners nobody noticed.
+⛔ **Do not try to close the remaining gap with a cleverer pattern.** A regex that tried to tell a
+community name from any other capitalised string would fail on correct code and pass on the real
+thing. For a community created through the form, the protection is a **habit — read the name from
+the row** — not a check, and that is worth knowing before you trust a green run.
+
 🔴 **Every feed panel is mounted at once — a hook inside one fires 6×.** `AppShell` renders all
 five `FEED_TABS` simultaneously and hides the inactive ones with CSS `hidden`.
 That is deliberate: it preserves scroll position and the React Query cache across tab switches.
@@ -645,6 +713,13 @@ issuer config.)
 🔴 **Neither `cs_token` (this app's old key) nor `ev_token` (Compass's) exists any more** — both
 apps hold the token in memory (F6-04). A snippet that reads either from localStorage finds
 nothing; use `getAccessToken()` from `src/lib/auth.ts`.
+
+🔴 **Realtime does not follow the `accessToken` callback by itself (2026-12-21).** supabase-js
+calls it once at module load and hands Realtime the answer as a fixed token it never refreshes —
+the anon key whenever the session arrived later — so the bell joined as `anon` and Postgres
+logged `invalid column for filter recipient_id`. Open every Realtime subscription through
+`useMemberChannel` (`src/lib/realtimeAuth.ts`): it calls `realtime.setAuth()` with no argument
+and subscribes only on a member's token. `npm run check:realtime-auth` (pure, in CI) pins it.
 
 **Scroll positions are restored manually** in `AppShell` via `scrollRefs` / `scrollPositions`.
 If you restructure the feed column, that restoration is the thing most likely to break, and it

@@ -44,6 +44,20 @@ function getNotificationParts(
     return { actorSegment: null, restSegment: 'Your post was reviewed by a moderator' }
   }
 
+  // 🔴 THE COMMUNITY NAME COMES FROM `reference_excerpt`, AND IT HAS TO.
+  // The recipient of this notification is NOT YET A MEMBER, and all three
+  // policies that reach a community key on membership — so they cannot read
+  // `communities` at all, and no join here could reach the name. The DEFINER
+  // trigger that writes the invite notification can, so it snapshots the name
+  // into the column that already carries a reply's excerpt.
+  // ⚠ A snapshot, so it goes stale if the community is renamed. Acceptable: the
+  // card this leads to reads the live name, and the stale copy never decides
+  // anything. Falls back to the generic noun rather than rendering 'null'.
+  if (event_type === 'community_invite') {
+    const community = reference_excerpt ? truncate(reference_excerpt, 40) : 'a community'
+    return { actorSegment: actorName, restSegment: ` invited you to ${community}` }
+  }
+
   return { actorSegment: singleActor ? actorName : null, restSegment: ' did something' }
 }
 
