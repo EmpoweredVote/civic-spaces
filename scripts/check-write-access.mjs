@@ -2687,6 +2687,262 @@ check(
     '          in one function -- a client that receives the row has already received it.',
 )
 
+// ── 123  Every action_log action has a sentence a member can read ───────────
+//
+// 🔴 A NEW ACTION IS SILENT AT A MEMBER. `historyLine`'s default branch returns
+// "A moderation action was recorded" -- correct as a floor, useless as a report
+// -- so widening the action CHECK and forgetting the sentence leaves a
+// community's History affirming that SOMETHING happened and naming nothing. The
+// surface whose whole job is scrutiny degrades to a row count, and nothing goes
+// red.
+//
+// This is assertion 110's shape pointed at the History instead of the bell: 110
+// pins every notification type to a render branch AND a tap destination; this
+// pins every action value to a sentence. The History has no tap destination, so
+// there is only the one half.
+//
+// 🔑 THE `>= 10` TERM IS THE CONTROL AND IT IS NOT PADDING. A parse that found
+// nothing -- a renamed constraint, a reformatted CHECK, a file moved -- would
+// satisfy "every action has a sentence" vacuously and go on passing forever.
+// That is guard 92's two-spellings failure and guard 99's two-filename
+// allowlist, and the only thing that catches it is a floor under the count.
+
+{
+  // 🔴 EVERY MIGRATION, NOT A LIST OF FILENAMES — guard 99's lesson, 900 lines
+  //    above in this same file, applied here because the first version of THIS
+  //    guard named two of them. Measured 2026-12-30: with the list, a scratch
+  //    migration adding `scratch_probe_action` with no sentence left 123 GREEN.
+  //    The `>= 10` floor cannot catch that, because the stale last-definition
+  //    still parses to eleven.
+  const dir = new URL('../supabase/migrations/', import.meta.url)
+  const sql = readdirSync(dir)
+    .filter((f) => f.endsWith('.sql'))
+    .sort()
+    .map((f) => {
+      try {
+        return readFileSync(new URL(f, dir), 'utf8')
+      } catch {
+        return ''
+      }
+    })
+    .join('\n')
+    .replace(/^\s*--.*$/gm, '')
+
+  // 🔴 THE LAST DEFINITION WINS, in file order, because a later migration DROPs
+  // the constraint and re-adds it. Reading the first would assert about a
+  // constraint that is no longer on the table.
+  const blocks = [...sql.matchAll(/ADD CONSTRAINT action_log_action_check\s+CHECK\s*\(\s*action IN \(([\s\S]*?)\)\s*\)/g)]
+  const last = blocks.length ? blocks[blocks.length - 1][1] : ''
+  const actions = [...last.matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
+
+  let history = ''
+  try {
+    history = readFileSync(new URL('../src/lib/communityHistory.ts', import.meta.url), 'utf8')
+  } catch { /* absent reads as empty and fails below */ }
+
+  // 🔴 FOUR ACTIONS CANNOT REACH THIS SURFACE, and they are LISTED rather than
+  // inferred -- 110's TERMINAL rule, for the same reason: a rule ("anything
+  // older than plan 3") readmits the next one silently. `mod_action` writes
+  // these four and does NOT write `community_id`, and `community_history`
+  // selects `WHERE al.community_id = p_community_id`, so such a row is not in
+  // any community's History to be rendered. Giving them sentences would put
+  // four dead branches in a file whose every branch is otherwise load-bearing.
+  const MOD_ACTION_ONLY = ['remove', 'dismiss', 'warn', 'suspend']
+
+  // ...AND THE PREMISE IS CHECKED, because it is the whole of the exclusion. If
+  // mod_action ever starts carrying community_id, those rows appear in a
+  // community's History the same day and this list becomes four silent
+  // fall-throughs on the platform's own removals.
+  // The LAST mod_action definition across every migration, for the same reason:
+  // naming the file that holds it today is naming the file that held it today.
+  const modBodies = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
+    .filter((b) => /^\s*civic_spaces\.mod_action\b/.test(b))
+  const modAction = modBodies.length ? modBodies[modBodies.length - 1] : ''
+  const modInsert = modAction.match(/INSERT INTO civic_spaces\.action_log\s*\(([^)]*)\)/)?.[1] ?? ''
+  const premiseHolds = modInsert.length > 0 && !/community_id/.test(modInsert)
+
+  const unrendered = actions
+    .filter((a) => !MOD_ACTION_ONLY.includes(a))
+    .filter((a) => !history.includes(`case '${a}':`))
+
+  check(
+    123,
+    `every action_log action that can reach a community's History has a sentence (${actions.length} declared, ${MOD_ACTION_ONLY.length} excluded)`,
+    actions.length >= 10 && unrendered.length === 0 && premiseHolds,
+    `${unrendered.length ? `NO SENTENCE: ${unrendered.join(', ')}\n          ` : ''}` +
+      `${actions.length < 10 ? `PARSED ONLY ${actions.length} actions — the CHECK was not found where this looks\n          ` : ''}` +
+      `${premiseHolds ? '' : `mod_action's action_log INSERT now reads (${modInsert.trim() || 'NOT FOUND'}) —\n          the four excluded actions can reach a community History and need sentences\n          `}` +
+      'historyLine falls through to "A moderation action was recorded", so a member\n' +
+      '          reading their community\'s History is told something happened and not what.',
+  )
+}
+
+// ── 124  The appeal read is logged BEFORE it answers, and stays narrow ──────
+//
+// 🔴 THE ORDER IS THE WHOLE OF THE ACCOUNTABILITY. A client that abandons the
+// request mid-stream has still left the trace, which is what makes the reach
+// legitimate rather than merely available — the rule the four admin mirrors
+// already follow. Logging after the rows means a moderator who closes the tab
+// read a removed post and the community was never told.
+//
+// 🔴 AND THE TWO SCOPE TERMS, because losing either one quietly turns this into
+// a different function:
+//   - `'pending'`: without it, appeal_read_post is a permanent reader of every
+//     post ever removed, which is admin reach wearing an appeal's name.
+//   - `'community_remove_post'`: without it, a member-removal appeal reaches
+//     `target_id::uuid` on a user id.
+//   - NO PER-DAY COLLAPSE: `get_mod_queue` writes its `queue_read` row inside
+//     `IF NOT EXISTS (SELECT 1 FROM … action_log … created_at >= date_trunc('day'…))`,
+//     and inheriting that here would hide a SECOND moderator reading the same
+//     evidence.
+//
+// ⚠ THE COLLAPSE TERM NAMES WHAT IT FORBIDS, and the first version did not. It
+//   read `!/IF NOT EXISTS/`, which is the collapse's spelling rather than the
+//   collapse — so it went red on the existence check that stops a read of a
+//   DELETED post being recorded as a read, a fix the 20-03 review asked for. A
+//   guard that forbids a syntax instead of a behaviour blocks the next correct
+//   change and teaches the reader to loosen it.
+
+check(
+  124,
+  'appeal_read_post logs before it returns, and stays scoped to one pending post appeal',
+  (() => {
+    let sql = ''
+    try {
+      sql = readFileSync(
+        new URL('../supabase/migrations/20261230000800_appeal_read.sql', import.meta.url),
+        'utf8',
+      ).replace(/^\s*--.*$/gm, '')
+    } catch {
+      return false
+    }
+    const fn = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
+      .find((b) => /^\s*civic_spaces\.appeal_read_post\b/.test(b)) ?? ''
+    const insertAt = fn.search(/INSERT INTO civic_spaces\.action_log/)
+    const returnAt = fn.search(/RETURN QUERY/)
+    return (
+      insertAt > -1 &&
+      returnAt > -1 &&
+      insertAt < returnAt &&
+      /'appeal_read'/.test(fn) &&
+      /'pending'/.test(fn) &&
+      /'community_remove_post'/.test(fn) &&
+      !/date_trunc/i.test(fn) &&
+      !/IF NOT EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+civic_spaces\.action_log/i.test(fn)
+    )
+  })(),
+  'the trace is what makes the reach legitimate, so it is written first and\n' +
+    '          unconditionally. A read logged after the rows is a read a closed tab erases.',
+)
+
+// ── 125  A read is a PRESS, never a render ──────────────────────────────────
+//
+// 🔴 THE HOOK MUST BE A MUTATION. A query refetches on window focus, on
+// remount, and on every cache miss — so `appeal_read_post`, which writes a trail
+// row unconditionally, would record reads nobody made. The community's History
+// would then say "Empowered.vote read a removed post while deciding an appeal"
+// about a tab somebody left open, and the sentence we put in front of a member
+// would be false. There is no way to tell the two apart afterwards: the rows are
+// identical.
+//
+// 🔑 AND THE FIXTURE IS KEYED BY THE APPEAL ID. `MOCK_APPEAL_EVIDENCE[appealId]`
+// cannot answer for an id it does not hold, which is the deferred minor from
+// plan 3 fixed at the source: useModerationAction's fixture branch ignores its
+// argument, which is why the harness could not see a finding the review did.
+
+check(
+  125,
+  'the appeal-evidence hook is a mutation, and its fixture answers by id',
+  (() => {
+    let src = ''
+    try {
+      src = readFileSync(new URL('../src/hooks/useAppealEvidence.ts', import.meta.url), 'utf8')
+    } catch {
+      return false
+    }
+    return (
+      /useMutation/.test(src) &&
+      !/useQuery/.test(src) &&
+      /appeal_read_post/.test(src) &&
+      /MOCK_APPEAL_EVIDENCE\[/.test(src)
+    )
+  })(),
+  'src/hooks/useAppealEvidence.ts must call useMutation (never useQuery), call\n' +
+    '          appeal_read_post, and look its fixture up BY appeal id. A query would log\n' +
+    '          reads nobody made, into the one surface whose job is to be trusted.',
+)
+
+// ── 126  A name the sentence does not paint is not SENT ─────────────────────
+//
+// 🔴 `communityHistory.ts`'s header already says it: "a client that receives a
+// name and declines to paint it has already leaked it to anyone with a network
+// tab." 115 pins the sentences; this pins the payload underneath them, which is
+// the half that can be true while the other is false.
+//
+// `historyLine` paints `actorName` in exactly two branches — the two
+// `community_remove_*` actions, where the actor is the community's OWN
+// moderator and naming them is the point. Every other action speaks
+// institutionally ("Empowered.vote…", "An Empowered.vote administrator…")
+// because the responsibility is the platform's, not one employee's. Sending the
+// employee's display name beside that sentence tells a community which named EV
+// staffer acted inside it, to anyone who opens the Network tab — including the
+// moderator whose removal was just overruled.
+//
+// 🔑 THE SUPER-ADMIN TRAIL IS UNAFFECTED, and that is the shape to keep:
+// `admin_action_trail` is a different function, ungrouped and named, for the
+// people who are accountable for the reach. The community's History is the
+// member-facing surface, and it speaks for the institution.
+
+check(
+  126,
+  'community_history sends the actor name only for the actions whose sentence paints it',
+  (() => {
+    // 🔴 READ THE LAST MIGRATION THAT DEFINES IT, NOT A FILENAME. This assertion
+    //    named `20261230000300` until 2026-12-31, and that is how it went green
+    //    on a repository whose PRODUCTION still leaked: the 20-03 review fixed
+    //    the projection by EDITING that already-applied file, which can never
+    //    run again, so the guard read a correction that no database would ever
+    //    see. The correction now lives in `20261230000810`, and pinning a guard
+    //    to the file a fix happened to land in is the same class of mistake as
+    //    guard 99's two-filename allowlist. Postgres keeps whichever definition
+    //    ran LAST, so that is the one to read — and this also goes red if a
+    //    later migration quietly puts the unconditional name back.
+    const migDir126 = new URL('../supabase/migrations/', import.meta.url)
+    let fn = ''
+    let definedIn = 0
+    for (const file of readdirSync(migDir126).filter((f) => f.endsWith('.sql')).sort()) {
+      let sql = ''
+      try {
+        sql = readFileSync(new URL(file, migDir126), 'utf8').replace(/^\s*--.*$/gm, '')
+      } catch {
+        continue
+      }
+      const body = sql.split(/CREATE OR REPLACE FUNCTION/).slice(1)
+        .find((b) => /^\s*civic_spaces\.community_history\b/.test(b))
+      if (body) {
+        fn = body
+        definedIn += 1
+      }
+    }
+    // A zero here would pass the checks below vacuously if they were written
+    // the other way round; say so explicitly instead.
+    if (!definedIn) return false
+    const at = fn.indexOf('ap.display_name')
+    if (at < 0) return false
+    // The 400 characters before the projection must be the CASE that restricts
+    // it, naming both actions whose sentence carries a name.
+    const before = fn.slice(Math.max(0, at - 400), at)
+    return (
+      /CASE/.test(before) &&
+      /'community_remove_member'/.test(before) &&
+      /'community_remove_post'/.test(before)
+    )
+  })(),
+  'the actor name is projected unconditionally, so every member of the community\n' +
+    '          receives the display name of the Empowered.vote moderator behind a sentence\n' +
+    '          that deliberately says only "Empowered.vote".',
+)
+
 // ── Result ───────────────────────────────────────────────────────────────────
 
 console.log(`\n${passed} PASS, ${failed} FAIL`)

@@ -79,6 +79,17 @@ export function historyLine(entry: HistoryLine): string {
       const reversed = entry.reversedActorName?.trim() || SOMEONE
       return `Empowered.vote reviewed a removal by ${reversed} and upheld it${because}`
     }
+    case 'appeal_read':
+      // 🔴 NOT GROUPED WITH THE TWO BELOW, and the difference is the whole
+      //    point of the entry. Those say "read this community" and are
+      //    collapsed to one row per admin per UTC day; this names a single
+      //    post under a single pending appeal and is kept row for row, so a
+      //    SECOND moderator reading the same evidence is visible rather than
+      //    folded into the first.
+      // 🔑 It names no Empowered.vote individual, matching appeal_upheld and
+      //    appeal_rejected above, and names no post, author or reason: the
+      //    removal's own entry is already in this History, above this one.
+      return 'Empowered.vote read a removed post while deciding an appeal'
     case 'admin_read':
     case 'queue_read':
       // 🔴 COLLAPSED PER ADMIN PER DAY, server-side. One visible entry per open

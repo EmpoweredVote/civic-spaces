@@ -392,6 +392,20 @@ export interface Block {
   created_at: string
 }
 
+/**
+ * The removed post behind one pending appeal — what `appeal_read_post` returns.
+ *
+ * 🔑 FOUR FIELDS, AND NO AUTHOR. The queue item beside it already names the
+ * appellant, who IS the author of a removed post; repeating it here would put a
+ * second person on the card. This is the evidence, not a second thread view.
+ */
+export interface AppealEvidence {
+  postId: string
+  title: string | null
+  body: string
+  createdAt: string
+}
+
 export interface ModQueueItem {
   /**
    * 🔴 THE QUEUE HOLDS TWO KINDS OF THING SINCE PLAN 3. An appeal is an item
