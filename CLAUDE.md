@@ -64,11 +64,30 @@ runtimes are in `.planning/phases/17-the-signed-out-arrival/17-VALIDATION.md`; b
 several minutes.
 
 🔴 **No browser guard's colour depends on `.env.local` any more, and it must stay that way.**
-Three of them did, one at a time, and each red was real every time and meant nothing every
+**Four of them have**, one at a time, and each red was real every time and meant nothing every
 time — which is how reading them became a ritual, and a ritual is how the first honest red
 gets waved through. `check:place-entry` 3 was fixed by ef19569 (2026-11-18); `check:explore-gate`
 `member-own-place` 7 and `check:auth-session` 11 were fixed on 2026-12-13, the same way —
-and they landed in **PR #219 on 2026-12-16**, three days later. ⚠ Keep the gap, not the
+and they landed in **PR #219 on 2026-12-16**, three days later. `check:place-entry` **run G**
+was the fourth, fixed by `a5a7b69` (PR #258, merged 2026-12-30).
+
+🔴 **The fourth one did not go red. It CRASHED, and took the five runs after it with it.**
+Run G follows a shared link to `/post/mock-post-titled`, a **fixture** id: with
+`VITE_SUPABASE_URL` set, the RPC goes to production, no post has that id, `locatePost` answers
+`unavailable`, the welcome screen renders, and the 25s wait for the nav rail throws an
+uncaught `TimeoutError`. The suite then prints the single word `FAIL` for a file that was
+going to make twenty more assertions. **A guard that dies mid-file silently drops its own
+coverage** — the same shape as the `&&` that once let a known-red check skip the two after
+it, one level down, and the same shape `shoot:mod` was carrying in the same week. A bare
+`page.waitForSelector` in a guard is that bug waiting; make the timeout a FAIL that carries
+the page's own state and let the later runs execute.
+
+⚠ **And it is the SECOND instance in `check:place-entry`.** Assertion 3 was fixed by ef19569
+on 2026-11-18; run G arrived a month later in abfd532 (2026-12-16) and brought the class
+straight back, in the same file, past the comment explaining it. **"This file was fixed once"
+is not evidence about the file** — only running both arms is.
+
+⚠ Keep the gap, not the
 status: this paragraph was first written on 2026-12-13 as though the fix were already in
 `main`, and for three days it described a repo that did not exist, while `guards:browser`
 was genuinely red twice in the `.env.local` arm — `explore-gate` 7 on `hasPosts: false`
@@ -76,7 +95,9 @@ and `auth-session` 11 on `signedIn: 0`, both green in the fresh-clone arm the wh
 Write down what has **merged**, never what is about to. The cause is
 always the same: `import.meta.env.VITE_SUPABASE_URL` is unset on a fresh clone and in CI, so
 the hooks answer from their own fixtures, and set here, so the real thing runs against
-**production**. Route-stub the call, or drive the other arm of the branch. 🔴 **Prove it both
+**production**. Route-stub the call, or drive the other arm of the branch — and where the stub
+answers with a fixture, **mirror `devMockData.ts` and assert the mirror**, so the two arms
+render the same words instead of merely both passing. 🔴 **Prove it both
 ways before you claim it**, by running one tree twice —
 `VITE_SUPABASE_URL= VITE_SUPABASE_ANON_KEY= npm run with-dev -- …` is the fresh-clone arm,
 and process env beats `.env.local` in Vite, so nothing needs editing (you cannot edit that
