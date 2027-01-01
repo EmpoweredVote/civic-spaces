@@ -1748,7 +1748,7 @@
       "path": "cities/noblesville.jpg",
       "sha256": "8abc45eb27dfceb4c3423bd5956cd517f2961b1730e4d18ec13340745025440f",
       "bytes": 436559,
-      "credit": "Unknown, Public Domain, via Wikimedia Commons"
+      "credit": "Derek Jensen (Tysto), Public Domain, via Wikimedia Commons"
     },
     "place:1871000": {
       "path": "cities/south-bend.jpg",
@@ -1757,10 +1757,10 @@
       "credit": "Prof AWC, CC BY-SA 4.0, via Wikimedia Commons"
     },
     "place:1875428": {
-      "path": "cities/terre-haute.jpg",
-      "sha256": "c18dfae5e0b5ed32be844b006a945b1132f3f2b44ca6d4206924d6875df52cc0",
-      "bytes": 236662,
-      "credit": "Nyttend, Public Domain, via Wikimedia Commons"
+      "path": "cities/terre-haute-v2.jpg",
+      "sha256": "5c277b747a2c67fcb78489d79fac94c3c094258f16d413d55dba2a9b06415aa0",
+      "bytes": 96978,
+      "credit": "Judson McCranie (bubba73), CC BY-SA 3.0, via Wikimedia Commons"
     },
     "place:2079000": {
       "path": "cities/wichita.jpg",

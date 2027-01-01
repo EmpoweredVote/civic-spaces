@@ -3,7 +3,7 @@
  *   npm run gen:banners
  *
  * Every shared-library banner Civic Spaces displays, with its attribution, generated
- * 2026-12-09 from Essentials' /banners.json (credits, joined on
+ * 2026-12-30 from Essentials' /banners.json (credits, joined on
  * bucket PATH) and /coverage.json (geoids, joined on Essentials' own browse_label).
  *
  * 🔴 Attribution is a licence condition. Assets Essentials publishes with no author are
@@ -208,7 +208,7 @@ export const PLACE_BANNERS: Record<string, Banner> = {
   '1319000': { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/cities/columbus.jpg", credit: "PghPhxNfk, CC BY-SA 4.0, via Wikimedia Commons" }, // Columbus, GA
   '1349008': { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/cities/macon.jpg", credit: "Bubba73, CC BY-SA 3.0, via Wikimedia Commons" }, // Macon, GA
   '1351492': { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/cities/milledgeville.jpg", credit: "Clifflandis, CC0 / Public Domain, via Wikimedia Commons" }, // Milledgeville, GA
-  '15003': { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/cities/honolulu.jpg", credit: "Joel Bradshaw, CC0 / Public Domain, via Wikimedia Commons" }, // county 15003
+  '15003': { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/cities/honolulu.jpg", credit: "Joel Bradshaw, CC0 / Public Domain, via Wikimedia Commons" }, // Honolulu, HI
   '1608830': { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/cities/boise.jpg", credit: "Roman Eugeniusz, CC BY-SA 3.0, via Wikimedia Commons" }, // Boise, ID
   '18001': { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/counties/adams-county-in.jpg", credit: "Amy Huser, Public Domain, via Wikimedia Commons", focus: "50% 56%" }, // Adams County, IN
   '18003': { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/counties/allen-county-in.jpg", credit: "Lofi Gurl, CC0, via Wikimedia Commons", focus: "50% 83%" }, // Allen County, IN
@@ -309,9 +309,9 @@ export const PLACE_BANNERS: Record<string, Banner> = {
   '1827000': { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/cities/gary.jpg", credit: "Nyttend, Public Domain, via Wikimedia Commons" }, // Gary, IN
   '1840392': { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/cities/kokomo.jpg", credit: "JJIndiana, CC0, via Wikimedia Commons", focus: "50% 74%" }, // Kokomo, IN
   '1851876': { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/cities/muncie.jpg", credit: "David Wilson, CC BY 2.0, via Wikimedia Commons", focus: "50% 92%" }, // Muncie, IN
-  '1854180': { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/cities/noblesville.jpg", credit: "Unknown, Public Domain, via Wikimedia Commons", focus: "50% 89%" }, // Noblesville, IN
+  '1854180': { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/cities/noblesville.jpg", credit: "Derek Jensen (Tysto), Public Domain, via Wikimedia Commons", focus: "50% 89%" }, // Noblesville, IN
   '1871000': { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/cities/south-bend.jpg", credit: "Prof AWC, CC BY-SA 4.0, via Wikimedia Commons", focus: "50% 50%" }, // South Bend, IN
-  '1875428': { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/cities/terre-haute.jpg", credit: "Nyttend, Public Domain, via Wikimedia Commons", focus: "50% 75%" }, // Terre Haute, IN
+  '1875428': { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/cities/terre-haute-v2.jpg", credit: "Judson McCranie (bubba73), CC BY-SA 3.0, via Wikimedia Commons", focus: "50% 42%" }, // Terre Haute, IN
   '2079000': { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/cities/wichita.jpg", credit: "FUBAR007, CC BY-SA 3.0, via Wikimedia Commons" }, // Wichita, KS
   '2146027': { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/cities/lexington.jpg", credit: "Erin Aiken (atthepaddock.com), CC BY 2.0, via Wikimedia Commons", focus: "50% 30%" }, // Lexington, KY
   '2302060': { url: "https://kxsdzaojfaibhuzmclfq.storage.supabase.co/storage/v1/object/public/politician_photos/cities/auburn.jpg", credit: "Kenneth C. Zirkel, CC BY-SA 4.0, via Wikimedia Commons" }, // Auburn, ME
