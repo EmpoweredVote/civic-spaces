@@ -3,3 +3,9 @@
 # make that check report drift on every clone made with core.autocrlf=true.
 public/geo/*.json text eol=lf
 scripts/*.mjs      text eol=lf
+
+# A bash script checked out with CRLF does not run: the shebang line ends in
+# \r and the shell reports `$'\r': command not found`. core.autocrlf is true
+# on the Windows checkout this repo is developed in, so without this every
+# fresh clone got a rehearsal runner it could not execute.
+scripts/**/*.sh    text eol=lf
