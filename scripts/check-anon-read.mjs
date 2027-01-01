@@ -81,6 +81,13 @@
  *        on purpose — a denylist of known prefixes (`fake-author-`, `dev-guest`,
  *        `anonread-fx-`) is the same mistake 3b names, and misses the persona invented next
  *        year. Two CONTROLS keep it from passing vacuously on a blind read or an empty feed.
+ *        🔴 3d and SECTION 4's OWN FIXTURE were incompatible from the day 3d was written
+ *        (2026-11-04) until 2026-12-31, because the fixture's authors read `anonread-fx-…`
+ *        and section 4 had last run on 2026-11-02. The first complete run after that was
+ *        77 PASS / 1 FAIL, the FAIL being 3d pointing at the fixture. 3d was not relaxed:
+ *        `18-02-section4-seed.sql` was re-keyed to UUID-shaped ids in the reserved block
+ *        `dddddddd-0000-0000-0000-`. Exempting the prefix would have been the denylist this
+ *        paragraph forbids, in the one file best placed to teach the habit.
  *        🔴 A FAIL here is not always a fixture: a WorkOS id (`user_01...`) means identity
  *        resolution broke for a real member and their rows are keyed to the wrong id. The
  *        detail says which shape it saw. Neither is a thing to leave public.
